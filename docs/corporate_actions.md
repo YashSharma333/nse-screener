@@ -187,6 +187,15 @@ stops listing (for example a moved ex-date) are counted in the log and kept, not
 If NSE moves the site to another host, set the environment variable `NSE_API_BASE`
 (NSE also mirrors the site on `nseindia.in`).
 
+## Actions with no ex-date (record date only)
+
+NSE lists some actions, mostly consolidations (CCAVENUE 2026: Re 1 to Rs 10) and capital
+reductions, with `EX-DATE -` and only a record date. The date-window download
+(`from_date`/`to_date`) filters on ex-date, so it never returns them; a lookup by symbol
+(`fetch_symbol_actions`) does. `build_action_rows` uses the record date as the ex-date when the
+ex-date is blank. Which stocks to ask is decided by the gap flags (`src/etl/jump_flags.py`,
+`--check-jump-flags`, README section 12). Found by comparing against the NSE page (issue #148).
+
 ## Known limits
 
 * The `/api/` path is listed in NSE's robots.txt, so keep the polite pace (one session, one

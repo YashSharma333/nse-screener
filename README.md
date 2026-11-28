@@ -53,7 +53,7 @@ flowchart LR
 - **Safe Database Writes (`src/db/upsert.py`):** Loads rows in bounded chunks using dialect-agnostic upserts (`INSERT ... ON DUPLICATE KEY UPDATE` on MySQL, `ON CONFLICT DO UPDATE` on SQLite).
 - **Official Corporate Actions (`src/ingestion/corporate_actions.py`):** Downloads NSE's official corporate actions (exact split and bonus ratios), symbol changes and the listing master with one session and one retry method, keeps the raw responses and fails loudly if NSE changes a format. Beginner guide: [docs/corporate_actions.md](docs/corporate_actions.md).
 - **Corporate Action Adjustments (`src/etl/adjust.py`):** Applies the official split and bonus factors, enforces cross-sectional sanity checks, and vectorizes cumulative factor adjustments.
-- **Daily Routine (`src/etl/daily_update.py`):** The seven-step `--update` that keeps everything current.
+- **Daily Routine (`src/etl/daily_update.py`):** The eight-step `--update` that keeps everything current.
 - **Indicators Grouped by Nature (`src/computation/indicators/`):**
   - `price.py`: SMA, EMA, WMA, Bollinger Bands, ATR, 52-week High/Low, rolling volatility.
   - `volume.py`: Volume SMAs, volume expansion ratios, dry-up volume tests.
@@ -106,8 +106,9 @@ alembic downgrade -1
 | `008` | `a3c5e1b7d902` | `corporate_actions`, `symbol_changes` | Official NSE corporate actions (one row per action part, with exact `price_factor` for splits, bonuses and consolidations) and official symbol changes. See [docs/corporate_actions.md](docs/corporate_actions.md). |
 | `009` | `094ee0ad95bf` | `daily_prices`, `securities` | Clean raw-first schema: recreates `daily_prices` with `series`, `isin`, `market_cap` and unique `(symbol, date)` key (no `index_name`); creates `securities` master table; drops legacy `index_membership`, `stock_master`, and `symbol_alias`; empties `adj_factors`. |
 | `010` | `5e2b8c4d7a10` | legacy tables, `daily_prices.index_name` | Drops `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `index_name` (re-created empty by the old `init_db()`); downgrade restores `technical_indicators`. |
+| `011` | `37ede384599a` | `jump_flags` | Stocks whose open gapped 20% or more from the previous close and what NSE said when asked by symbol (section 12). Nothing existing is changed. |
 
-The tables used today are `daily_prices`, `securities`, `symbol_changes`, `corporate_actions`, `adj_factors` and `benchmark_prices`. Migration 010 removed `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `daily_prices.index_name`, which only the old ETL used.
+The tables used today are `daily_prices`, `securities`, `symbol_changes`, `corporate_actions`, `adj_factors`, `jump_flags` and `benchmark_prices`. Migration 010 removed `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `daily_prices.index_name`, which only the old ETL used.
 
 ---
 
@@ -177,14 +178,15 @@ alembic upgrade head
 # Run the entire daily routine in order with fail-fast error handling
 python run_pipeline.py --update
 ```
-* **Why it exists:** One command for the whole daily routine. It runs 7 steps in sequence and stops at the first failure with a clear message naming the step:
+* **Why it exists:** One command for the whole daily routine. It runs 8 steps in sequence and stops at the first failure with a clear message naming the step:
   1. `load_prices`: day after the last loaded date up to **today** (all regular series; if NSE has not published today's file yet, the 404 is not remembered as a holiday and the next run tries again). First it retries every calendar day between the first and last stored date that has no prices and is not a confirmed non-trading day (a day that failed once, for example an HTML block page); days still missing are listed in `reports/price_gaps.csv` and counted in the summary
   2. `market_cap`: market cap for the new dates (from 2024-02-01; older dates stay NULL)
   3. `refresh_reference_data`: `EQUITY_L.csv`, `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
   4. `check_bogus_sessions`: checks only the dates loaded in this run and appends dates that look like copies of the previous day to `reports/bogus_sessions.csv`; **report only, nothing is ever deleted**
   5. `refresh_benchmarks`: NIFTY index closes for the new days (needed by the relative-strength indicators)
-  6. `adjust_prices`: adjusts the newly loaded rows
-  7. `rebuild_indicator_cache`: rebuilds `data/processed/indicators.parquet` when the data changed
+  6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see section 12); a failed lookup is retried next run and never stops the update
+  7. `adjust_prices`: adjusts the newly loaded rows
+  8. `rebuild_indicator_cache`: rebuilds `data/processed/indicators.parquet` when the data changed
 
   The summary (new dates, rows added, symbols, warnings) is printed at the end.
 * **What it changes:** the database tables and the Parquet indicator cache. Safe to run twice: when nothing is new it does nothing.
@@ -283,6 +285,15 @@ python run_pipeline.py --crosscheck-52w
 * **Why it exists:** Audits split and bonus adjusted rolling 52-week High and Low against NSE's official `CM_52_wk_High_low_DDMMYYYY.csv`.
 * **What it changes:** Read-only operation. Writes discrepancies to `reports/adj_crosscheck.csv`. Differences are listed and never auto-fixed.
 * **52-week definition:** NSE's own: highest high and lowest low over the last 365 calendar days up to the checked date (`CROSSCHECK_WINDOW_DAYS`), adjusted **as of the checked date** (only the splits and bonuses up to that date, like NSE's file, so a later split does not count), not the indicator cache's 252-bar column. The printed summary says PASS or FAIL: a comparison fails above `CROSSCHECK_TOLERANCE_PCT` (1%) and nothing compared is not a pass.
+
+##### 12. Gap flags and the symbol lookup (`--check-jump-flags`, also step 6 of `--update`)
+```bash
+# Flag big overnight gaps and ask NSE about the flagged stocks by symbol
+python run_pipeline.py --check-jump-flags
+```
+* **Why it exists:** NSE's date-window corporate-actions download filters on ex-date, so an action that has only a **record date** (a consolidation such as CCAVENUE's, a capital reduction) never reaches us and the stock's adjusted history is wrong. Asking NSE by symbol returns it. The gap rule finds which stocks to ask about: a stock is flagged when its **open** is `JUMP_FLAG_GAP_PCT` (20%) or more away from its previous **close** (prices below `JUMP_FLAG_MIN_PRICE`, rights-entitlement tickers such as `OLIL-RE` and funds are skipped).
+* **What it changes:** adds rows to `jump_flags` (symbol, date, gap, status, times checked) and upserts any action NSE lists into `corporate_actions`; a missing ex-date is replaced by the record date. It changes no price. The first run scans the whole history (about 190 stocks to look up, a few minutes); later runs rescan the last 30 days. A flag where NSE lists nothing near the gap is `no_action` (news or a thin stock) and is asked again every 7 days for 60 days. Run `--rebuild-adjusted` afterwards when it reports `found_action`.
+* **Status:** `new` (not asked yet, or the ask failed), `found_action` (a price-moving action was stored), `no_action`.
 
 ##### 11. Remove ETFs / fund units (one-time, `scripts/drop_funds.py`)
 ```bash

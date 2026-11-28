@@ -28,6 +28,7 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -226,8 +227,14 @@ def build_action_rows(
 
         symbol = normalise_symbol(raw["symbol"])
         label = f"corporate action {symbol}"
-        ex_date = _parse_nse_date(raw["exDate"], f"{label} exDate")
+        ex_date = _parse_nse_date(raw["exDate"], f"{label} exDate", allow_blank=True)
         record_date = _parse_nse_date(raw["recDate"], f"{label} recDate", allow_blank=True)
+        # NSE lists some actions (consolidations, capital reductions) with a record date and no
+        # ex-date. Prices change from the record date on, so it stands in for the ex-date.
+        ex_date = ex_date or record_date
+        if ex_date is None:
+            logger.warning("Skipping %s: it has neither an ex-date nor a record date.", label)
+            continue
         series = str(raw["series"]).strip()
         subject_text = " ".join(str(raw["subject"]).split())
         fingerprint_of_subject = subject_hash(subject_text)
@@ -393,6 +400,26 @@ class NSEReportsDownloader:
             raise NSEDownloadError(f"Reply was not valid JSON from {url}: {exc}") from exc
 
         return check_api_payload(payload, start, end, today)
+
+    def fetch_symbol_actions(self, symbol: str) -> list[dict[str, Any]]:
+        """Every action NSE lists for one stock, including those with no ex-date.
+
+        The date-window download (``fetch_corporate_actions_window``) filters on ex-date, so it
+        never returns an action that has only a record date. Asking by symbol does.
+        """
+        url = (
+            f"{self.api_base}{NSE_CORP_ACTIONS_API_PATH}"
+            f"?index=equities&symbol={quote(symbol, safe='')}"
+        )
+        try:
+            payload = json.loads(self._download(url).decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise NSEDownloadError(f"Reply was not valid JSON from {url}: {exc}") from exc
+        rows = payload if isinstance(payload, list) else payload.get("data")
+        if not isinstance(rows, list):
+            raise NSEDownloadError(f"Unexpected reply shape from {url}")
+        time.sleep(self.request_delay)  # polite pause before the next stock
+        return rows
 
     def fetch_corporate_actions(
         self, start: date, end: date, today: date | None = None
