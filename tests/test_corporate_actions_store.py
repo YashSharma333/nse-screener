@@ -26,6 +26,7 @@ from src.ingestion.corporate_actions_store import (
     store_corporate_actions,
     store_symbol_changes,
 )
+from tests.official_actions import add_official_action, add_prices, add_rights_action
 
 FIXTURE = Path(__file__).parent / "fixtures" / "corporate_actions_sample.json"
 TODAY = date(2026, 11, 18)
@@ -81,6 +82,53 @@ def count(session: Session, model) -> int:
     return session.execute(select(func.count()).select_from(model)).scalar_one()
 
 
+def test_fund_unit_actions_are_not_stored() -> None:
+    """A split of an ETF (ISIN INF...) never reaches the table; company rows are unchanged."""
+    etf = {**sample_rows()[0], "symbol": "GOLDBEES", "isin": "INF204KB14I2"}
+
+    without_etf, _ = build_action_rows(sample_rows(), NOW)
+    with_etf, _ = build_action_rows([*sample_rows(), etf], NOW)
+
+    assert with_etf == without_etf
+
+
+# ---------------------------------------------------------------------------
+# Rights issues get a factor from the last cum-date close (NSE's formula)
+# ---------------------------------------------------------------------------
+def test_rights_issue_factor_uses_the_raw_close_before_the_ex_date(session) -> None:
+    add_prices(session, "RIGHTCO", [100.0, 100.0, 70.0], start=date(2024, 5, 1))
+    add_rights_action(session, "RIGHTCO", date(2024, 5, 3), "Rights 1:4 @ Premium Rs 50/-")
+
+    events, review = get_price_adjustment_events(session)
+
+    assert events[["symbol", "date", "kinds"]].values.tolist() == [
+        ["RIGHTCO", date(2024, 5, 3), "RIGHTS"]
+    ]
+    assert events["factor"].iloc[0] == pytest.approx(0.92)  # P = 100 (the close of 2 May)
+    assert review.empty  # an applied rights issue is no longer "needs review"
+
+
+def test_rights_issue_that_cannot_be_priced_stays_in_review(session) -> None:
+    add_prices(session, "NOPRICE", [100.0, 100.0, 70.0], start=date(2024, 5, 1))
+    add_rights_action(session, "NOPRICE", date(2024, 5, 3), "Rights 2:3")  # no issue price
+    add_rights_action(session, "NOHISTORY", date(2024, 5, 3), "Rights 1:4 @ Premium Rs 50/-")
+
+    events, review = get_price_adjustment_events(session)
+
+    assert events.empty
+    assert sorted(review["symbol"]) == ["NOHISTORY", "NOPRICE"]
+
+
+def test_rights_and_bonus_on_the_same_day_multiply(session) -> None:
+    add_prices(session, "BOTH", [100.0, 100.0, 70.0], start=date(2024, 5, 1))
+    add_rights_action(session, "BOTH", date(2024, 5, 3), "Rights 1:4 @ Premium Rs 50/-")
+    add_official_action(session, "BOTH", date(2024, 5, 3), factor=0.5, action_type="BONUS")
+
+    events, _ = get_price_adjustment_events(session)
+
+    assert events["factor"].iloc[0] == pytest.approx(0.46)  # 0.92 * 0.5
+
+
 # ---------------------------------------------------------------------------
 # Storing
 # ---------------------------------------------------------------------------
@@ -102,10 +150,24 @@ def test_storing_again_refreshes_a_changed_row_in_place(session) -> None:
 
 
 def test_symbol_changes_are_upserted(session) -> None:
+    session.add_all(
+        [
+            Security(symbol="ICICILIFE", name="ICICI Life", status="active"),
+            Security(symbol="NEWX", name="New X", status="active"),
+        ]
+    )
     frame = parse_symbol_changes(SYMBOL_CHANGE_CSV)
     store_symbol_changes(session, frame)
     store_symbol_changes(session, frame)
     assert count(session, SymbolChange) == 2
+
+
+def test_renames_of_stocks_we_do_not_hold_are_not_stored(session) -> None:
+    """A rename that matches no stored stock (an ETF, a bond) is skipped."""
+    session.add(Security(symbol="ICICILIFE", name="ICICI Life", status="active"))
+    stored = store_symbol_changes(session, parse_symbol_changes(SYMBOL_CHANGE_CSV))
+    assert stored == 1
+    assert session.execute(select(SymbolChange.new_symbol)).scalars().all() == ["ICICILIFE"]
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +249,7 @@ def test_full_job_writes_files_and_tables(session, tmp_path) -> None:
     assert summary["api_rows"] == 20
     assert summary["rows_stored"] == count(session, CorporateAction)
     assert summary["by_type"]["BONUS"] == 7
-    assert summary["symbol_changes_stored"] == 2
+    assert summary["symbol_changes_stored"] == 1  # OLDX -> NEWX is not a stock we hold
     assert summary["symbol_changes_touching_securities"] == 1  # only ICICILIFE is in securities
     assert summary["listing_rows"] == 1
     assert summary["unparsed_price_share"] < 0.2
