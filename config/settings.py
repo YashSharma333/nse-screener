@@ -206,8 +206,13 @@ JUMP_FLAG_SKIP_SYMBOL_REGEX: str = r"-(?:RE|PP)\d*$"
 # gap (NSE may list an action late; after a while it is unlikely to appear).
 JUMP_FLAG_RECHECK_DAYS: int = 7
 JUMP_FLAG_RECHECK_WINDOW_DAYS: int = 60
-# A flag looks for a price-moving NSE action this many days either side of the gap.
-JUMP_FLAG_MATCH_DAYS: int = 10
+# A flag is explained by a price-moving NSE action dated up to this many days BEFORE the gap or
+# this many days after it. Before is long because a stock is often halted for weeks around a
+# consolidation (KAUSHALYA: action 12 Jan 2024, first trade 6 Feb 2024).
+JUMP_FLAG_MATCH_DAYS_BEFORE: int = 45
+JUMP_FLAG_MATCH_DAYS_AFTER: int = 10
+# A symbol lookup that keeps failing is given up after this many tries (NSE blocks now and then).
+JUMP_FLAG_MAX_TRIES: int = 5
 # Daily run: rescan this many recent days (a re-scan is harmless; flags are unique).
 JUMP_FLAG_LOOKBACK_DAYS: int = 30
 

@@ -196,6 +196,12 @@ reductions, with `EX-DATE -` and only a record date. The date-window download
 ex-date is blank. Which stocks to ask is decided by the gap flags (`src/etl/jump_flags.py`,
 `--check-jump-flags`, README section 12). Found by comparing against the NSE page (issue #148).
 
+## Old abbreviated wording
+
+In late 2016 and early 2017 NSE wrote splits as `Fv Splt Frm Rs 10 To Re 1`. The parser reads
+`splt` and `frm` as well, so those splits (JSWSTEEL 2017-01-04 and six others) get their exact
+factor. Found because the gap flags listed JSWSTEEL as a 90% gap with only an `OTHER` row nearby.
+
 ## Known limits
 
 * The `/api/` path is listed in NSE's robots.txt, so keep the polite pace (one session, one

@@ -155,8 +155,21 @@ def due_flags(session: Session, today: date) -> list[JumpFlag]:
         & (JumpFlag.date >= window_start)
         & or_(JumpFlag.checked_at.is_(None), JumpFlag.checked_at <= recheck_before)
     )
-    stmt = select(JumpFlag).where(or_(JumpFlag.status == STATUS_NEW, due_again))
+    still_trying = (JumpFlag.status == STATUS_NEW) & (
+        JumpFlag.check_count < settings.JUMP_FLAG_MAX_TRIES
+    )
+    stmt = select(JumpFlag).where(or_(still_trying, due_again))
     return list(session.scalars(stmt.order_by(JumpFlag.symbol, JumpFlag.date)))
+
+
+def explains_gap(ex_date: date, gap_date: date) -> bool:
+    """True when an action dated ``ex_date`` can explain a gap on ``gap_date`` (see settings)."""
+    days_before_gap = (gap_date - ex_date).days
+    return (
+        -settings.JUMP_FLAG_MATCH_DAYS_AFTER
+        <= days_before_gap
+        <= settings.JUMP_FLAG_MATCH_DAYS_BEFORE
+    )
 
 
 def _price_moving_dates(rows: list[dict[str, Any]]) -> list[date]:
@@ -172,7 +185,8 @@ def mark_explained_flags(
     Why: most gaps are the splits and bonuses we already have. Asking NSE about them would only
     repeat what is stored (and cost a call each), so only the unexplained gaps are looked up.
     """
-    limit = timedelta(days=settings.JUMP_FLAG_MATCH_DAYS)
+    before = timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_BEFORE)
+    after = timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_AFTER)
     unexplained = []
     for flag in flags:
         known = session.scalar(
@@ -181,8 +195,8 @@ def mark_explained_flags(
             .where(
                 CorporateAction.symbol == flag.symbol,
                 CorporateAction.action_type.in_(MOVES_PRICE),
-                CorporateAction.ex_date >= flag.date - limit,
-                CorporateAction.ex_date <= flag.date + limit,
+                CorporateAction.ex_date >= flag.date - before,
+                CorporateAction.ex_date <= flag.date + after,
             )
         )
         if known:
@@ -216,16 +230,15 @@ def lookup_flagged_symbols(
                 "Could not look up %s on NSE (%s); will try again next run.", symbol, exc
             )
             result["failed"] += 1
+            for flag in flags:
+                flag.check_count += 1  # a symbol that keeps failing is given up after MAX_TRIES
             continue
         rows, _ = build_action_rows(raw_rows, fetched_at)
         store_corporate_actions(session, rows)
         moving = _price_moving_dates(rows)
         result["looked_up"] += 1
         for flag in flags:
-            near = any(
-                abs((ex_date - flag.date).days) <= settings.JUMP_FLAG_MATCH_DAYS
-                for ex_date in moving
-            )
+            near = any(explains_gap(ex_date, flag.date) for ex_date in moving)
             flag.status = STATUS_FOUND if near else STATUS_NONE
             flag.check_count += 1
             flag.checked_at = fetched_at
@@ -250,5 +263,9 @@ def run_jump_flag_check(
         start = None if first_run else today - timedelta(days=settings.JUMP_FLAG_LOOKBACK_DAYS)
         flags = scan_for_flags(s, start, today)
         new_flags = save_flags(s, flags)
+        # Re-judge flags not yet explained against what is stored now: new actions (or a changed
+        # match window) may explain old gaps without another NSE call.
+        not_found = list(s.scalars(select(JumpFlag).where(JumpFlag.status != STATUS_FOUND)))
+        mark_explained_flags(s, not_found, datetime.now().replace(microsecond=0))
         result = lookup_flagged_symbols(s, source or NSEReportsDownloader(), today)
     return {"flagged": len(flags), "new_flags": new_flags, **result}

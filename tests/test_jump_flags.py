@@ -374,3 +374,65 @@ def test_a_gap_already_explained_by_a_stored_action_is_not_sent_to_nse(session: 
     assert downloader.asked == []
     assert result["found_action"] == 1 and result["looked_up"] == 0
     assert session.scalars(select(JumpFlag)).one().status == "found_action"
+
+
+def test_a_gap_weeks_after_the_action_is_explained_when_the_stock_was_halted(
+    session: Session,
+) -> None:
+    """KAUSHALYA: consolidation 12 Jan 2024, trading resumed on 6 Feb 2024 (25 days later)."""
+    flag(session, "HALTED", date(2024, 2, 6))
+    action = api_row("HALTED", "-", "12-Jan-2024", CONSOLIDATION)
+    downloader = FakeDownloader({"HALTED": [action]})
+
+    lookup_flagged_symbols(session, downloader, date(2024, 2, 7))
+
+    assert session.scalars(select(JumpFlag)).one().status == "found_action"
+
+
+def test_an_action_long_before_or_just_after_the_gap_does_not_explain_it() -> None:
+    from src.etl.jump_flags import explains_gap
+
+    gap = date(2026, 3, 1)
+    assert explains_gap(gap - timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_BEFORE), gap)
+    assert not explains_gap(gap - timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_BEFORE + 1), gap)
+    assert explains_gap(gap + timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_AFTER), gap)
+    assert not explains_gap(gap + timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_AFTER + 1), gap)
+
+
+def test_a_symbol_that_keeps_failing_is_given_up_after_the_maximum_tries(
+    session: Session,
+) -> None:
+    flag(session, "BLOCKED", date(2026, 11, 2))
+    downloader = FakeDownloader({"BLOCKED": NSEDownloadError("blocked")})
+
+    for _ in range(settings.JUMP_FLAG_MAX_TRIES + 3):
+        lookup_flagged_symbols(session, downloader, TODAY)
+
+    assert downloader.asked == ["BLOCKED"] * settings.JUMP_FLAG_MAX_TRIES
+    assert session.scalars(select(JumpFlag)).one().status == "new"
+
+
+def test_old_flags_are_rejudged_against_actions_stored_later(session: Session) -> None:
+    """A no_action flag becomes found_action once a matching action is stored, with no NSE call."""
+    add_prices(session, "LATER", [("2026-10-09", 100.0, 100.0), ("2026-10-12", 30.0, 30.0)])
+    downloader = FakeDownloader({})
+    run_jump_flag_check(session, downloader, TODAY)  # flagged, NSE lists nothing: no_action
+    assert session.scalars(select(JumpFlag)).one().status == "no_action"
+    session.add(
+        CorporateAction(
+            symbol="LATER",
+            ex_date=date(2026, 10, 12),
+            series="EQ",
+            action_type="BONUS",
+            part_no=0,
+            subject="Bonus",
+            subject_hash="y",
+            price_factor=0.3,
+            parse_status="exact",
+        )
+    )
+    session.flush()
+
+    run_jump_flag_check(session, downloader, TODAY)
+
+    assert session.scalars(select(JumpFlag)).one().status == "found_action"

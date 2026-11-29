@@ -221,3 +221,20 @@ def test_rights_factor_is_none_when_it_cannot_lower_the_price() -> None:
     assert rights_factor(60.0, terms) is None
     assert rights_factor(40.0, terms) is None
     assert rights_factor(0.0, terms) is None
+
+
+@pytest.mark.parametrize(
+    ("subject", "expected_factor"),
+    [
+        ("Fv Splt Frm Rs 10 To Re 1", 0.1),  # JSWSTEEL, Jan 2017
+        (" Fv Splt Frm Rs 5 To Re 1", 0.2),
+        ("Fv Splt Frm Rs 10 To Rs 2", 0.2),
+        ("Fv Splt Frm Rs 10 To Rs 5", 0.5),
+    ],
+)
+def test_abbreviated_split_wording_from_2016_17_is_read(subject, expected_factor) -> None:
+    """NSE once wrote 'Fv Splt Frm Rs X To Rs Y'; read as OTHER it left real splits unadjusted."""
+    (part,) = parse_subject(subject)
+
+    assert (part.action_type, part.parse_status) == ("SPLIT", STATUS_EXACT)
+    assert part.price_factor == pytest.approx(expected_factor)
