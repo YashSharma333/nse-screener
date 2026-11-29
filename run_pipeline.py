@@ -123,6 +123,13 @@ def run_verify_prices_command(args: argparse.Namespace) -> None:
     logger.info("Price verification succeeded with 0 discrepancies.")
 
 
+def run_jump_flags_command(args: argparse.Namespace) -> None:
+    from src.etl.jump_flags import run_jump_flag_check
+
+    result = run_jump_flag_check()
+    logger.info("Gap flags: %s", result)
+
+
 def run_crosscheck_command(args: argparse.Namespace) -> None:
     from scripts.crosscheck_52w import crosscheck_52w
 
@@ -191,6 +198,13 @@ COMMANDS: list[tuple[str, Callable[[argparse.Namespace], None], bool, str]] = [
         False,
         "Independent accuracy check: re-downloads ~48 trading dates fresh from NSE, "
         "compares them against daily_prices, and writes reports/verify_prices.csv.",
+    ),
+    (
+        "--check-jump-flags",
+        run_jump_flags_command,
+        False,
+        "Flag stocks whose open gapped 20%% or more from the previous close, look them up on NSE "
+        "by symbol and store any corporate action the date-window download missed.",
     ),
     (
         "--crosscheck-52w",

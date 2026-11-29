@@ -192,6 +192,34 @@ CROSSCHECK_WINDOW_DAYS: int = 365
 # away from NSE's official number.
 CROSSCHECK_TOLERANCE_PCT: float = 1.0
 
+# NSE keeps main-board and SME stocks in separate corporate-action lists. Both are needed: with
+# only "equities" every SME split and bonus (ENSER, CHAVDA, REMUS ...) was missing.
+CORP_ACTIONS_INDEXES: tuple[str, ...] = ("equities", "sme")
+
+# Gap flags: a stock is flagged when its open differs from the previous close by at least this
+# share (0.20 = 20%, chosen after comparing 5 to 25% on 10 years of data: 106 flags a year, 70%
+# are real NSE events, 94% of known splits and bonuses are caught). Flagged stocks are then
+# looked up on NSE by symbol, because NSE's date-window download hides actions that have a
+# record date but no ex-date.
+JUMP_FLAG_GAP_PCT: float = 0.20
+# Below this previous close the 0.05 price tick alone makes huge percentage gaps (0.05 to 0.03).
+JUMP_FLAG_MIN_PRICE: float = 2.0
+# Rights-entitlement and partly-paid tickers (OLIL-RE, BHANDA-RE2) are not shares; skip them.
+JUMP_FLAG_SKIP_SYMBOL_REGEX: str = r"-(?:RE|PP)\d*$"
+# A flag that found nothing is asked again after this many days, for this many days after the
+# gap (NSE may list an action late; after a while it is unlikely to appear).
+JUMP_FLAG_RECHECK_DAYS: int = 7
+JUMP_FLAG_RECHECK_WINDOW_DAYS: int = 60
+# A flag is explained by a price-moving NSE action dated up to this many days BEFORE the gap or
+# this many days after it. Before is long because a stock is often halted for weeks around a
+# consolidation (KAUSHALYA: action 12 Jan 2024, first trade 6 Feb 2024).
+JUMP_FLAG_MATCH_DAYS_BEFORE: int = 45
+JUMP_FLAG_MATCH_DAYS_AFTER: int = 10
+# A symbol lookup that keeps failing is given up after this many tries (NSE blocks now and then).
+JUMP_FLAG_MAX_TRIES: int = 5
+# Daily run: rescan this many recent days (a re-scan is harmless; flags are unique).
+JUMP_FLAG_LOOKBACK_DAYS: int = 30
+
 # Official file start dates:
 # • 2016-11-21: earliest daily price history in scope
 # • 2024-01-01: cut-over date to the new UDiFF Bhavcopy format

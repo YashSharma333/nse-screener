@@ -12,6 +12,7 @@ STEP_FUNCTIONS = (
     "step_refresh_reference_data",
     "step_check_bogus_sessions",
     "step_refresh_benchmarks",
+    "step_check_jump_flags",
     "step_adjust_prices",
     "step_rebuild_indicator_cache",
 )

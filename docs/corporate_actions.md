@@ -187,6 +187,30 @@ stops listing (for example a moved ex-date) are counted in the log and kept, not
 If NSE moves the site to another host, set the environment variable `NSE_API_BASE`
 (NSE also mirrors the site on `nseindia.in`).
 
+## Two NSE lists: main board and SME
+
+NSE keeps SME stocks (series SM, ST) in a separate list: `index=sme` instead of
+`index=equities`. The download asks both (`CORP_ACTIONS_INDEXES`), one year at a time, and a
+symbol lookup asks both too. Until 30 Nov 2026 only `equities` was asked, so every SME split and
+bonus (ENSER, CHAVDA, REMUS, ORIANA ...) was missing: 1,522 SME rows were added, among them 154
+bonuses and 19 splits with exact factors and 38 rights issues. An empty old SME window is accepted
+(the SME list started late); an empty main-board window is still an error.
+
+## Actions with no ex-date (record date only)
+
+NSE lists some actions, mostly consolidations (CCAVENUE 2026: Re 1 to Rs 10) and capital
+reductions, with `EX-DATE -` and only a record date. The date-window download
+(`from_date`/`to_date`) filters on ex-date, so it never returns them; a lookup by symbol
+(`fetch_symbol_actions`) does. `build_action_rows` uses the record date as the ex-date when the
+ex-date is blank. Which stocks to ask is decided by the gap flags (`src/etl/jump_flags.py`,
+`--check-jump-flags`, README section 12). Found by comparing against the NSE page (issue #148).
+
+## Old abbreviated wording
+
+In late 2016 and early 2017 NSE wrote splits as `Fv Splt Frm Rs 10 To Re 1`. The parser reads
+`splt` and `frm` as well, so those splits (JSWSTEEL 2017-01-04 and six others) get their exact
+factor. Found because the gap flags listed JSWSTEEL as a 90% gap with only an `OTHER` row nearby.
+
 ## Known limits
 
 * The `/api/` path is listed in NSE's robots.txt, so keep the polite pace (one session, one

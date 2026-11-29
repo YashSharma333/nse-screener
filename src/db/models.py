@@ -179,6 +179,31 @@ class CorporateAction(Base):
     )
 
 
+class JumpFlag(Base):
+    """A stock whose open gapped far from the previous close, and what NSE said about it.
+
+    Why: NSE's date-window corporate-actions download hides actions that have a record date but
+    no ex-date (consolidations, capital reductions). A big gap is the sign; the stock is then
+    looked up on NSE by symbol. ``status``: ``new`` (not asked yet, or the ask failed),
+    ``found_action`` (a price-moving action was stored), ``no_action`` (NSE lists none near the
+    gap: news, a thin stock). ``no_action`` flags are asked again for a while.
+    """
+
+    __tablename__ = "jump_flags"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    symbol = Column(String(50), nullable=False, index=True)
+    date = Column(Date, nullable=False)
+    prev_close = Column(Numeric(14, 4), nullable=False)
+    open = Column(Numeric(14, 4), nullable=False)
+    gap = Column(Numeric(14, 6), nullable=False)
+    status = Column(String(20), nullable=False, default="new", server_default=text("'new'"))
+    check_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    checked_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (UniqueConstraint("symbol", "date", name="uq_jump_flags_symbol_date"),)
+
+
 class SymbolChange(Base):
     """Official NSE symbol change (``symbolchange.csv``), e.g. ICICIPRULI -> ICICILIFE.
 

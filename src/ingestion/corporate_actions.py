@@ -28,6 +28,7 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -138,7 +139,11 @@ def _must_have_rows(start: date, end: date, today: date) -> bool:
 
 
 def check_api_payload(
-    payload: Any, start: date, end: date, today: date | None = None
+    payload: Any,
+    start: date,
+    end: date,
+    today: date | None = None,
+    must_have_rows: bool = True,
 ) -> list[dict[str, Any]]:
     """Check that the API reply has the shape we know and return its rows.
 
@@ -146,7 +151,8 @@ def check_api_payload(
     * success: a JSON list of row dicts;
     * no data / bad parameters: HTTP 200 with ``{"data": [], "msg": "no data found"}``
       (not an error status, so it must be checked by shape).
-    Anything else raises :class:`NSEFormatChangedError`.
+    Anything else raises :class:`NSEFormatChangedError`. ``must_have_rows=False`` accepts an
+    empty answer for an old window (the SME list started late).
     """
     today = today or date.today()
     if isinstance(payload, dict) and payload.get("data") == []:
@@ -171,7 +177,7 @@ def check_api_payload(
                 f"it has {sorted(row)}. NSE changed the report format."
             )
 
-    if not rows and _must_have_rows(start, end, today):
+    if not rows and must_have_rows and _must_have_rows(start, end, today):
         raise NSEFormatChangedError(
             f"Corporate actions {start}..{end} came back empty; a past window of this length "
             "always has data, so NSE probably changed the endpoint or its parameters."
@@ -226,8 +232,14 @@ def build_action_rows(
 
         symbol = normalise_symbol(raw["symbol"])
         label = f"corporate action {symbol}"
-        ex_date = _parse_nse_date(raw["exDate"], f"{label} exDate")
+        ex_date = _parse_nse_date(raw["exDate"], f"{label} exDate", allow_blank=True)
         record_date = _parse_nse_date(raw["recDate"], f"{label} recDate", allow_blank=True)
+        # NSE lists some actions (consolidations, capital reductions) with a record date and no
+        # ex-date. Prices change from the record date on, so it stands in for the ex-date.
+        ex_date = ex_date or record_date
+        if ex_date is None:
+            logger.warning("Skipping %s: it has neither an ex-date nor a record date.", label)
+            continue
         series = str(raw["series"]).strip()
         subject_text = " ".join(str(raw["subject"]).split())
         fingerprint_of_subject = subject_hash(subject_text)
@@ -377,14 +389,17 @@ class NSEReportsDownloader:
         return content.encode("utf-8") if isinstance(content, str) else content
 
     def fetch_corporate_actions_window(
-        self, start: date, end: date, today: date | None = None
+        self, start: date, end: date, today: date | None = None, index: str = "equities"
     ) -> list[dict[str, Any]]:
-        """Download corporate actions whose ex-date is in ``start..end`` (inclusive)."""
+        """Download corporate actions whose ex-date is in ``start..end`` (inclusive).
+
+        ``index`` is NSE's list: ``equities`` (main board) or ``sme``.
+        """
         from_str = start.strftime("%d-%m-%Y")
         to_str = end.strftime("%d-%m-%Y")
         url = (
             f"{self.api_base}{NSE_CORP_ACTIONS_API_PATH}"
-            f"?index=equities&from_date={from_str}&to_date={to_str}"
+            f"?index={index}&from_date={from_str}&to_date={to_str}"
         )
         content = self._download(url)
         try:
@@ -392,20 +407,52 @@ class NSEReportsDownloader:
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise NSEDownloadError(f"Reply was not valid JSON from {url}: {exc}") from exc
 
-        return check_api_payload(payload, start, end, today)
+        # An old SME window can be empty (the SME list started late); the main board never is.
+        return check_api_payload(payload, start, end, today, must_have_rows=index == "equities")
+
+    def fetch_symbol_actions(self, symbol: str) -> list[dict[str, Any]]:
+        """Every action NSE lists for one stock (main-board and SME lists), with or without ex-date.
+
+        The date-window download (``fetch_corporate_actions_window``) filters on ex-date, so it
+        never returns an action that has only a record date. Asking by symbol does.
+        """
+        rows: list[dict[str, Any]] = []
+        for index in settings.CORP_ACTIONS_INDEXES:
+            url = (
+                f"{self.api_base}{NSE_CORP_ACTIONS_API_PATH}"
+                f"?index={index}&symbol={quote(symbol, safe='')}"
+            )
+            try:
+                payload = json.loads(self._download(url).decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise NSEDownloadError(f"Reply was not valid JSON from {url}: {exc}") from exc
+            found = payload if isinstance(payload, list) else payload.get("data")
+            if not isinstance(found, list):
+                raise NSEDownloadError(f"Unexpected reply shape from {url}")
+            rows.extend(found)
+            time.sleep(self.request_delay)  # polite pause before the next call
+        return rows
 
     def fetch_corporate_actions(
         self, start: date, end: date, today: date | None = None
     ) -> list[dict[str, Any]]:
-        """Download ``start..end`` one calendar year at a time and join the pieces."""
+        """Download ``start..end`` one calendar year and one NSE list at a time, and join them."""
         all_rows: list[dict[str, Any]] = []
-        chunks = year_chunks(start, end)
-        for number, (chunk_start, chunk_end) in enumerate(chunks):
-            if number:
-                time.sleep(self.request_delay)  # polite pause between calls
-            rows = self.fetch_corporate_actions_window(chunk_start, chunk_end, today)
-            logger.info("Corporate actions %s..%s: %d rows", chunk_start, chunk_end, len(rows))
-            all_rows.extend(rows)
+        calls = 0
+        for chunk_start, chunk_end in year_chunks(start, end):
+            for index in settings.CORP_ACTIONS_INDEXES:
+                if calls:
+                    time.sleep(self.request_delay)  # polite pause between calls
+                calls += 1
+                rows = self.fetch_corporate_actions_window(chunk_start, chunk_end, today, index)
+                logger.info(
+                    "Corporate actions (%s) %s..%s: %d rows",
+                    index,
+                    chunk_start,
+                    chunk_end,
+                    len(rows),
+                )
+                all_rows.extend(rows)
         return all_rows
 
     def fetch_symbol_changes(self) -> tuple[bytes, pd.DataFrame]:

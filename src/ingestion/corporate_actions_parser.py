@@ -51,9 +51,10 @@ _RUPEE = r"(?:rs\.?|re\.?)?\s*"
 
 # "bonus 1:1", "bonus 1: 2" and "bonus- 1:2": A new shares for every B held.
 _BONUS_RE = re.compile(r"bonus[\s\-]*" + _NUMBER + r"\s*:\s*" + _NUMBER)
-# "from rs 10/- per share to re 1/- per share" (also "from rs 10 to rs 5").
+# "from rs 10/- per share to re 1/- per share" (also "from rs 10 to rs 5" and the 2016-17
+# abbreviation "frm rs 10 to re 1").
 _FROM_TO_RE = re.compile(
-    r"from\s*" + _RUPEE + _NUMBER + r"\s*/?-?\s*(?:per share)?\s*to\s*" + _RUPEE + _NUMBER
+    r"fr(?:o)?m\s*" + _RUPEE + _NUMBER + r"\s*/?-?\s*(?:per share)?\s*to\s*" + _RUPEE + _NUMBER
 )
 # "rights 1:4", "rights issue 30:37@ ..." and "rights - 1:5": A new shares for every B held.
 _RIGHTS_RE = re.compile(r"rights(?:\s*issue)?[\s:\-]*" + _NUMBER + r"\s*:\s*" + _NUMBER)
@@ -243,7 +244,7 @@ def parse_subject(subject: str) -> list[ActionPart]:
         # "bonus" with no readable ratio is still a bonus; a person must look at it.
         parts.extend(found or [ActionPart("BONUS", len(parts), STATUS_REVIEW)])
 
-    if re.search(r"split|sub-?division", text):
+    if re.search(r"split|splt|sub-?division", text):
         parts.append(_face_value_part(text, "SPLIT", len(parts)))
     elif "consolidation" in text:
         # "Capital Reduction ... / Consolidation ..." mixes two actions whose net effect

@@ -101,7 +101,7 @@ def test_010_drops_legacy_tables_and_keeps_prices(tmp_path):
             )
         )
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "5e2b8c4d7a10")  # 010
     tables = set(inspect(engine).get_table_names())
     assert not tables & {"stock_master", "symbol_alias", "index_membership", "technical_indicators"}
     with engine.connect() as conn:
@@ -129,3 +129,25 @@ def test_010_cleans_objects_the_old_code_recreated(tmp_path):
     insp = inspect(engine)
     assert not set(insp.get_table_names()) & {"stock_master", "symbol_alias", "index_membership"}
     assert "index_name" not in {c["name"] for c in insp.get_columns("daily_prices")}
+
+
+def test_011_creates_jump_flags_and_the_downgrade_removes_only_it(tmp_path):
+    cfg, url = _alembic_config(tmp_path, "test_011.db")
+    command.upgrade(cfg, "5e2b8c4d7a10")  # 010
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO daily_prices (symbol, date, series, close) "
+                "VALUES ('TEST', '2024-01-01', 'EQ', 100.0)"
+            )
+        )
+
+    command.upgrade(cfg, "head")
+    assert "jump_flags" in set(inspect(engine).get_table_names())
+
+    command.downgrade(cfg, "-1")
+    assert "jump_flags" not in set(inspect(engine).get_table_names())
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM daily_prices")).scalar() == 1
+    command.upgrade(cfg, "head")  # upgrade -> downgrade -> upgrade works (the CI sequence)

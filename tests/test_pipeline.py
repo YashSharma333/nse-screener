@@ -38,6 +38,7 @@ ACTION_FLAGS = [
     "--benchmarks",
     "--refresh-cache",
     "--verify-prices",
+    "--check-jump-flags",
     "--crosscheck-52w",
 ]
 

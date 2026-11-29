@@ -1,7 +1,7 @@
 """
 Daily routine: ``python run_pipeline.py --update``
 ==================================================
-``run_daily_update()`` runs seven steps in strict order and stops at the first failure.
+``run_daily_update()`` runs eight steps in strict order and stops at the first failure.
 Each step is one plain function ``step_xxx(session, ctx)`` further down this file.
 
 Steps in order:
@@ -309,6 +309,24 @@ def step_refresh_benchmarks(s: Session, ctx: UpdateContext) -> dict[str, Any]:
     return {"saved_rows": saved}
 
 
+def step_check_jump_flags(s: Session, ctx: UpdateContext) -> dict[str, Any]:
+    """Flag big overnight gaps, then ask NSE by symbol whether it lists an action for them.
+
+    Why: NSE's date-window corporate-actions download hides actions that have only a record
+    date. A failed NSE lookup is retried next run and never stops the update.
+    """
+    from src.etl.jump_flags import run_jump_flag_check
+
+    result = run_jump_flag_check(s, today=ctx.today)
+    if result["found_action"]:
+        logger.info(
+            "%d gap flag(s) matched an NSE action. If any action was new, run --rebuild-adjusted "
+            "so adjusted prices include it.",
+            result["found_action"],
+        )
+    return result
+
+
 def step_adjust_prices(s: Session, ctx: UpdateContext) -> dict[str, Any]:
     """Adjust the new price rows, and repair rows an earlier failed run left unadjusted."""
     from src.etl.adjust import adjust_new_rows, adjust_rows_with_missing_adjusted
@@ -358,7 +376,7 @@ def run_daily_update(
     session: Session | None = None,
     today: date | None = None,
 ) -> DailyUpdateSummary:
-    """Run the seven steps in order; stop at the first failure with a DailyUpdateError.
+    """Run the eight steps in order; stop at the first failure with a DailyUpdateError.
 
     ``session`` is optional (a session is opened when missing); ``today`` is the last day
     to try (default: date.today()). Tests replace ``nse_files.fetch`` to stay offline.
@@ -371,6 +389,7 @@ def run_daily_update(
         ("refresh_reference_data", step_refresh_reference_data),
         ("check_bogus_sessions", step_check_bogus_sessions),
         ("refresh_benchmarks", step_refresh_benchmarks),
+        ("check_jump_flags", step_check_jump_flags),
         ("adjust_prices", step_adjust_prices),
         ("rebuild_indicator_cache", step_rebuild_indicator_cache),
     ]
