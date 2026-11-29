@@ -192,6 +192,10 @@ CROSSCHECK_WINDOW_DAYS: int = 365
 # away from NSE's official number.
 CROSSCHECK_TOLERANCE_PCT: float = 1.0
 
+# NSE keeps main-board and SME stocks in separate corporate-action lists. Both are needed: with
+# only "equities" every SME split and bonus (ENSER, CHAVDA, REMUS ...) was missing.
+CORP_ACTIONS_INDEXES: tuple[str, ...] = ("equities", "sme")
+
 # Gap flags: a stock is flagged when its open differs from the previous close by at least this
 # share (0.20 = 20%, chosen after comparing 5 to 25% on 10 years of data: 106 flags a year, 70%
 # are real NSE events, 94% of known splits and bonuses are caught). Flagged stocks are then

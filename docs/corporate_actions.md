@@ -187,6 +187,15 @@ stops listing (for example a moved ex-date) are counted in the log and kept, not
 If NSE moves the site to another host, set the environment variable `NSE_API_BASE`
 (NSE also mirrors the site on `nseindia.in`).
 
+## Two NSE lists: main board and SME
+
+NSE keeps SME stocks (series SM, ST) in a separate list: `index=sme` instead of
+`index=equities`. The download asks both (`CORP_ACTIONS_INDEXES`), one year at a time, and a
+symbol lookup asks both too. Until 30 Nov 2026 only `equities` was asked, so every SME split and
+bonus (ENSER, CHAVDA, REMUS, ORIANA ...) was missing: 1,522 SME rows were added, among them 154
+bonuses and 19 splits with exact factors and 38 rights issues. An empty old SME window is accepted
+(the SME list started late); an empty main-board window is still an error.
+
 ## Actions with no ex-date (record date only)
 
 NSE lists some actions, mostly consolidations (CCAVENUE 2026: Re 1 to Rs 10) and capital

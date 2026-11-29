@@ -238,19 +238,58 @@ def test_repeated_timeouts_raise_after_the_last_attempt(fake_nse_session, nse_sl
     assert nse_sleeps == [7, 7]  # no pointless wait after the final failure
 
 
-def test_fetch_corporate_actions_asks_one_year_at_a_time_with_nse_date_format(
+def test_fetch_corporate_actions_asks_one_year_at_a_time_for_both_lists(
     fake_nse_session, nse_sleeps
 ) -> None:
+    """Each year is asked for the main-board list ('equities') and the SME list ('sme').
+
+    NSE keeps SME stocks in a separate list; with only 'equities' every SME split and bonus
+    (ENSER, CHAVDA, REMUS ...) was missing.
+    """
     session = FakeSession(
-        FakeResponse(200, payload=ok_rows(1)), FakeResponse(200, payload=ok_rows(2))
+        FakeResponse(200, payload=ok_rows(1)),  # 2025, equities
+        FakeResponse(200, payload=ok_rows(1)),  # 2025, sme
+        FakeResponse(200, payload=ok_rows(2)),  # 2026, equities
+        FakeResponse(200, payload=ok_rows(1)),  # 2026, sme
     )
     downloader = make_downloader(fake_nse_session, session)
     rows = downloader.fetch_corporate_actions(date(2025, 11, 18), date(2026, 11, 18), TODAY)
-    assert len(rows) == 3
+    assert len(rows) == 5
     urls = [call[0] for call in session.calls]
-    assert "from_date=18-11-2025&to_date=31-12-2025" in urls[0]
-    assert "from_date=01-01-2026&to_date=18-11-2026" in urls[1]
-    assert nse_sleeps == [0.5]  # polite pause between the two calls
+    assert "index=equities&from_date=18-11-2025&to_date=31-12-2025" in urls[0]
+    assert "index=sme&from_date=18-11-2025&to_date=31-12-2025" in urls[1]
+    assert "index=equities&from_date=01-01-2026&to_date=18-11-2026" in urls[2]
+    assert "index=sme&from_date=01-01-2026&to_date=18-11-2026" in urls[3]
+    assert nse_sleeps == [0.5, 0.5, 0.5]  # a polite pause between the four calls
+
+
+def test_an_empty_sme_window_is_fine_but_an_empty_main_board_window_is_not(
+    fake_nse_session, nse_sleeps
+) -> None:
+    """SME stocks listed late, so an old SME window can be empty; the main board never is."""
+    sme_empty = FakeSession(FakeResponse(200, payload=ok_rows(1)), FakeResponse(200, payload=[]))
+    downloader = make_downloader(fake_nse_session, sme_empty)
+
+    rows = downloader.fetch_corporate_actions(date(2016, 11, 18), date(2016, 12, 31), TODAY)
+
+    assert len(rows) == 1
+
+    main_empty = FakeSession(FakeResponse(200, payload=[]))
+    downloader = make_downloader(fake_nse_session, main_empty)
+    with pytest.raises(NSEFormatChangedError):
+        downloader.fetch_corporate_actions(date(2016, 1, 1), date(2016, 12, 31), TODAY)
+
+
+def test_a_symbol_lookup_asks_both_lists(fake_nse_session, nse_sleeps) -> None:
+    session = FakeSession(FakeResponse(200, payload=[]), FakeResponse(200, payload=ok_rows(2)))
+    downloader = make_downloader(fake_nse_session, session)
+
+    rows = downloader.fetch_symbol_actions("ENSER")
+
+    assert len(rows) == 2
+    urls = [call[0] for call in session.calls]
+    assert "index=equities&symbol=ENSER" in urls[0]
+    assert "index=sme&symbol=ENSER" in urls[1]
 
 
 # ---------------------------------------------------------------------------

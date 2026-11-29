@@ -232,7 +232,7 @@ python run_pipeline.py --download-corporate-actions --from 2024-01-01 --to 2026-
 python scripts/check_nse_reports.py
 ```
 * **Why it exists:** Guessing split and bonus ratios from price jumps is sometimes wrong (a 2:1 split got factor 0.6 instead of 0.5). NSE publishes the exact ratios, so we download them and `--rebuild-adjusted` uses them for the price adjustment.
-* **What it downloads:** the corporate-actions API (splits, bonuses, rights, mergers, dividends ...; rights issues are adjusted with NSE's formula, see the doc), `symbolchange.csv` and `EQUITY_L.csv`. Details, the factor maths and the format-change protections are in [docs/corporate_actions.md](docs/corporate_actions.md).
+* **What it downloads:** the corporate-actions API for **both NSE lists, main board (`equities`) and SME (`sme`)** (SME stocks, series SM/ST, are about a fifth of our universe and were missing before; splits, bonuses, rights, mergers, dividends ...; rights issues are adjusted with NSE's formula, see the doc), `symbolchange.csv` and `EQUITY_L.csv`. Details, the factor maths and the format-change protections are in [docs/corporate_actions.md](docs/corporate_actions.md).
 * **What it changes:** Upserts into `corporate_actions` and `symbol_changes` (safe to repeat) and writes raw files to `data/corporate_actions/` (git-ignored). It does not change any price or adjusted price by itself: run `--rebuild-adjusted` afterwards.
 * **Expected output:** `Corporate actions: 22545 API rows -> 22537 stored (724 exact-factor events, 413 to review).` then `Symbol changes stored: 1080 (361 touch our securities list). Listing master rows: 2632.`
 
