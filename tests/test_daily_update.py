@@ -68,7 +68,7 @@ def _price_row(symbol: str, day: date, close: float = 10.0) -> DailyPrice:
 def test_update_runs_steps_in_order(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The eight steps run in exactly this order and each result is kept in the summary."""
+    """The nine steps run in exactly this order and each result is kept in the summary."""
     call_order: list[str] = []
     for name in STEP_FUNCTIONS:
         monkeypatch.setattr(
@@ -79,7 +79,7 @@ def test_update_runs_steps_in_order(
 
     assert call_order == list(STEP_FUNCTIONS)
     assert isinstance(summary, DailyUpdateSummary)
-    assert len(summary.step_results) == 8
+    assert len(summary.step_results) == 9
 
 
 def test_update_stops_on_first_failure_and_reports_which_step(
@@ -195,6 +195,56 @@ def test_load_prices_skips_download_when_today_already_stored(
         "rows_added": 0,
     }
     assert asked == []
+
+
+def test_a_block_page_for_a_new_day_fails_the_update(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (#165): an HTML block page (HTTP 200) used to be only a warning, so a server
+    that NSE blocks would go stale with --update exiting 0."""
+    from src.ingestion.price_loader import NseBlockedError
+
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 19)))
+    sqlite_session.flush()
+    monkeypatch.setattr(nse_files, "fetch", lambda url: b"<html>Access Denied</html>")
+
+    with pytest.raises(NseBlockedError, match="2026-11-20"):
+        daily_update.step_load_prices(sqlite_session, _ctx())
+    assert TODAY not in load_non_trading_days(PRICES)  # nothing cached: the next run retries
+
+
+def test_a_block_page_for_an_old_gap_day_is_only_a_warning(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An old hole that keeps failing must not stop every daily run; it stays listed."""
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 2)))
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 4)))  # 3 Nov is a gap
+    sqlite_session.add(_price_row("TESTCO", TODAY))  # nothing new to load
+    sqlite_session.flush()
+    monkeypatch.setattr(nse_files, "fetch", lambda url: b"<html>Access Denied</html>")
+    ctx = _ctx()
+
+    daily_update.step_load_prices(sqlite_session, ctx)
+
+    assert date(2026, 11, 3) in ctx.summary.price_gaps
+
+
+def test_a_file_with_another_days_date_counts_as_a_holiday(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NSE serves the previous day's file on a holiday: that day is a non-trading day (skill
+    nse-data-integrity, fact 2), not a bad file, so it never fails the update."""
+    from tests.test_load_prices import make_day_udiff_zip
+
+    holiday = date(2026, 11, 10)
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 9)))
+    sqlite_session.add(_price_row("TESTCO", TODAY))
+    sqlite_session.flush()
+    monkeypatch.setattr(nse_files, "fetch", lambda url: make_day_udiff_zip(date(2026, 11, 9)))
+
+    daily_update.step_load_prices(sqlite_session, _ctx())
+
+    assert holiday in load_non_trading_days(PRICES)
 
 
 # ---------------------------------------------------------------------------
@@ -412,16 +462,17 @@ def test_benchmark_step_warns_when_no_history_and_points_to_from_flag(
 # ---------------------------------------------------------------------------
 # Step 7: the cache step passes through to load_indicator_snapshot
 # ---------------------------------------------------------------------------
-def test_cache_step_refreshes_events_first_then_checks_freshness_without_forcing(
-    sqlite_session: Session,
+def test_events_are_refreshed_before_the_cache_checks_freshness_without_forcing(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The daily cache step updates adj_factors first, then lets the cache decide if it is stale.
+    """adj_factors is updated (its own step), then the cache decides if it is stale.
 
-    Adjusted prices are computed from raw prices and adj_factors, so a new event (a change in
-    adj_factors) must be stored before the freshness check, and the step never forces a rebuild.
+    Adjusted prices are computed from raw prices and adj_factors, so a new event must be stored
+    before the freshness check, and the cache step never forces a rebuild.
     """
     calls: list[str] = []
     snapshot = pd.DataFrame({"symbol": ["A", "B"]})
+    stub_steps(monkeypatch, keep=("step_refresh_adjustment_events", "step_rebuild_indicator_cache"))
     with (
         patch(
             "src.etl.adjust.refresh_adjustment_events",
@@ -433,20 +484,23 @@ def test_cache_step_refreshes_events_first_then_checks_freshness_without_forcing
         ),
         patch(
             "src.db.data_service.load_indicator_snapshot",
-            side_effect=lambda force_refresh: (
-                calls.append(f"cache:{force_refresh}") or (snapshot, snapshot, True, "live")
+            side_effect=lambda force_refresh, snapshot_only: (
+                calls.append(f"cache:{force_refresh}:{snapshot_only}")
+                or (snapshot, snapshot, True, "live")
             ),
         ),
     ):
-        result = daily_update.step_rebuild_indicator_cache(sqlite_session, _ctx())
+        summary = run_daily_update(session=sqlite_session, today=TODAY)
 
-    assert calls == ["events", "continuity", "cache:False"]
-    assert result == {
+    assert calls == ["events", "continuity", "cache:False:True"]  # never forced, newest day only
+    assert summary.step_results["refresh_adjustment_events"] == {
+        "events_changed": 3,
+        "continuity_events": 2,
+    }
+    assert summary.step_results["rebuild_indicator_cache"] == {
         "snapshot_len": 2,
         "is_live": True,
         "message": "live",
-        "events_changed": 3,
-        "continuity_events": 2,
     }
 
 
@@ -467,3 +521,56 @@ def test_update_is_idempotent_when_no_new_day(
     assert summary.new_dates == []
     assert summary.rows_added == 0
     assert "None (database already up to date)" in summary.format_text()
+
+
+def test_cache_build_sees_the_events_refreshed_in_the_same_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (#163): the events are committed before the cache is built.
+
+    The cache build reads through its own connection, so it can only see committed rows. With
+    events and cache in one step, a new split reached the cache one run late.
+    """
+    from src.db.models import AdjFactor
+
+    engine = _file_database(tmp_path)
+    stub_steps(monkeypatch, keep=("step_refresh_adjustment_events", "step_rebuild_indicator_cache"))
+    events_seen_by_cache: list[int] = []
+
+    def write_one_event(session: Session, **kwargs) -> int:
+        session.add(AdjFactor(symbol="SPLITCO", date=date(2026, 11, 19), factor=0.5))
+        session.flush()  # written, not committed: the update loop must commit it
+        return 1
+
+    def build_cache_through_own_connection(**kwargs):
+        with engine.connect() as other_connection:
+            events_seen_by_cache.append(other_connection.scalar(select(func.count(AdjFactor.id))))
+        return pd.DataFrame({"symbol": ["SPLITCO"]}), pd.DataFrame(), True, "built"
+
+    monkeypatch.setattr("src.etl.adjust.refresh_adjustment_events", write_one_event)
+    monkeypatch.setattr("src.etl.continuity.write_continuity_report", lambda session: 0)
+    monkeypatch.setattr(
+        "src.db.data_service.load_indicator_snapshot", build_cache_through_own_connection
+    )
+    with Session(engine) as session:
+        run_daily_update(session=session, today=TODAY)
+
+    assert events_seen_by_cache == [1]
+
+
+def test_cache_step_fails_when_the_build_gives_no_rows(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (#164): an empty build was recorded as success (snapshot_len 0)."""
+    stub_steps(monkeypatch, keep=("step_rebuild_indicator_cache",))
+    empty = pd.DataFrame()
+    monkeypatch.setattr(
+        "src.db.data_service.load_indicator_snapshot",
+        lambda **kwargs: (empty, empty, False, "MySQL offline"),
+    )
+
+    with pytest.raises(DailyUpdateError) as stopped:
+        run_daily_update(session=sqlite_session, today=TODAY)
+
+    assert stopped.value.step_name == "rebuild_indicator_cache"
+    assert "no rows" in str(stopped.value)

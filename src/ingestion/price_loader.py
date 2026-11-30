@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -43,9 +43,17 @@ from src.db.models import DailyPrice
 from src.db.upsert import upsert_rows
 from src.ingestion import nse_files
 from src.ingestion.bhavcopy_parser import parse_bhavcopy, write_cache
-from src.ingestion.nse_files import BadFile, NoFile
+from src.ingestion.nse_files import BadFile, NoFile, WrongDateFile
 
 logger = logging.getLogger(__name__)
+
+
+class NseBlockedError(RuntimeError):
+    """NSE answered a NEW day with an unusable file (an HTML block page or a broken zip).
+
+    Raised by the daily update so an unattended run fails instead of going stale quietly
+    (issue #165). Nothing is cached for those days, so the next run tries them again.
+    """
 
 
 @dataclass
@@ -56,6 +64,7 @@ class LoadPricesSummary:
     cached: int = 0
     no_file: int = 0
     bad_file: int = 0
+    bad_days: list[date] = field(default_factory=list)  # days whose file was unusable
     rows_inserted: int = 0
     first_date: date | None = None
     last_date: date | None = None
@@ -156,13 +165,18 @@ def load_one_day(d: date, today: date, summary: LoadPricesSummary) -> pd.DataFra
     else:
         try:
             df = download_day(d)
-        except NoFile:
+        except (NoFile, WrongDateFile) as exc:
+            # A file with another day's date is NSE's holiday answer: treat it like a 404
+            # (remembered as non-trading only when older than 3 days).
+            if isinstance(exc, WrongDateFile):
+                logger.info("No trading on %s: %s", d, exc)
             summary.no_file += 1
             record_missing_file(PRICES, d, today)
             return None
         except BadFile as exc:
             logger.warning("Bad file on %s (%s); skipping to avoid bad data.", d, exc)
             summary.bad_file += 1
+            summary.bad_days.append(d)
             return None
         summary.downloaded += 1
         source = "downloaded"

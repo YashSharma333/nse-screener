@@ -53,15 +53,16 @@ what it changes.
 # Run the entire daily routine in order with fail-fast error handling
 python run_pipeline.py --update
 ```
-* **Why it exists:** One command for the whole daily routine. It runs 8 steps in sequence and stops at the first failure with a clear message naming the step:
-  1. `load_prices`: day after the last loaded date up to **today** (all regular series; if NSE has not published today's file yet, the 404 is not remembered as a holiday and the next run tries again). First it retries every calendar day between the first and last stored date that has no prices and is not a confirmed non-trading day (a day that failed once, for example an HTML block page); days still missing are listed in `reports/price_gaps.csv` and counted in the summary
+* **Why it exists:** One command for the whole daily routine. It runs 9 steps in sequence and stops at the first failure with a clear message naming the step:
+  1. `load_prices`: day after the last loaded date up to **today** (all regular series; if NSE has not published today's file yet, the 404 is not remembered as a holiday and the next run tries again). First it retries every calendar day between the first and last stored date that has no prices and is not a confirmed non-trading day (a day that failed once, for example an HTML block page); days still missing are listed in `reports/price_gaps.csv` and counted in the summary. If NSE answers a **new** day with an unusable file (an HTML block page or a broken zip), the step fails and names the days, so an unattended run never goes stale quietly; nothing is cached and the next run tries again. A file whose inside date is another day is NSE's holiday answer and counts as no file.
   2. `market_cap`: market cap for the new dates (from 2024-02-01; older dates stay NULL)
   3. `refresh_reference_data`: `EQUITY_L.csv` and `SME_EQUITY_L.csv` (the securities list, then each security's `active` / `inactive` status from its prices), `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
   4. `check_bogus_sessions`: checks only the dates loaded in this run and appends dates that look like copies of the previous day to `reports/bogus_sessions.csv`; **report only, nothing is ever deleted**
   5. `refresh_benchmarks`: NIFTY index closes for the new days (needed by the relative-strength indicators)
   6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see command 12); a failed lookup is retried next run and never stops the update
-  7. `rebuild_indicator_cache`: first refreshes the applied events (`adj_factors`: official corporate actions plus your overrides), then rebuilds `data/processed/indicators.parquet` when the data changed
-  8. `build_review_list`: stores NSE's 52-week file for the last loaded day and writes the review list (see command 13); a missing NSE file only skips this step
+  7. `refresh_adjustment_events`: refreshes the applied events (`adj_factors`: official corporate actions plus your overrides) and writes the continuity report; it is its own step so the events are committed before the cache is built
+  8. `rebuild_indicator_cache`: rebuilds `data/processed/indicators.parquet` when the data changed
+  9. `build_review_list`: stores NSE's 52-week file for the last loaded day and writes the review list (see command 13); a missing NSE file only skips this step
 
   The summary (new dates, rows added, symbols, warnings) is printed at the end.
 * **What it changes:** the database tables and the Parquet indicator cache. Safe to run twice: when nothing is new it does nothing.
@@ -182,7 +183,7 @@ python run_pipeline.py --check-jump-flags
 * **What it changes:** adds rows to `jump_flags` (symbol, date, gap, status, times checked) and upserts any action NSE lists into `corporate_actions`; a missing ex-date is replaced by the record date. It changes no price. The first run scans the whole history (about 190 stocks to look up, a few minutes); later runs rescan the last 30 days. A flag is explained by a price-moving NSE action dated up to 45 days before the gap (stocks are often halted for weeks around a consolidation) or 10 days after it. A flag where NSE lists nothing near the gap is `no_action` (news, a thin stock, or an action NSE does not list) and is asked again every 7 days for 60 days; each run also re-judges old flags against the actions stored by then. A failed NSE lookup is retried up to 5 times. The next `--update` (or `--refresh-cache`) applies what it found.
 * **Status:** `new` (not asked yet, or the ask failed), `found_action` (a price-moving action was stored), `no_action`.
 
-### 13. Review list (`--review-list`, also step 8 of `--update`)
+### 13. Review list (`--review-list`, also step 9 of `--update`)
 ```bash
 # Store NSE's latest 52-week file and write the list of stocks that need a look
 python run_pipeline.py --review-list
@@ -323,6 +324,7 @@ INDICATOR_WARMUP_BARS = 300
 
 * **Target Window:** Indicator calculation maintains a rolling 2-year window of indicator snapshots, keeping the cache small: only the price columns and the 15 approved indicators are saved (see the before/after numbers in the CL-25 pull request).
 * **Warm-up Calculation Guarantee:** Moving averages like `sma_200` or `ema_200` require at least 200 previous trading sessions to produce valid numbers. To prevent empty (`NaN`) values on day 1 of the 2-year window, the calculator loads at least **300 warm-up bars** of historical data prior to the cutoff date, computes the saved indicators, and then filters to the 2-year window. Every single row in the cached window is 100% mathematically valid and complete!
+* **Built in batches:** the cache is built `CACHE_BUILD_BATCH_SYMBOLS` (50) stocks at a time: each batch is read, joined for renames, adjusted and computed on its own (every cached indicator looks at one stock only), saved as a temporary part, and the parts are streamed into one file that replaces the old one in a single step. All names of a renamed stock are in the same batch. Measured on the real data (1 Dec 2026): peak memory 347 MB instead of 3.3 GB in one go, about 46 s, and a cache identical to the one-go build. A failed build stops the command (exit code 1) and leaves the old cache as it was.
 
 ### 2. Sidecar Metadata & Automatic Invalidation
 

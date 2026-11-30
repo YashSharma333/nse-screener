@@ -1,18 +1,20 @@
 """
 Daily routine: ``python run_pipeline.py --update``
 ==================================================
-``run_daily_update()`` runs eight steps in strict order and stops at the first failure.
+``run_daily_update()`` runs nine steps in strict order and stops at the first failure.
 Each step is one plain function ``step_xxx(session, ctx)`` further down this file.
 
 Steps in order:
  1. load_prices: from the day after the last loaded date up to TODAY (old gaps first)
  2. market_cap: for the new dates
- 3. refresh_reference_data: EQUITY_L, symbol changes and corporate actions
+ 3. refresh_reference_data: EQUITY_L and SME_EQUITY_L (then each security's status),
+    symbol changes and corporate actions
  4. check_bogus_sessions: only the dates loaded in this run; report only, never deletes
  5. refresh_benchmarks: index closes needed by the relative-strength indicators
- 6. adjust_prices: for new rows (and any row an earlier failed run left unadjusted)
- 7. rebuild_indicator_cache: rebuilds itself when the database changed
- 8. build_review_list: store NSE's 52-week file, list where our adjusted prices need review
+ 6. check_jump_flags: 20% overnight gaps, then ask NSE about those stocks by symbol
+ 7. refresh_adjustment_events: bring adj_factors up to date (committed before step 8)
+ 8. rebuild_indicator_cache: rebuilds itself when the database changed
+ 9. build_review_list: store NSE's 52-week file, list where our adjusted prices need review
 
 Then one summary is printed. Each step commits its own work when it succeeds; a failed
 step rolls back only itself, so the committed work of earlier steps stays in the database.
@@ -119,6 +121,7 @@ class UpdateContext:
 def step_load_prices(s: Session, ctx: UpdateContext) -> dict[str, Any]:
     """Retry old gap days, then load every new day up to today, then report what is missing."""
     from src.ingestion.price_loader import (
+        NseBlockedError,
         find_price_gaps,
         load_raw_prices,
         write_price_gaps_report,
@@ -145,9 +148,11 @@ def step_load_prices(s: Session, ctx: UpdateContext) -> dict[str, Any]:
         )
         ctx.summary.new_dates = get_trading_dates(s, start_date, ctx.today)
         ctx.summary.rows_added = load_summary.rows_inserted
-        if load_summary.bad_file > 0:
-            ctx.summary.warnings.append(
-                f"{load_summary.bad_file} corrupt or empty Bhavcopy files encountered."
+        if load_summary.bad_days:
+            days = ", ".join(str(day) for day in load_summary.bad_days)
+            raise NseBlockedError(
+                f"NSE gave an unusable file (block page or broken zip) for new day(s) {days}; "
+                "nothing was cached, the next run tries again."
             )
         result = {"new_dates": ctx.summary.new_dates, "rows_added": load_summary.rows_inserted}
 
@@ -321,26 +326,26 @@ def step_check_jump_flags(s: Session, ctx: UpdateContext) -> dict[str, Any]:
     result = run_jump_flag_check(s, today=ctx.today)
     if result["found_action"]:
         logger.info(
-            "%d gap flag(s) matched an NSE action. If any action was new, run --rebuild-adjusted "
-            "so adjusted prices include it.",
+            "%d gap flag(s) matched an NSE action; steps 7 and 8 of this run apply any new one "
+            "to the adjusted prices.",
             result["found_action"],
         )
     return result
 
 
-def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, Any]:  # noqa: ARG001
-    """Refresh the applied events, then rebuild the indicator cache if it is stale.
+def step_refresh_adjustment_events(s: Session, ctx: UpdateContext) -> dict[str, Any]:  # noqa: ARG001
+    """Bring the applied events (``adj_factors``) up to date and check their continuity.
 
-    Adjusted prices are computed from raw prices and ``adj_factors`` when the cache is built, so
-    the events come first: a new split or rights issue changes ``adj_factors`` and that makes
-    the cache rebuild. Nothing is stored in ``daily_prices``. The events are then checked for
-    continuity (report only, ``reports/adj_continuity.csv``).
+    Adjusted prices are computed from raw prices and ``adj_factors`` when the cache is built, so a
+    new split or rights issue must be in ``adj_factors`` first. This is its own step because the
+    cache build reads through its own connection and can only see COMMITTED rows; the update loop
+    commits after every step (issue #163). The continuity check is report only
+    (``reports/adj_continuity.csv``).
     """
-    from src.db.data_service import load_indicator_snapshot
     from src.etl.adjust import refresh_adjustment_events
     from src.etl.continuity import write_continuity_report
 
-    events_changed = refresh_adjustment_events(s)
+    events_changed = refresh_adjustment_events(session=s)
     odd_events = write_continuity_report(s)
     if odd_events:
         logger.warning(
@@ -348,17 +353,23 @@ def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, An
             "reports/adj_continuity.csv.",
             odd_events,
         )
+    return {"events_changed": events_changed, "continuity_events": odd_events}
+
+
+def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, Any]:  # noqa: ARG001
+    """Rebuild the indicator cache if it is stale (new prices, events, benchmarks or schema)."""
+    from src.db.data_service import CacheBuildError, load_indicator_snapshot
 
     logger.info("Checking indicator cache freshness / rebuilding if stale...")
-    snapshot, _full, is_live, message = load_indicator_snapshot(force_refresh=False)
+    # snapshot_only: a fresh cache is read for its newest day only, never whole (issue #166)
+    snapshot, _full, is_live, message = load_indicator_snapshot(
+        force_refresh=False, snapshot_only=True
+    )
+    if snapshot.empty:
+        # An empty build used to be recorded as success (issue #164).
+        raise CacheBuildError(f"The indicator cache has no rows ({message}).")
     logger.info("Indicator cache check complete: %d snapshot rows (%s).", len(snapshot), message)
-    return {
-        "snapshot_len": len(snapshot),
-        "is_live": is_live,
-        "message": message,
-        "events_changed": events_changed,
-        "continuity_events": odd_events,
-    }
+    return {"snapshot_len": len(snapshot), "is_live": is_live, "message": message}
 
 
 def step_build_review_list(s: Session, ctx: UpdateContext) -> dict[str, Any]:  # noqa: ARG001
@@ -388,7 +399,7 @@ def run_daily_update(
     session: Session | None = None,
     today: date | None = None,
 ) -> DailyUpdateSummary:
-    """Run the eight steps in order; stop at the first failure with a DailyUpdateError.
+    """Run the nine steps in order; stop at the first failure with a DailyUpdateError.
 
     ``session`` is optional (a session is opened when missing); ``today`` is the last day
     to try (default: date.today()). Tests replace ``nse_files.fetch`` to stay offline.
@@ -402,6 +413,7 @@ def run_daily_update(
         ("check_bogus_sessions", step_check_bogus_sessions),
         ("refresh_benchmarks", step_refresh_benchmarks),
         ("check_jump_flags", step_check_jump_flags),
+        ("refresh_adjustment_events", step_refresh_adjustment_events),
         ("rebuild_indicator_cache", step_rebuild_indicator_cache),
         ("build_review_list", step_build_review_list),
     ]

@@ -65,11 +65,13 @@ def refresh_indicator_cache() -> None:
     First the applied events (``adj_factors``) are brought up to date from the corporate
     actions and the owner's overrides: adjusted prices are computed from them, never stored.
     """
-    from src.db.data_service import load_indicator_snapshot
+    from src.db.data_service import CacheBuildError, load_indicator_snapshot
     from src.etl.adjust import refresh_adjustment_events
 
     refresh_adjustment_events()
-    snapshot, _full, is_live, msg = load_indicator_snapshot(force_refresh=True)
+    snapshot, _full, is_live, msg = load_indicator_snapshot(force_refresh=True, snapshot_only=True)
+    if snapshot.empty:
+        raise CacheBuildError(f"The indicator cache has no rows ({msg}).")
     logger.info("Indicator cache rebuilt: %d symbols, live=%s (%s)", len(snapshot), is_live, msg)
 
 
@@ -116,7 +118,13 @@ def run_adjustment_reports_command(args: argparse.Namespace) -> None:
 
 
 def run_refresh_cache_command(args: argparse.Namespace) -> None:
-    refresh_indicator_cache()
+    from src.db.data_service import CacheBuildError
+
+    try:
+        refresh_indicator_cache()
+    except CacheBuildError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
 
 
 def run_verify_prices_command(args: argparse.Namespace) -> None:
@@ -154,7 +162,7 @@ def run_apply_review_command(args: argparse.Namespace) -> None:
     result = apply_review.apply_proposals()
     logger.info("Review proposals: %s", result)
     if result["applied"]:
-        refresh_indicator_cache()  # the new overrides change adj_factors, then the cache
+        run_refresh_cache_command(args)  # the new overrides change adj_factors, then the cache
 
 
 def run_data_health_command(args: argparse.Namespace) -> None:

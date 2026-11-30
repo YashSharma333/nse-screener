@@ -275,13 +275,17 @@ def test_bad_file_not_inserted_and_counted(
 def test_file_with_the_wrong_date_inside_is_rejected(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """NSE sometimes serves another day's file: it is counted as bad and never stored."""
+    """NSE serves another day's file on a holiday: never stored, and counted as 'no file'
+    (a non-trading day, remembered because it is older than 3 days), not as a bad file."""
+    from src.common.trading_calendar import PRICES, load_non_trading_days
+
     asked_day = date(2024, 1, 5)
     monkeypatch.setattr(nse_files, "fetch", lambda url: make_day_udiff_zip(date(2024, 1, 4)))
 
     summary = load_raw_prices(start=asked_day, end=asked_day, session=sqlite_session)
 
-    assert summary.bad_file == 1
+    assert (summary.no_file, summary.bad_file) == (1, 0)
+    assert asked_day in load_non_trading_days(PRICES)
     assert summary.rows_inserted == 0
     assert sqlite_session.scalars(select(DailyPrice)).all() == []
     assert not (settings.BHAVCOPY_ALL_DIR / "2024-01-05.parquet").exists()
@@ -440,7 +444,9 @@ def test_update_reports_gap_that_still_fails(
     _add_price_row(sqlite_session, date(2026, 11, 4))
 
     def bad_fetch(url: str) -> bytes:
-        raise BadFile("html block page")
+        if "20261103" in url:  # only the old gap day gets a block page
+            raise BadFile("html block page")
+        raise NoFile(url)  # the new day: not published yet
 
     monkeypatch.setattr(nse_files, "fetch", bad_fetch)
 

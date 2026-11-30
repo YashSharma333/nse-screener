@@ -9,138 +9,125 @@ and benchmark data retrieval.
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
-import os
 import tempfile
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import text
+import pyarrow as pa
+import pyarrow.parquet as pq
+from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from config import settings
 from config.settings import INDICATOR_HISTORY_YEARS, INDICATOR_WARMUP_BARS
 from src.computation.cache_reader import date_literal, fill_missing_market_cap
 from src.computation.indicators import INDICATORS_SCHEMA_VERSION
 from src.computation.indicators.resolver import ensure_columns
+from src.db.models import DailyPrice
 from src.db.session import check_connection, engine
 from src.etl.adjusted_prices import adjusted_prices
-from src.ingestion.renames import build_rename_chains, join_renamed_stocks
+from src.ingestion.renames import RenameChains, build_rename_chains, join_renamed_stocks
 
 logger = logging.getLogger(__name__)
 
 
-def load_raw_market_data(
-    start_date: date | None = None,
-    end_date: date | None = None,
-) -> tuple[pd.DataFrame, bool, str]:
-    """Fetch daily prices of every stock from MySQL with an optional date range.
+class CacheBuildError(RuntimeError):
+    """The indicator cache could not be built or written; the old cache file is left as it was.
 
-    Always all stocks: a renamed stock's rows sit under several names, and the rename join
-    below needs all of them.
-
-    Args:
-        start_date: Optional inclusive start date.
-        end_date: Optional inclusive end date.
-
-    Returns:
-        tuple of (DataFrame, is_live_boolean, status_message)
+    Raised instead of returning an empty table or logging and carrying on, so ``--update`` and
+    ``--refresh-cache`` stop with a non-zero exit code (issue #164).
     """
-    if not check_connection():
-        logger.warning("MySQL connection unavailable. Returning empty dataset.")
-        return (
-            pd.DataFrame(),
-            False,
-            "MySQL offline. Verify database credentials and connection.",
-        )
 
-    where_clauses = []
-    params: dict[str, Any] = {}
-    if start_date is not None:
-        where_clauses.append("date >= :start_date")
-        params["start_date"] = start_date
-    if end_date is not None:
-        where_clauses.append("date <= :end_date")
-        params["end_date"] = end_date
 
-    where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-    query = text(f"""
-        SELECT
-            id,
-            symbol,
-            date,
-            series,
-            isin,
-            open,
-            high,
-            low,
-            close,
-            volume,
-            prev_close,
-            market_cap
-        FROM daily_prices
-        {where_sql}
-        ORDER BY symbol ASC, date ASC
-    """)
+PRICE_COLUMNS_READ = (
+    "id", "symbol", "date", "series", "isin", "open", "high", "low", "close", "volume",
+    "prev_close", "market_cap",
+)  # fmt: skip
+NUMERIC_COLUMNS = ("open", "high", "low", "close", "volume", "prev_close")
 
+
+def _read_prices(
+    conn: Any, names: Sequence[str] | None, start: date | None, end: date | None
+) -> pd.DataFrame:
+    """Raw daily_prices rows of ``names`` (all stocks when None) between ``start`` and ``end``,
+    sorted by symbol and date, with real dates and numbers."""
+    table = DailyPrice.__table__
+    query = select(*(table.c[name] for name in PRICE_COLUMNS_READ))
+    if names is not None:
+        query = query.where(table.c.symbol.in_(list(names)))
+    if start is not None:
+        query = query.where(table.c.date >= start)
+    if end is not None:
+        query = query.where(table.c.date <= end)
+    frame = pd.read_sql(query.order_by(table.c.symbol, table.c.date), conn)
+    frame["date"] = pd.to_datetime(frame["date"]).dt.date
+    for column in NUMERIC_COLUMNS:
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    return frame
+
+
+def _cache_window(
+    conn: Any, history_years: int | None
+) -> tuple[date | None, date | None, date | None, int]:
+    """(newest date, first kept date, first date to read, warm-up bars) of the cache build.
+
+    The build reads ``INDICATOR_WARMUP_BARS`` trading days before the kept window, so every
+    kept row has complete long averages. A failed lookup stops the build: it used to fall back
+    to reading every date, ten years in one DataFrame (issue #171).
+    """
     try:
-        with engine.connect() as conn:
-            df = pd.read_sql(query, conn, params=params if params else None)
-            # All applied events, whatever dates were asked for: an event after the window
-            # still changes the prices inside it.
-            events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
-            renames = pd.read_sql(
-                text("SELECT old_symbol, new_symbol, effective_date FROM symbol_changes"), conn
-            )
+        max_value = conn.execute(text("SELECT MAX(date) FROM daily_prices")).scalar()
+        if max_value is None:
+            return None, None, None, 0
+        max_date = pd.Timestamp(max_value).date()
+        if history_years is None or history_years <= 0:
+            return max_date, None, None, 0
+        try:
+            cutoff = max_date.replace(year=max_date.year - history_years)
+        except ValueError:  # 29 February
+            cutoff = max_date.replace(year=max_date.year - history_years, day=28)
+        rows = conn.execute(
+            text("SELECT DISTINCT date FROM daily_prices WHERE date <= :max_date ORDER BY date"),
+            {"max_date": max_date},
+        ).fetchall()
+    except (SQLAlchemyError, pd.errors.DatabaseError) as exc:
+        raise CacheBuildError(f"Could not work out the cache window: {exc}") from exc
+    all_dates = [pd.Timestamp(r[0]).date() for r in rows]
+    cut = bisect.bisect_left(all_dates, cutoff)
+    needed = max(INDICATOR_WARMUP_BARS, settings.INDICATOR_MIN_WARMUP_BARS)
+    first = max(0, cut - needed)
+    first_read = all_dates[first] if all_dates else cutoff
+    return max_date, cutoff, first_read, cut - first
 
-        if df.empty:
-            logger.info("daily_prices table exists but contains 0 records.")
-            return (
-                pd.DataFrame(),
-                True,
-                "MySQL connected, but table 'daily_prices' is empty.",
-            )
 
-        df["date"] = pd.to_datetime(df["date"]).dt.date
-        numeric_cols = [
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-            "prev_close",
-        ]
-        for col in numeric_cols:
-            if col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors="coerce")
+def _symbol_batches(
+    conn: Any, start: date | None, end: date, chains: RenameChains, size: int
+) -> list[list[str]]:
+    """Every stored name in the window, in batches of at most ``size`` stocks.
 
-        # A renamed stock becomes ONE series under its current name (raw rows keep their names;
-        # this copy is relabelled), so long windows such as SMA-200 do not restart on the rename.
-        events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
-        events["date"] = pd.to_datetime(events["date"]).dt.date
-        df, events = join_renamed_stocks(
-            df, events, build_rename_chains(renames.to_dict("records"))
-        )
-        # Adjusted prices are computed here from raw prices and the applied events (adj_factors);
-        # the stored adj_* columns are no longer read.
-        df = adjusted_prices(df, events)
-
-        symbols_count = df["symbol"].nunique()
-        dates_count = df["date"].nunique()
-        status_msg = (
-            f"MySQL live: {len(df):,} records ({symbols_count} symbols across {dates_count} dates)"
-        )
-        return df, True, status_msg
-
-    except Exception as exc:
-        logger.error("MySQL query failed: %s", exc, exc_info=True)
-        return (
-            pd.DataFrame(),
-            False,
-            f"Database query error: {exc}. Verify database schema.",
-        )
+    All names of one renamed stock go into the same batch, so the rename join decides exactly as
+    it would on the whole table. Batches follow the current names in alphabetical order.
+    """
+    query = text(
+        "SELECT DISTINCT symbol FROM daily_prices WHERE date <= :end"
+        + (" AND date >= :start" if start is not None else "")
+    )
+    params = {"end": end, **({"start": start} if start is not None else {})}
+    names = [row[0] for row in conn.execute(query, params)]
+    families: dict[str, list[str]] = {}
+    for name in sorted(names):
+        families.setdefault(chains.get_current(name), []).append(name)
+    keys = sorted(families)
+    return [
+        [name for key in keys[i : i + size] for name in families[key]]
+        for i in range(0, len(keys), size)
+    ]
 
 
 def get_db_cache_metadata(connection: Any = None) -> dict[str, Any]:
@@ -178,65 +165,6 @@ def get_db_cache_metadata(connection: Any = None) -> dict[str, Any]:
     except Exception as exc:
         logger.warning("Could not query DB cache metadata: %s", exc)
         return {}
-
-
-def save_indicator_parquet_cache(
-    df: pd.DataFrame,
-    cache_path: Path | None = None,
-    meta_dict: dict[str, Any] | None = None,
-) -> None:
-    """Atomically write processed indicator DataFrame and sidecar metadata JSON."""
-    cache_path = cache_path or settings.INDICATORS_CACHE_PATH
-    if df.empty:
-        return
-
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    meta_path = cache_path.with_suffix(".meta.json")
-
-    tmp_fd, tmp_path = tempfile.mkstemp(
-        dir=str(cache_path.parent),
-        prefix="indicators_",
-        suffix=".tmp",
-    )
-    os.close(tmp_fd)
-
-    try:
-        tmp_file = Path(tmp_path)
-        sorted_df = (
-            df.sort_values(by=["symbol", "date"]).reset_index(drop=True)
-            if {"symbol", "date"}.issubset(df.columns)
-            else df
-        )
-        sorted_df.to_parquet(
-            tmp_file,
-            index=False,
-            engine="pyarrow",
-            row_group_size=50000,
-        )
-        tmp_file.replace(cache_path)
-
-        # Build and write metadata sidecar
-        meta = meta_dict.copy() if meta_dict else get_db_cache_metadata()
-        meta["row_count"] = len(df)
-        meta["indicators_schema_version"] = INDICATORS_SCHEMA_VERSION
-        if "indicator_history_years" not in meta:
-            meta["indicator_history_years"] = INDICATOR_HISTORY_YEARS
-
-        tmp_meta = meta_path.with_suffix(".tmp.json")
-        with tmp_meta.open("w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2)
-        tmp_meta.replace(meta_path)
-
-        logger.info(
-            "Saved %d indicator rows to Parquet cache with sidecar metadata: %s",
-            len(df),
-            cache_path,
-        )
-    except Exception as exc:
-        logger.error("Failed to write indicators Parquet cache or metadata: %s", exc)
-        tmp_file = Path(tmp_path)
-        if tmp_file.exists():
-            tmp_file.unlink()
 
 
 def compute_market_indicators(raw_df: pd.DataFrame) -> pd.DataFrame:
@@ -279,6 +207,99 @@ def save_benchmarks_parquet(path: Path | None = None) -> None:
     benchmarks.to_parquet(tmp_path, index=False, engine="pyarrow")
     tmp_path.replace(path)
     logger.info("Saved %d benchmark rows to %s", len(benchmarks), path)
+
+
+def _write_meta(meta_path: Path, meta: dict[str, Any], row_count: int) -> None:
+    """Write the cache's sidecar metadata atomically (temp file, then rename)."""
+    meta = dict(meta)
+    meta["row_count"] = row_count
+    meta["indicators_schema_version"] = INDICATORS_SCHEMA_VERSION
+    meta.setdefault("indicator_history_years", INDICATOR_HISTORY_YEARS)
+    tmp_meta = meta_path.with_suffix(".tmp.json")
+    with tmp_meta.open("w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+    tmp_meta.replace(meta_path)
+
+
+def _build_cache_in_batches(
+    cache_path: Path, history_years: int | None
+) -> tuple[pd.DataFrame, int, str]:
+    """Build the indicator cache a batch of stocks at a time; return (snapshot, rows, message).
+
+    Why batches: the whole 2-year window of every stock in one DataFrame needed about 1 GB
+    (issue #166). Each batch is read, joined for renames, adjusted and computed on its own (all
+    cached indicators look at one stock only), then saved as a temporary part file. The parts
+    are streamed into one Parquet file with one set of column types (an int column in one part
+    and a float column in another become float, as a one-go build would make them) and swapped
+    in atomically, so readers never see half a file.
+    """
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    snapshots: list[pd.DataFrame] = []
+    rows = 0
+    with tempfile.TemporaryDirectory(dir=cache_path.parent, prefix="indicators_build_") as work:
+        parts: list[Path] = []
+        try:
+            with engine.connect() as conn:
+                max_date, cutoff, first_read, warmup_bars = _cache_window(conn, history_years)
+                if max_date is None:
+                    return pd.DataFrame(), 0, "MySQL connected, but table 'daily_prices' is empty."
+                events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
+                events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
+                events["date"] = pd.to_datetime(events["date"]).dt.date
+                renames = pd.read_sql(
+                    text("SELECT old_symbol, new_symbol, effective_date FROM symbol_changes"), conn
+                )
+                chains = build_rename_chains(renames.to_dict("records"))
+                batches = _symbol_batches(
+                    conn, first_read, max_date, chains, settings.CACHE_BUILD_BATCH_SYMBOLS
+                )
+                for number, names in enumerate(batches):
+                    raw = _read_prices(conn, names, first_read, max_date)
+                    raw, batch_events = join_renamed_stocks(
+                        raw, events[events["symbol"].isin(names)], chains
+                    )
+                    table = compute_market_indicators(adjusted_prices(raw, batch_events))
+                    if cutoff is not None and not table.empty:
+                        table = table[table["date"] >= cutoff]
+                    if table.empty:
+                        continue
+                    part = Path(work) / f"part_{number:05d}.parquet"
+                    table.to_parquet(part, index=False, engine="pyarrow")
+                    parts.append(part)
+                    snapshots.append(get_latest_market_snapshot(table))
+                    rows += len(table)
+        except (SQLAlchemyError, pd.errors.DatabaseError) as exc:
+            raise CacheBuildError(f"Reading prices for the indicator cache failed: {exc}") from exc
+        if not parts:
+            return pd.DataFrame(), 0, "No price rows in the cache window."
+
+        schema = pa.unify_schemas(
+            [pq.read_schema(part).remove_metadata() for part in parts], promote_options="permissive"
+        )
+        tmp_file = Path(work) / "indicators.parquet"
+        try:
+            with pq.ParquetWriter(tmp_file, schema) as writer:
+                for part in parts:
+                    table = pq.read_table(part).replace_schema_metadata(None).cast(schema)
+                    writer.write_table(table, row_group_size=50000)
+            tmp_file.replace(cache_path)  # same folder: an atomic swap
+        except (OSError, pa.ArrowException) as exc:
+            raise CacheBuildError(f"Writing the indicator cache failed: {exc}") from exc
+
+    meta = get_db_cache_metadata()
+    if cutoff is not None:
+        meta["indicator_history_years"] = history_years
+        meta["history_window_start"] = str(cutoff)
+        meta["history_window_end"] = str(max_date)
+        meta["warmup_bars"] = warmup_bars
+    try:
+        _write_meta(cache_path.with_suffix(".meta.json"), meta, rows)
+    except OSError as exc:
+        raise CacheBuildError(f"Writing the cache meta file failed: {exc}") from exc
+    snapshot = pd.concat(snapshots, ignore_index=True).sort_values("symbol").reset_index(drop=True)
+    message = f"MySQL live: built {rows:,} rows for {len(snapshot)} symbols up to {max_date}"
+    logger.info("Saved %d indicator rows to %s (%d batches)", rows, cache_path, len(parts))
+    return snapshot, rows, message
 
 
 def get_latest_market_snapshot(with_indicators_df: pd.DataFrame) -> pd.DataFrame:
@@ -388,76 +409,15 @@ def load_indicator_snapshot(
         except Exception as exc:
             logger.warning("Error reading Parquet cache or metadata (%s), recomputing...", exc)
 
-    # 2. Query MySQL, compute indicators, and save cache
-    cutoff_date: date | None = None
-    warmup_start_date: date | None = None
-    actual_warmup_bars = 0
-    max_date: date | None = None
-
-    if check_connection():
-        try:
-            with engine.connect() as conn:
-                max_d_val = conn.execute(text("SELECT MAX(date) FROM daily_prices")).scalar()
-                if max_d_val is not None:
-                    max_date = pd.Timestamp(max_d_val).date()
-
-            if max_date is not None and history_years is not None and history_years > 0:
-                try:
-                    cutoff_date = max_date.replace(year=max_date.year - history_years)
-                except ValueError:
-                    cutoff_date = max_date.replace(year=max_date.year - history_years, day=28)
-
-                with engine.connect() as conn:
-                    dates_res = conn.execute(
-                        text(
-                            "SELECT DISTINCT date FROM daily_prices "
-                            "WHERE date <= :max_date ORDER BY date ASC"
-                        ),
-                        {"max_date": max_date},
-                    ).fetchall()
-                all_dates = [pd.Timestamp(r[0]).date() for r in dates_res]
-
-                import bisect
-
-                idx = bisect.bisect_left(all_dates, cutoff_date)
-                needed_warmup = max(INDICATOR_WARMUP_BARS, settings.INDICATOR_MIN_WARMUP_BARS)
-                if idx > 0:
-                    warmup_idx = max(0, idx - needed_warmup)
-                    warmup_start_date = all_dates[warmup_idx]
-                    actual_warmup_bars = idx - warmup_idx
-                elif all_dates:
-                    warmup_start_date = all_dates[0]
-                    actual_warmup_bars = 0
-                else:
-                    warmup_start_date = cutoff_date
-                    actual_warmup_bars = 0
-        except Exception as exc:
-            logger.warning("Could not determine window dates (%s); falling back to all dates", exc)
-
-    raw_df, is_live, status_msg = load_raw_market_data(
-        start_date=warmup_start_date,
-        end_date=max_date,
-    )
-    if raw_df.empty:
-        return pd.DataFrame(), pd.DataFrame(), is_live, status_msg
-
-    with_indicators = compute_market_indicators(raw_df)
-
-    # Filter to keep only the last N years of rows
-    if cutoff_date is not None and not with_indicators.empty and "date" in with_indicators.columns:
-        kept_indicators = with_indicators[with_indicators["date"] >= cutoff_date].copy()
-    else:
-        kept_indicators = with_indicators
-
-    meta = get_db_cache_metadata()
-    if cutoff_date is not None:
-        meta["indicator_history_years"] = history_years
-        meta["history_window_start"] = str(cutoff_date)
-        meta["history_window_end"] = str(max_date)
-        meta["warmup_bars"] = actual_warmup_bars
-
-    save_indicator_parquet_cache(kept_indicators, cache_path=cache_path, meta_dict=meta)
-    save_benchmarks_parquet()
-    snapshot = get_latest_market_snapshot(kept_indicators)
-
-    return snapshot, kept_indicators, is_live, status_msg
+    # 2. Rebuild from MySQL, a batch of stocks at a time (issue #166)
+    if not check_connection():
+        logger.warning("MySQL connection unavailable and no fresh cache: nothing to build.")
+        return pd.DataFrame(), pd.DataFrame(), False, "MySQL offline. Verify database credentials."
+    snapshot, rows, status_msg = _build_cache_in_batches(cache_path, history_years)
+    if rows:
+        save_benchmarks_parquet()
+    if snapshot_only or not rows:
+        return snapshot, pd.DataFrame(), True, status_msg
+    full = pd.read_parquet(cache_path)  # only callers that ask for the whole table pay for it
+    full["date"] = pd.to_datetime(full["date"]).dt.date
+    return snapshot, full, True, status_msg
