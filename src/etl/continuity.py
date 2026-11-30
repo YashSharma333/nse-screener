@@ -69,34 +69,41 @@ def find_discontinuities(moves: pd.DataFrame) -> pd.DataFrame:
     return moves[big].reset_index(drop=True)
 
 
+def continuity_suspects(session: Session) -> tuple[pd.DataFrame, int]:
+    """The applied events whose adjusted ex-day move is too big, and how many events were checked.
+
+    Reads only the stored closes of the stocks that have events. Nothing is changed.
+    """
+    event_rows = session.execute(
+        select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor, AdjFactor.ratio_kind)
+    ).all()
+    events = pd.DataFrame(event_rows, columns=["symbol", "date", "factor", "ratio_kind"])
+    events["factor"] = events["factor"].astype(float)
+    symbols = events["symbol"].unique().tolist()
+    price_rows = (
+        session.execute(
+            select(DailyPrice.symbol, DailyPrice.date, DailyPrice.close).where(
+                DailyPrice.symbol.in_(symbols)
+            )
+        ).all()
+        if symbols
+        else []
+    )
+    prices = pd.DataFrame(price_rows, columns=["symbol", "date", "close"])
+    prices["close"] = prices["close"].astype(float)
+    return find_discontinuities(ex_day_moves(prices, events)), len(events)
+
+
 def write_continuity_report(session: Session | None = None, path: Path | None = None) -> int:
     """Check every applied event and write the odd ones to ``reports/adj_continuity.csv``.
 
-    Reads only the stored closes of the stocks that have events. Returns how many events are
-    listed. Report only: nothing is changed.
+    Returns how many events are listed. Report only: nothing is changed.
     """
     with use_session(session) as s:
-        event_rows = s.execute(
-            select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor, AdjFactor.ratio_kind)
-        ).all()
-        events = pd.DataFrame(event_rows, columns=["symbol", "date", "factor", "ratio_kind"])
-        events["factor"] = events["factor"].astype(float)
-        symbols = events["symbol"].unique().tolist()
-        price_rows = (
-            s.execute(
-                select(DailyPrice.symbol, DailyPrice.date, DailyPrice.close).where(
-                    DailyPrice.symbol.in_(symbols)
-                )
-            ).all()
-            if symbols
-            else []
-        )
-    prices = pd.DataFrame(price_rows, columns=["symbol", "date", "close"])
-    prices["close"] = prices["close"].astype(float)
-    flagged = find_discontinuities(ex_day_moves(prices, events))
+        flagged, checked = continuity_suspects(s)
 
     target = path or (settings.REPORTS_DIR / "adj_continuity.csv")
     target.parent.mkdir(parents=True, exist_ok=True)
     flagged.to_csv(target, index=False)
-    logger.info("Continuity report: %d of %d events listed (%s)", len(flagged), len(events), target)
+    logger.info("Continuity report: %d of %d events listed (%s)", len(flagged), checked, target)
     return len(flagged)

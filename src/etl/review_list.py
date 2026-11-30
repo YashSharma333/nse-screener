@@ -1,0 +1,228 @@
+"""
+The review list: where our adjusted prices need the owner's eyes
+================================================================
+NSE adjusts only for splits, bonuses and rights, and we follow NSE. When our adjusted price does
+not agree with NSE, or an adjustment still looks wrong, the stock goes on one list with the exact
+event date and the reason. The list never changes a price; the owner decides what to do with each
+item (later: a review screen writes proposals, and a separate command applies approved ones).
+
+Three reasons, in one table:
+
+* ``week52_mismatch``: NSE's 52-week file gives the day of a stock's high or low. On that day our
+  adjusted price must equal NSE's. It is listed only when a split, bonus or rights event lies
+  AFTER that day (otherwise raw and adjusted are the same number, so there is nothing to
+  adjust) and our adjusted price is off by more than ``CROSSCHECK_TOLERANCE_PCT``. The detail
+  says whether NSE's number equals our RAW price (NSE did not adjust, we did) or neither.
+* ``gap_no_nse_action``: the open gapped far from the previous close and NSE lists no action.
+* ``continuity``: after applying an event, the adjusted ex-day move is still too big.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+
+import pandas as pd
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from config import settings
+from src.db.models import AdjFactor, DailyPrice, JumpFlag
+from src.etl.continuity import continuity_suspects
+from src.ingestion.renames import RenameChains, family, load_chains_from_db
+
+logger = logging.getLogger(__name__)
+
+REASON_WEEK52 = "week52_mismatch"
+REASON_GAP = "gap_no_nse_action"
+REASON_CONTINUITY = "continuity"
+
+REVIEW_COLUMNS = [
+    "symbol",
+    "event_date",
+    "reason",
+    "detail",
+    "nse_price",
+    "our_raw",
+    "our_adjusted",
+    "factor",
+]
+
+
+def _empty() -> pd.DataFrame:
+    return pd.DataFrame(columns=REVIEW_COLUMNS)
+
+
+def _events_up_to(session: Session, file_date: date) -> pd.DataFrame:
+    """Material events (``adj_factors``) up to ``file_date``: NSE's file knows no later ones."""
+    rows = session.execute(
+        select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor).where(
+            AdjFactor.ratio_kind == "material", AdjFactor.date <= file_date
+        )
+    ).all()
+    events = pd.DataFrame(rows, columns=["symbol", "event_date", "factor"])
+    events["factor"] = events["factor"].astype(float)
+    return events
+
+
+def _nse_extremes(official: pd.DataFrame) -> pd.DataFrame:
+    """NSE's file as one row per stock and kind (HIGH or LOW): price and the day it happened."""
+    parts = []
+    for kind, price_col, day_col in (
+        ("high", "official_high", "high_date"),
+        ("low", "official_low", "low_date"),
+    ):
+        part = official[["symbol", price_col, day_col]].copy()
+        part.columns = ["nse_symbol", "nse_price", "day"]
+        part["kind"] = kind
+        parts.append(part)
+    both = pd.concat(parts, ignore_index=True)
+    return both[both["day"].notna() & (both["nse_price"] > 0)]
+
+
+def week52_mismatches(
+    session: Session, official: pd.DataFrame, file_date: date, chains: RenameChains
+) -> pd.DataFrame:
+    """Stocks where an event lies after NSE's extreme day and our adjusted price there is off.
+
+    ``official`` is the parsed 52-week file (``week52.parse_52_wk_csv``). A renamed stock is
+    found under every name it has had: NSE lists the current name, prices sit under the old one.
+    """
+    extremes = _nse_extremes(official) if not official.empty else official
+    if extremes.empty:
+        return _empty()
+    name_to_nse: dict[str, str] = {}
+    for symbol in official["symbol"]:
+        for name in family(symbol, chains):
+            name_to_nse.setdefault(name, symbol)
+
+    events = _events_up_to(session, file_date)
+    events = events[
+        events["symbol"].isin(name_to_nse) & (events["event_date"] > extremes["day"].min())
+    ]
+    if events.empty:
+        return _empty()
+
+    # Only the stocks that have events can disagree, so only their rows on NSE's days are read.
+    days = sorted(set(extremes["day"]))
+    price_rows = session.execute(
+        select(DailyPrice.symbol, DailyPrice.date, DailyPrice.high, DailyPrice.low).where(
+            DailyPrice.symbol.in_(events["symbol"].unique().tolist()), DailyPrice.date.in_(days)
+        )
+    ).all()
+    prices = pd.DataFrame(price_rows, columns=["symbol", "day", "high", "low"])
+    if prices.empty:
+        return _empty()
+    prices[["high", "low"]] = prices[["high", "low"]].astype(float)
+
+    # Every (price row, later event) pair: the row's adjustment is the product of those factors.
+    pairs = prices.reset_index().merge(events, on="symbol")
+    pairs = pairs[pairs["event_date"] > pairs["day"]]
+    grouped = pairs.groupby("index").agg(
+        factor=("factor", "prod"), event_date=("event_date", "min")
+    )
+    prices = prices.join(grouped, how="inner")  # rows with no later event cannot disagree
+    prices["nse_symbol"] = prices["symbol"].map(name_to_nse)
+
+    merged = extremes.merge(prices, on=["nse_symbol", "day"])
+    merged["our_raw"] = merged["high"].where(merged["kind"] == "high", merged["low"])
+    merged["our_adjusted"] = merged["our_raw"] * merged["factor"]
+
+    tolerance = settings.CROSSCHECK_TOLERANCE_PCT / 100
+    off = (merged["our_adjusted"] - merged["nse_price"]).abs() / merged["nse_price"] > tolerance
+    raw_ok = (merged["our_raw"] - merged["nse_price"]).abs() / merged["nse_price"] <= tolerance
+    merged = merged[off].assign(raw_ok=raw_ok[off]).drop_duplicates(["nse_symbol", "kind", "day"])
+    if merged.empty:
+        return _empty()
+
+    verdict = merged["raw_ok"].map(
+        {
+            True: "NSE did not adjust (its price equals our raw price)",
+            False: "neither our raw nor our adjusted price matches NSE",
+        }
+    )
+    out = pd.DataFrame(
+        {
+            "symbol": merged["nse_symbol"],
+            "event_date": pd.to_datetime(merged["event_date"]).dt.date,
+            "reason": REASON_WEEK52,
+            "detail": "52-week "
+            + merged["kind"]
+            + " on "
+            + merged["day"].astype(str)
+            + ": "
+            + verdict,
+            "nse_price": merged["nse_price"],
+            "our_raw": merged["our_raw"],
+            "our_adjusted": merged["our_adjusted"],
+            "factor": merged["factor"],
+        }
+    )
+    return out[REVIEW_COLUMNS].sort_values(["symbol", "detail"]).reset_index(drop=True)
+
+
+def unexplained_gaps(session: Session) -> pd.DataFrame:
+    """Gap flags where NSE was asked and lists no action near the gap."""
+    flags = session.scalars(select(JumpFlag).where(JumpFlag.status == "no_action")).all()
+    if not flags:
+        return _empty()
+    return pd.DataFrame(
+        {
+            "symbol": [f.symbol for f in flags],
+            "event_date": [f.date for f in flags],
+            "reason": REASON_GAP,
+            "detail": [
+                f"open gapped {float(f.gap):+.1%} from the previous close; NSE lists no action"
+                for f in flags
+            ],
+            "nse_price": float("nan"),
+            "our_raw": [float(f.open) for f in flags],
+            "our_adjusted": float("nan"),
+            "factor": float("nan"),
+        }
+    )[REVIEW_COLUMNS]
+
+
+def continuity_items(session: Session) -> pd.DataFrame:
+    """Applied events whose adjusted ex-day move is still too big."""
+    flagged, _checked = continuity_suspects(session)
+    if flagged.empty:
+        return _empty()
+    return pd.DataFrame(
+        {
+            "symbol": flagged["symbol"],
+            "event_date": flagged["date"],
+            "reason": REASON_CONTINUITY,
+            "detail": [
+                f"after applying factor {factor:g} the ex-day move is still {ret:+.1%}"
+                for factor, ret in zip(flagged["factor"], flagged["adjusted_return"], strict=True)
+            ],
+            "nse_price": float("nan"),
+            "our_raw": flagged["close"],
+            "our_adjusted": float("nan"),
+            "factor": flagged["factor"],
+        }
+    )[REVIEW_COLUMNS]
+
+
+def build_review_list(session: Session, official: pd.DataFrame, file_date: date) -> pd.DataFrame:
+    """All review items, one table: NSE disagreements, unexplained gaps, continuity suspects."""
+    parts = [
+        week52_mismatches(session, official, file_date, load_chains_from_db(session)),
+        unexplained_gaps(session),
+        continuity_items(session),
+    ]
+    parts = [part for part in parts if not part.empty]
+    if not parts:
+        return _empty()
+    return pd.concat(parts, ignore_index=True).sort_values(["reason", "symbol", "event_date"])
+
+
+def write_review_list(session: Session, official: pd.DataFrame, file_date: date) -> int:
+    """Build the list and save it to ``data/review/review_list.csv``. Returns the item count."""
+    result = build_review_list(session, official, file_date).reset_index(drop=True)
+    path = settings.REVIEW_DIR / "review_list.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    result.to_csv(path, index=False)
+    logger.info("Review list: %d item(s) written to %s", len(result), path)
+    return len(result)

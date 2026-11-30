@@ -258,3 +258,9 @@ BHAVCOPY_ALL_DIR: Path = PROJECT_ROOT / "data" / "raw" / "nse" / "bhavcopy_all"
 
 # Raw parsed Market Cap parquet cache (task D6)
 MCAP_DIR: Path = PROJECT_ROOT / "data" / "raw" / "nse" / "mcap"
+# NSE's daily adjusted 52-week High/Low file, kept as downloaded (one CSV per file date).
+WEEK52_DIR: Path = PROJECT_ROOT / "data" / "raw" / "nse" / "week52"
+# Where the review list and the owner's proposed overrides live. Never real price data: nothing
+# here changes a price until the apply command copies an approved proposal into
+# ``config/adjustment_overrides.csv``.
+REVIEW_DIR: Path = PROJECT_ROOT / "data" / "review"
