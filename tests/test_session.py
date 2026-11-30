@@ -93,7 +93,7 @@ def test_check_connection_is_true_for_a_working_database(monkeypatch) -> None:
 
 
 def test_check_connection_is_false_and_logs_when_the_database_is_down(monkeypatch, caplog) -> None:
-    """With MYSQL_PORT=1 nothing listens: the health check answers False instead of raising."""
+    """A database that cannot be opened: the health check answers False instead of raising."""
     monkeypatch.setattr(session, "engine", create_engine("sqlite:////nonexistent/dir/db.sqlite"))
     assert session.check_connection() is False
     assert "health-check failed" in caplog.text

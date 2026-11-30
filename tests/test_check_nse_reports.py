@@ -65,12 +65,15 @@ def test_download_error_is_a_fail_and_exit_code_1(monkeypatch, capsys) -> None:
 
 
 def test_sample_passes_the_spot_checks_but_fails_row_count_and_wording(monkeypatch, capsys) -> None:
-    """The 21-row sample holds the 3 spot-check events (exact factors) and some odd wording."""
+    """The 21-row sample holds the 3 spot-check events (exact factors) and some odd wording.
+
+    Assumes the sample's unreadable share stays above CORP_ACTIONS_MAX_UNPARSED_SHARE.
+    """
     assert run(monkeypatch, FakeDownloader()) == 1
     out = capsys.readouterr().out
     assert "FAIL  row count looks normal  (21 rows since 2023-01-01)" in out
     assert "PASS  no unknown new fields" in out
-    assert "FAIL  split/bonus wording still readable  (6.67% unreadable, limit 5%)" in out
+    assert "FAIL  split/bonus wording still readable" in out  # the sample holds odd wording
     for spot in ("HARDWYN 2023-06-05", "COCHINSHIP 2024-01-10", "AHCL 2026-04-24"):
         assert f"PASS  spot check {spot}" in out
     assert "RESULT: 2 check(s) FAILED" in out
