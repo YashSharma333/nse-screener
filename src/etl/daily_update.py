@@ -1,7 +1,7 @@
 """
 Daily routine: ``python run_pipeline.py --update``
 ==================================================
-``run_daily_update()`` runs seven steps in strict order and stops at the first failure.
+``run_daily_update()`` runs eight steps in strict order and stops at the first failure.
 Each step is one plain function ``step_xxx(session, ctx)`` further down this file.
 
 Steps in order:
@@ -12,6 +12,7 @@ Steps in order:
  5. refresh_benchmarks: index closes needed by the relative-strength indicators
  6. adjust_prices: for new rows (and any row an earlier failed run left unadjusted)
  7. rebuild_indicator_cache: rebuilds itself when the database changed
+ 8. build_review_list: store NSE's 52-week file, list where our adjusted prices need review
 
 Then one summary is printed. Each step commits its own work when it succeeds; a failed
 step rolls back only itself, so the committed work of earlier steps stays in the database.
@@ -357,11 +358,34 @@ def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, An
     }
 
 
+def step_build_review_list(s: Session, ctx: UpdateContext) -> dict[str, Any]:  # noqa: ARG001
+    """Store NSE's 52-week file for the last loaded day and write the review list.
+
+    Why last: the list compares NSE's adjusted extremes with the applied events, which the cache
+    step has just refreshed. A missing or unreadable NSE file only skips this step (the file may
+    not be published yet); it never stops the update, because the list is a report.
+    """
+    from src.common.trading_calendar import get_trading_dates
+    from src.etl.review_list import write_review_list
+    from src.ingestion import nse_files, week52
+
+    trading_days = get_trading_dates(s)
+    if not trading_days:
+        return {"skipped": "no stored prices"}
+    last_day = trading_days[-1]
+    try:
+        official = week52.fetch_week52(last_day)
+    except (nse_files.FetchFailed, nse_files.BadFile) as exc:
+        logger.warning("NSE 52-week file for %s not usable, review list skipped: %s", last_day, exc)
+        return {"skipped": f"NSE 52-week file for {last_day} not usable: {exc}"}
+    return {"file_date": str(last_day), "review_items": write_review_list(s, official, last_day)}
+
+
 def run_daily_update(
     session: Session | None = None,
     today: date | None = None,
 ) -> DailyUpdateSummary:
-    """Run the seven steps in order; stop at the first failure with a DailyUpdateError.
+    """Run the eight steps in order; stop at the first failure with a DailyUpdateError.
 
     ``session`` is optional (a session is opened when missing); ``today`` is the last day
     to try (default: date.today()). Tests replace ``nse_files.fetch`` to stay offline.
@@ -376,6 +400,7 @@ def run_daily_update(
         ("refresh_benchmarks", step_refresh_benchmarks),
         ("check_jump_flags", step_check_jump_flags),
         ("rebuild_indicator_cache", step_rebuild_indicator_cache),
+        ("build_review_list", step_build_review_list),
     ]
     with use_session(session) as s:
         for number, (name, step) in enumerate(steps, start=1):

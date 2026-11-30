@@ -15,6 +15,7 @@ logs/
 data/raw/*
 data/processed/*
 data/corporate_actions/*
+data/review/*
 !data/corporate_actions/.gitkeep
 !data/raw/.gitkeep
 !data/processed/.gitkeep

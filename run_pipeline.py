@@ -18,6 +18,7 @@ import sys
 from collections.abc import Callable
 from datetime import date
 
+from config import settings
 from config.settings import NSE_HISTORY_START, setup_logging
 
 logger = logging.getLogger("run_pipeline")
@@ -135,6 +136,18 @@ def run_jump_flags_command(args: argparse.Namespace) -> None:
     logger.info("Gap flags: %s", result)
 
 
+def run_review_list_command(args: argparse.Namespace) -> None:
+    from src.common.db import get_db
+    from src.common.trading_calendar import get_trading_dates
+    from src.etl.review_list import write_review_list
+    from src.ingestion import week52
+
+    with get_db() as session:
+        last_day = get_trading_dates(session)[-1]
+        count = write_review_list(session, week52.fetch_week52(last_day), last_day)
+    logger.info("Review list for %s: %d item(s) in %s", last_day, count, settings.REVIEW_DIR)
+
+
 def run_crosscheck_command(args: argparse.Namespace) -> None:
     from scripts.crosscheck_52w import crosscheck_52w
 
@@ -210,6 +223,13 @@ COMMANDS: list[tuple[str, Callable[[argparse.Namespace], None], bool, str]] = [
         False,
         "Flag stocks whose open gapped 20%% or more from the previous close, look them up on NSE "
         "by symbol and store any corporate action the date-window download missed.",
+    ),
+    (
+        "--review-list",
+        run_review_list_command,
+        False,
+        "Store NSE's latest 52-week file and write data/review/review_list.csv: where our "
+        "adjusted prices disagree with NSE, unexplained gaps and odd adjustment events.",
     ),
     (
         "--crosscheck-52w",

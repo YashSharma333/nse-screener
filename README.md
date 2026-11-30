@@ -53,7 +53,7 @@ flowchart LR
 - **Safe Database Writes (`src/db/upsert.py`):** Loads rows in bounded chunks using dialect-agnostic upserts (`INSERT ... ON DUPLICATE KEY UPDATE` on MySQL, `ON CONFLICT DO UPDATE` on SQLite).
 - **Official Corporate Actions (`src/ingestion/corporate_actions.py`):** Downloads NSE's official corporate actions (exact split and bonus ratios), symbol changes and the listing master with one session and one retry method, keeps the raw responses and fails loudly if NSE changes a format. Beginner guide: [docs/corporate_actions.md](docs/corporate_actions.md).
 - **Corporate Action Adjustments (`src/etl/adjust.py`):** Applies the official split and bonus factors, enforces cross-sectional sanity checks, and vectorizes cumulative factor adjustments.
-- **Daily Routine (`src/etl/daily_update.py`):** The seven-step `--update` that keeps everything current.
+- **Daily Routine (`src/etl/daily_update.py`):** The eight-step `--update` that keeps everything current.
 - **Indicators Grouped by Nature (`src/computation/indicators/`):**
   - `price.py`: SMA, EMA, WMA, Bollinger Bands, ATR, 52-week High/Low, rolling volatility.
   - `volume.py`: Volume SMAs, volume expansion ratios, dry-up volume tests.
@@ -179,7 +179,7 @@ alembic upgrade head
 # Run the entire daily routine in order with fail-fast error handling
 python run_pipeline.py --update
 ```
-* **Why it exists:** One command for the whole daily routine. It runs 7 steps in sequence and stops at the first failure with a clear message naming the step:
+* **Why it exists:** One command for the whole daily routine. It runs 8 steps in sequence and stops at the first failure with a clear message naming the step:
   1. `load_prices`: day after the last loaded date up to **today** (all regular series; if NSE has not published today's file yet, the 404 is not remembered as a holiday and the next run tries again). First it retries every calendar day between the first and last stored date that has no prices and is not a confirmed non-trading day (a day that failed once, for example an HTML block page); days still missing are listed in `reports/price_gaps.csv` and counted in the summary
   2. `market_cap`: market cap for the new dates (from 2024-02-01; older dates stay NULL)
   3. `refresh_reference_data`: `EQUITY_L.csv`, `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
@@ -187,6 +187,7 @@ python run_pipeline.py --update
   5. `refresh_benchmarks`: NIFTY index closes for the new days (needed by the relative-strength indicators)
   6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see section 12); a failed lookup is retried next run and never stops the update
   7. `rebuild_indicator_cache`: first refreshes the applied events (`adj_factors`: official corporate actions plus your overrides), then rebuilds `data/processed/indicators.parquet` when the data changed
+  8. `build_review_list`: stores NSE's 52-week file for the last loaded day and writes the review list (see section 13); a missing NSE file only skips this step
 
   The summary (new dates, rows added, symbols, warnings) is printed at the end.
 * **What it changes:** the database tables and the Parquet indicator cache. Safe to run twice: when nothing is new it does nothing.
@@ -298,6 +299,17 @@ python run_pipeline.py --check-jump-flags
 * **Why it exists:** NSE's date-window corporate-actions download filters on ex-date, so an action that has only a **record date** (a consolidation such as CCAVENUE's, a capital reduction) never reaches us and the stock's adjusted history is wrong. Asking NSE by symbol returns it. The gap rule finds which stocks to ask about: a stock is flagged when its **open** is `JUMP_FLAG_GAP_PCT` (20%) or more away from its previous **close** (prices below `JUMP_FLAG_MIN_PRICE`, rights-entitlement tickers such as `OLIL-RE` and funds are skipped).
 * **What it changes:** adds rows to `jump_flags` (symbol, date, gap, status, times checked) and upserts any action NSE lists into `corporate_actions`; a missing ex-date is replaced by the record date. It changes no price. The first run scans the whole history (about 190 stocks to look up, a few minutes); later runs rescan the last 30 days. A flag is explained by a price-moving NSE action dated up to 45 days before the gap (stocks are often halted for weeks around a consolidation) or 10 days after it. A flag where NSE lists nothing near the gap is `no_action` (news, a thin stock, or an action NSE does not list) and is asked again every 7 days for 60 days; each run also re-judges old flags against the actions stored by then. A failed NSE lookup is retried up to 5 times. The next `--update` (or `--refresh-cache`) applies what it found.
 * **Status:** `new` (not asked yet, or the ask failed), `found_action` (a price-moving action was stored), `no_action`.
+
+
+##### 13. Review list (`--review-list`, also step 8 of `--update`)
+```bash
+# Store NSE's latest 52-week file and write the list of stocks that need a look
+python run_pipeline.py --review-list
+```
+* **Why it exists:** NSE adjusts only for splits, bonuses and rights, and we follow NSE. Where our adjusted price disagrees with NSE, or an adjustment still looks wrong, the stock is listed with the exact event date and the reason, so you decide. Nothing is changed.
+* **Source:** NSE's daily adjusted 52-week file (`CM_52_wk_High_low_DDMMYYYY.csv`) is stored once per date in `data/raw/nse/week52/`. It gives each stock's high and low **and the day each happened**; on that day NSE's adjusted price must equal ours. The date inside the file must equal the requested date.
+* **Output:** `data/review/review_list.csv` (columns `symbol, event_date, reason, detail, nse_price, our_raw, our_adjusted, factor`). Reasons: `week52_mismatch` (an event lies after NSE's extreme day and our adjusted price there is off by more than 1%; the detail says whether NSE equals our raw price, meaning NSE did not adjust, or neither), `gap_no_nse_action` (a 20% gap and NSE lists no action), `continuity` (the adjusted ex-day move is still too big).
+* **What it changes:** only the two folders above. The review screen and the command that applies approved proposals come later.
 
 ##### 11. Remove ETFs / fund units (one-time, `scripts/drop_funds.py`)
 ```bash
