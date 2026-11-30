@@ -10,11 +10,19 @@ from unittest.mock import patch
 import pandas as pd
 
 from src.computation.indicators import INDICATORS_SCHEMA_VERSION
-from src.db.data_service import (
-    load_indicator_snapshot,
-    load_raw_market_data,
-    save_indicator_parquet_cache,
-)
+from src.db.data_service import load_indicator_snapshot
+from tests.cache_helpers import write_cache
+
+
+def _cache_rows(db, tmp_path: Path) -> pd.DataFrame:
+    """Build the cache for real (batched build) from the SQLite engine ``db``; return its rows."""
+    cache_file = tmp_path / "built" / "indicators.parquet"
+    with (
+        patch("src.db.data_service.engine", db),
+        patch("src.db.data_service.check_connection", return_value=True),
+    ):
+        load_indicator_snapshot(cache_path=cache_file, force_refresh=True, snapshot_only=True)
+    return pd.read_parquet(cache_file).sort_values(["symbol", "date"]).reset_index(drop=True)
 
 
 def _sample_df() -> pd.DataFrame:
@@ -59,7 +67,7 @@ def test_save_and_load_indicator_parquet_cache(tmp_path: Path):
         "row_count": len(df),
     }
 
-    save_indicator_parquet_cache(df, cache_path=cache_file, meta_dict=meta_dict)
+    write_cache(df, cache_path=cache_file, meta_dict=meta_dict)
     assert cache_file.exists()
     assert cache_file.with_suffix(".meta.json").exists()
 
@@ -163,10 +171,12 @@ def test_cache_invalidation_reasons(tmp_path: Path):
         assert "Parquet Cache" in msg
 
 
-def test_load_raw_market_data_when_offline_returns_empty_no_demo_data():
-    """Verify demo dataset is completely removed; offline DB returns empty dataframe with notice."""
+def test_offline_database_and_no_cache_give_an_empty_result_no_demo_data(tmp_path: Path):
+    """No demo data: with MySQL offline and no cache there is nothing, and the message says why."""
     with patch("src.db.data_service.check_connection", return_value=False):
-        df, is_live, msg = load_raw_market_data()
+        df, _full, is_live, msg = load_indicator_snapshot(
+            cache_path=tmp_path / "none" / "indicators.parquet", force_refresh=True
+        )
 
     assert df.empty
     assert is_live is False
@@ -175,7 +185,7 @@ def test_load_raw_market_data_when_offline_returns_empty_no_demo_data():
 
 
 def test_data_service_db_path_with_sqlite(tmp_path: Path):
-    """Test get_db_cache_metadata, load_raw_market_data, and live snapshot on SQLite."""
+    """get_db_cache_metadata and a real cache build on SQLite."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
@@ -223,18 +233,16 @@ def test_data_service_db_path_with_sqlite(tmp_path: Path):
         assert meta["db_max_date"] is not None
         assert meta["benchmark_max_date"] is not None
 
-        raw_df, is_live, _msg = load_raw_market_data()
-        assert not raw_df.empty
-        assert is_live is True
-        assert len(raw_df) == 65
+    cached = _cache_rows(test_engine, tmp_path)
+    assert not cached.empty
+    assert len(cached) == 65
 
 
-def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> None:
+def test_the_cache_adjusts_from_raw_prices_and_events(tmp_path) -> None:
     """Adjusted prices are computed from raw prices and adj_factors (nothing adjusted is stored)."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
-    from src.db.data_service import load_raw_market_data
     from src.db.models import AdjFactor, Base, DailyPrice
 
     test_engine = create_engine(f"sqlite:///{tmp_path / 'adj.db'}")
@@ -251,11 +259,7 @@ def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> No
         session.add(AdjFactor(symbol="SPLITCO", date=date(2024, 5, 2), factor=0.5))
         session.commit()
 
-    with (
-        patch("src.db.data_service.engine", test_engine),
-        patch("src.db.data_service.check_connection", return_value=True),
-    ):
-        df, _live, _msg = load_raw_market_data()
+    df = _cache_rows(test_engine, tmp_path)
 
     by_symbol = {s: g.sort_values("date") for s, g in df.groupby("symbol")}
     assert by_symbol["SPLITCO"]["close"].tolist() == [100.0, 100.0]
@@ -309,7 +313,6 @@ def test_cache_keeps_market_cap_and_leaves_it_empty_before_2024_02_01(tmp_path: 
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
-    from src.db.data_service import compute_market_indicators
     from src.db.models import Base, DailyPrice
 
     test_engine = create_engine(f"sqlite:///{tmp_path / 'mcap.db'}")
@@ -326,15 +329,8 @@ def test_cache_keeps_market_cap_and_leaves_it_empty_before_2024_02_01(tmp_path: 
             )  # fmt: skip
         session.commit()
 
-    with (
-        patch("src.db.data_service.engine", test_engine),
-        patch("src.db.data_service.check_connection", return_value=True),
-    ):
-        raw, _live, _msg = load_raw_market_data()
-    cache_file = tmp_path / "indicators.parquet"
-    save_indicator_parquet_cache(
-        compute_market_indicators(raw), cache_path=cache_file, meta_dict={}
-    )
+    _cache_rows(test_engine, tmp_path)
+    cache_file = tmp_path / "built" / "indicators.parquet"
 
     assert "market_cap" in pq.read_schema(cache_file).names
     cached = pd.read_parquet(cache_file, columns=["date", "market_cap"])
@@ -376,11 +372,7 @@ def test_a_renamed_stock_is_one_series_in_the_indicator_input(tmp_path) -> None:
         session.add(AdjFactor(symbol="NEWNAME", date=date(2024, 5, 6), factor=0.5))
         session.commit()
 
-    with (
-        patch("src.db.data_service.engine", test_engine),
-        patch("src.db.data_service.check_connection", return_value=True),
-    ):
-        df, _live, _msg = load_raw_market_data()
+    df = _cache_rows(test_engine, tmp_path)
 
     assert list(df["symbol"]) == ["NEWNAME"] * 4
     assert list(df["date"]) == [r[1] for r in rows]
@@ -395,22 +387,50 @@ def test_a_failed_cache_write_raises_and_keeps_the_old_cache(tmp_path: Path, mon
     """Regression (#164): a write error (full disk) used to be logged and swallowed."""
     import pytest
 
+    import src.db.data_service as dsv
     from src.db.data_service import CacheBuildError
 
-    cache_file = tmp_path / "indicators.parquet"
-    save_indicator_parquet_cache(_sample_df(), cache_path=cache_file, meta_dict={"v": "old"})
-    old = pd.read_parquet(cache_file)
+    db = _batch_world(tmp_path)
+    cache_file = tmp_path / "built" / "indicators.parquet"
+    old = _cache_rows(db, tmp_path)
 
-    def disk_full(*args, **kwargs):
-        raise OSError("No space left on device")
+    class FullDisk:
+        def __init__(self, *args, **kwargs):
+            raise OSError("No space left on device")
 
-    monkeypatch.setattr(pd.DataFrame, "to_parquet", disk_full)
-    with pytest.raises(CacheBuildError, match="No space left"):
-        save_indicator_parquet_cache(_sample_df(), cache_path=cache_file, meta_dict={})
+    monkeypatch.setattr(dsv.pq, "ParquetWriter", FullDisk)
+    with (
+        patch("src.db.data_service.engine", db),
+        patch("src.db.data_service.check_connection", return_value=True),
+        pytest.raises(CacheBuildError, match="No space left"),
+    ):
+        load_indicator_snapshot(cache_path=cache_file, force_refresh=True, snapshot_only=True)
 
     monkeypatch.undo()
-    pd.testing.assert_frame_equal(pd.read_parquet(cache_file), old)  # old cache untouched
-    assert not list(tmp_path.glob("*.tmp"))  # no half-written file left behind
+    rebuilt = pd.read_parquet(cache_file).sort_values(["symbol", "date"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(rebuilt, old)  # the old cache is untouched
+    assert not list(cache_file.parent.glob("indicators_build_*"))  # no work folder left behind
+
+
+def test_a_failed_meta_write_is_a_cache_build_error(tmp_path: Path, monkeypatch) -> None:
+    """The meta file is written after the swap; its failure must stop cleanly too."""
+    import pytest
+
+    import src.db.data_service as dsv
+    from src.db.data_service import CacheBuildError
+
+    def no_space(*args, **kwargs):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(dsv, "_write_meta", no_space)
+    with (
+        patch("src.db.data_service.engine", _batch_world(tmp_path)),
+        patch("src.db.data_service.check_connection", return_value=True),
+        pytest.raises(CacheBuildError, match="meta"),
+    ):
+        load_indicator_snapshot(
+            cache_path=tmp_path / "c" / "indicators.parquet", force_refresh=True, snapshot_only=True
+        )
 
 
 def test_a_database_error_while_reading_prices_stops_the_build(tmp_path: Path) -> None:
@@ -419,14 +439,22 @@ def test_a_database_error_while_reading_prices_stops_the_build(tmp_path: Path) -
     from sqlalchemy import create_engine
 
     from src.db.data_service import CacheBuildError
+    from src.db.models import DailyPrice
 
-    no_tables = create_engine(f"sqlite:///{tmp_path / 'empty.db'}")  # daily_prices missing
+    half_built = create_engine(f"sqlite:///{tmp_path / 'half.db'}")  # adj_factors missing
+    DailyPrice.__table__.create(half_built)
+    with half_built.begin() as conn:
+        conn.execute(
+            DailyPrice.__table__.insert().values(symbol="A", date=date(2024, 1, 2), close=1)
+        )
     with (
-        patch("src.db.data_service.engine", no_tables),
+        patch("src.db.data_service.engine", half_built),
         patch("src.db.data_service.check_connection", return_value=True),
-        pytest.raises(CacheBuildError, match="daily_prices"),
+        pytest.raises(CacheBuildError, match="Reading prices"),
     ):
-        load_raw_market_data()
+        load_indicator_snapshot(
+            cache_path=tmp_path / "c" / "indicators.parquet", force_refresh=True
+        )
 
 
 def _batch_world(tmp_path: Path):

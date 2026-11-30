@@ -12,7 +12,6 @@ from __future__ import annotations
 import bisect
 import json
 import logging
-import os
 import tempfile
 from collections.abc import Sequence
 from datetime import date
@@ -131,70 +130,6 @@ def _symbol_batches(
     ]
 
 
-def load_raw_market_data(
-    start_date: date | None = None,
-    end_date: date | None = None,
-) -> tuple[pd.DataFrame, bool, str]:
-    """Fetch daily prices of every stock from MySQL with an optional date range.
-
-    Always all stocks: a renamed stock's rows sit under several names, and the rename join
-    below needs all of them.
-
-    Args:
-        start_date: Optional inclusive start date.
-        end_date: Optional inclusive end date.
-
-    Returns:
-        tuple of (DataFrame, is_live_boolean, status_message)
-    """
-    if not check_connection():
-        logger.warning("MySQL connection unavailable. Returning empty dataset.")
-        return (
-            pd.DataFrame(),
-            False,
-            "MySQL offline. Verify database credentials and connection.",
-        )
-
-    try:
-        with engine.connect() as conn:
-            df = _read_prices(conn, None, start_date, end_date)
-            # All applied events, whatever dates were asked for: an event after the window
-            # still changes the prices inside it.
-            events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
-            renames = pd.read_sql(
-                text("SELECT old_symbol, new_symbol, effective_date FROM symbol_changes"), conn
-            )
-
-        if df.empty:
-            logger.info("daily_prices table exists but contains 0 records.")
-            return (
-                pd.DataFrame(),
-                True,
-                "MySQL connected, but table 'daily_prices' is empty.",
-            )
-
-        # A renamed stock becomes ONE series under its current name (raw rows keep their names;
-        # this copy is relabelled), so long windows such as SMA-200 do not restart on the rename.
-        events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
-        events["date"] = pd.to_datetime(events["date"]).dt.date
-        df, events = join_renamed_stocks(
-            df, events, build_rename_chains(renames.to_dict("records"))
-        )
-        # Adjusted prices are computed here from raw prices and the applied events (adj_factors);
-        # the stored adj_* columns are no longer read.
-        df = adjusted_prices(df, events)
-
-        symbols_count = df["symbol"].nunique()
-        dates_count = df["date"].nunique()
-        status_msg = (
-            f"MySQL live: {len(df):,} records ({symbols_count} symbols across {dates_count} dates)"
-        )
-        return df, True, status_msg
-
-    except (SQLAlchemyError, pd.errors.DatabaseError) as exc:  # pandas wraps SQL errors
-        raise CacheBuildError(f"Reading prices for the indicator cache failed: {exc}") from exc
-
-
 def get_db_cache_metadata(connection: Any = None) -> dict[str, Any]:
     """Query current database state for cache validation."""
     if connection is None and not check_connection():
@@ -230,66 +165,6 @@ def get_db_cache_metadata(connection: Any = None) -> dict[str, Any]:
     except Exception as exc:
         logger.warning("Could not query DB cache metadata: %s", exc)
         return {}
-
-
-def save_indicator_parquet_cache(
-    df: pd.DataFrame,
-    cache_path: Path | None = None,
-    meta_dict: dict[str, Any] | None = None,
-) -> None:
-    """Atomically write processed indicator DataFrame and sidecar metadata JSON."""
-    cache_path = cache_path or settings.INDICATORS_CACHE_PATH
-    if df.empty:
-        return
-
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    meta_path = cache_path.with_suffix(".meta.json")
-
-    tmp_fd, tmp_path = tempfile.mkstemp(
-        dir=str(cache_path.parent),
-        prefix="indicators_",
-        suffix=".tmp",
-    )
-    os.close(tmp_fd)
-
-    try:
-        tmp_file = Path(tmp_path)
-        sorted_df = (
-            df.sort_values(by=["symbol", "date"]).reset_index(drop=True)
-            if {"symbol", "date"}.issubset(df.columns)
-            else df
-        )
-        sorted_df.to_parquet(
-            tmp_file,
-            index=False,
-            engine="pyarrow",
-            row_group_size=50000,
-        )
-        tmp_file.replace(cache_path)
-
-        # Build and write metadata sidecar
-        meta = meta_dict.copy() if meta_dict else get_db_cache_metadata()
-        meta["row_count"] = len(df)
-        meta["indicators_schema_version"] = INDICATORS_SCHEMA_VERSION
-        if "indicator_history_years" not in meta:
-            meta["indicator_history_years"] = INDICATOR_HISTORY_YEARS
-
-        tmp_meta = meta_path.with_suffix(".tmp.json")
-        with tmp_meta.open("w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2)
-        tmp_meta.replace(meta_path)
-
-        logger.info(
-            "Saved %d indicator rows to Parquet cache with sidecar metadata: %s",
-            len(df),
-            cache_path,
-        )
-    except (OSError, ValueError, TypeError) as exc:
-        # Remove the half-written temp file; the real cache file was not replaced.
-        tmp_file = Path(tmp_path)
-        if tmp_file.exists():
-            tmp_file.unlink()
-        raise CacheBuildError(f"Writing the indicator cache failed: {exc}") from exc
 
 
 def compute_market_indicators(raw_df: pd.DataFrame) -> pd.DataFrame:
@@ -417,7 +292,10 @@ def _build_cache_in_batches(
         meta["history_window_start"] = str(cutoff)
         meta["history_window_end"] = str(max_date)
         meta["warmup_bars"] = warmup_bars
-    _write_meta(cache_path.with_suffix(".meta.json"), meta, rows)
+    try:
+        _write_meta(cache_path.with_suffix(".meta.json"), meta, rows)
+    except OSError as exc:
+        raise CacheBuildError(f"Writing the cache meta file failed: {exc}") from exc
     snapshot = pd.concat(snapshots, ignore_index=True).sort_values("symbol").reset_index(drop=True)
     message = f"MySQL live: built {rows:,} rows for {len(snapshot)} symbols up to {max_date}"
     logger.info("Saved %d indicator rows to %s (%d batches)", rows, cache_path, len(parts))

@@ -16,7 +16,7 @@ import pytest
 from config import settings
 from src.computation.cache_reader import read_history, read_snapshot
 from src.computation.indicators.calculator import INDICATORS_SCHEMA_VERSION
-from src.db.data_service import save_indicator_parquet_cache
+from tests.cache_helpers import write_cache
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ def synthetic_parquet_path(monkeypatch):
 
     with tempfile.TemporaryDirectory() as tmpdir:
         pq_path = Path(tmpdir) / "indicators.parquet"
-        save_indicator_parquet_cache(
+        write_cache(
             df,
             cache_path=pq_path,
             meta_dict={

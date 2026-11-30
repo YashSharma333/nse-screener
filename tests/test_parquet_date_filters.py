@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 import src.db.data_service as dsv
+from tests.cache_helpers import write_cache
 
 DAYS = [d.date() for d in pd.bdate_range("2025-01-01", periods=30)]
 SYMBOLS = ["AAA", "BBB", "CCC"]
@@ -41,7 +42,7 @@ def _meta() -> dict[str, Any]:
 @pytest.fixture
 def real_cache(tmp_path: Path) -> Path:
     path = tmp_path / "indicators.parquet"
-    dsv.save_indicator_parquet_cache(_frame(), cache_path=path, meta_dict=_meta())
+    write_cache(_frame(), cache_path=path, meta_dict=_meta())
     return path
 
 
@@ -54,7 +55,7 @@ def test_snapshot_only_reads_latest_date_from_cache(
 ) -> None:
     monkeypatch.setattr(dsv, "check_connection", lambda: True)
     monkeypatch.setattr(dsv, "get_db_cache_metadata", lambda *a, **k: _meta())
-    monkeypatch.setattr(dsv, "load_raw_market_data", _no_recompute)
+    monkeypatch.setattr(dsv, "_build_cache_in_batches", _no_recompute)
 
     snapshot, history, is_live, msg = dsv.load_indicator_snapshot(
         cache_path=real_cache, snapshot_only=True
@@ -72,7 +73,7 @@ def test_full_cache_read_does_not_recompute(
 ) -> None:
     monkeypatch.setattr(dsv, "check_connection", lambda: True)
     monkeypatch.setattr(dsv, "get_db_cache_metadata", lambda *a, **k: _meta())
-    monkeypatch.setattr(dsv, "load_raw_market_data", _no_recompute)
+    monkeypatch.setattr(dsv, "_build_cache_in_batches", _no_recompute)
 
     snapshot, history, _live, _msg = dsv.load_indicator_snapshot(cache_path=real_cache)
 

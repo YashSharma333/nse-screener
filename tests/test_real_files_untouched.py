@@ -9,8 +9,8 @@ from pathlib import Path
 import pandas as pd
 
 from config import settings
-from src.db import data_service
 from src.etl import adjust
+from tests.cache_helpers import write_cache
 from tests.real_files_guard import find_changes, snapshot
 
 REPO = Path(__file__).resolve().parent.parent
@@ -23,7 +23,7 @@ def test_default_cache_path_is_sandboxed_during_tests() -> None:
     assert cache_path.resolve() != real.resolve()
 
     frame = pd.DataFrame({"symbol": ["TCS"], "date": [pd.Timestamp("2026-01-01").date()]})
-    data_service.save_indicator_parquet_cache(frame)  # default path
+    write_cache(frame)  # default path
 
     assert cache_path.exists()
     assert cache_path.with_suffix(".meta.json").exists()

@@ -17,6 +17,7 @@ import streamlit as st
 
 from config import settings
 from src.db import data_service
+from tests.cache_helpers import write_cache
 from ui import data as ui_data
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
@@ -83,7 +84,7 @@ def _write_cache(days: list[date], db_max_date: str) -> Path:
         for i, day in enumerate(days)
     ]
     cache_path = settings.INDICATORS_CACHE_PATH
-    data_service.save_indicator_parquet_cache(
+    write_cache(
         pd.DataFrame(rows),
         meta_dict={
             "db_max_date": db_max_date,
@@ -120,8 +121,8 @@ def test_stale_cache_is_not_rebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         data_service, "get_db_cache_metadata", lambda *a, **k: {"db_max_date": "2026-11-21"}
     )
-    monkeypatch.setattr(data_service, "load_raw_market_data", _explode)
-    monkeypatch.setattr(data_service, "save_indicator_parquet_cache", _explode)
+    monkeypatch.setattr(data_service, "_build_cache_in_batches", _explode)
+    monkeypatch.setattr(data_service, "_write_meta", _explode)
 
     result = ui_data.get_snapshot()
 
@@ -136,8 +137,8 @@ def test_missing_cache_is_not_built_and_says_what_to_run(monkeypatch: pytest.Mon
     cache_path = settings.INDICATORS_CACHE_PATH
     assert not cache_path.exists()
     monkeypatch.setattr(data_service, "check_connection", lambda: True)
-    monkeypatch.setattr(data_service, "load_raw_market_data", _explode)
-    monkeypatch.setattr(data_service, "save_indicator_parquet_cache", _explode)
+    monkeypatch.setattr(data_service, "_build_cache_in_batches", _explode)
+    monkeypatch.setattr(data_service, "_write_meta", _explode)
 
     result = ui_data.get_snapshot()
 
