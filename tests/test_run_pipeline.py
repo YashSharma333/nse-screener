@@ -19,6 +19,7 @@ ACTION_FLAGS = [
     "--review-list",
     "--apply-review",
     "--crosscheck-52w",
+    "--data-health",
 ]
 
 
