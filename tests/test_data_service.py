@@ -256,8 +256,8 @@ def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> No
 
 
 def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> None:
-    """Schema version is 6; cache with version 4 triggers automatic invalidation and rebuild."""
-    assert INDICATORS_SCHEMA_VERSION == 6
+    """Schema version is 7; cache with version 4 triggers automatic invalidation and rebuild."""
+    assert INDICATORS_SCHEMA_VERSION == 7
 
     cache_file = tmp_path / "indicators.parquet"
     meta_file = tmp_path / "indicators.meta.json"
@@ -295,7 +295,7 @@ def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> N
 
     # Read the updated metadata file
     updated_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-    assert updated_meta["indicators_schema_version"] == 6
+    assert updated_meta["indicators_schema_version"] == 7
 
 
 def test_cache_keeps_market_cap_and_leaves_it_empty_before_2024_02_01(tmp_path: Path) -> None:
