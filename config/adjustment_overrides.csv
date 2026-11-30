@@ -68,9 +68,11 @@ SONATSOFTW,2023-12-12,apply,0.50000000,"tier A: price fell 1.87x, volume stayed 
 SOTL,2022-09-01,apply,0.20000000,"tier B: price fell 4.52x, ex-day volume 26x, price held (clean ratio 5)"
 SPORTKING,2024-09-13,apply,0.10000000,"tier A: price fell 10.68x, volume stayed 9.1x higher after (clean ratio 10)"
 STERTOOLS,2017-01-09,apply,0.20000000,"CA2: missing from NSE official list (Nov 2016 to Jan 2017 gap); price fell by the clean ratio, owner approved"
-TEMBO,2026-08-05,apply,0.10000000,"tier A: price fell 8.71x, volume stayed 15.1x higher after (clean ratio 10)"
 THANGAMAYL,2023-07-17,apply,0.50000000,"tier A: price fell 1.87x, volume stayed 4.1x higher after (clean ratio 2)"
 TIRUMALCHM,2018-08-14,apply,0.10000000,"tier B: price fell 9.28x, ex-day volume 30x, price held (clean ratio 10)"
 TPLPLASTEH,2022-10-19,apply,0.20000000,"tier A: price fell 4.50x, volume stayed 6.9x higher after (clean ratio 5)"
 TRIDENT,2019-12-13,apply,0.10000000,"tier A: price fell 8.91x, volume stayed 9.9x higher after (clean ratio 10)"
 VAIBHAVGBL,2021-05-07,apply,0.20000000,"tier B: price fell 4.38x, ex-day volume 22x, price held (clean ratio 5)"
+OLAELEC,2026-10-13,ignore,,Rights 2:25: NSE's 52-week file shows the raw price (no adjustment); follow NSE. Trial passed both checks.
+TIL,2026-03-23,ignore,,Rights 11:64: NSE's 52-week file shows the raw price (no adjustment); follow NSE. Trial passed both checks.
+TEMBO,2026-08-05,apply,0.10000000,"Real 10:1 sub-division (raw price fell 88.5%, official action); NSE's 52-week file does not show it. Kept on purpose."
