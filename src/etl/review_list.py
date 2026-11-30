@@ -80,39 +80,53 @@ def _nse_extremes(official: pd.DataFrame) -> pd.DataFrame:
     return both[both["day"].notna() & (both["nse_price"] > 0)]
 
 
-def week52_mismatches(
-    session: Session, official: pd.DataFrame, file_date: date, chains: RenameChains
+def nse_day_rows(
+    session: Session,
+    official: pd.DataFrame,
+    file_date: date,
+    chains: RenameChains,
+    events: pd.DataFrame | None = None,
+    only_with_events: bool = True,
 ) -> pd.DataFrame:
-    """Stocks where an event lies after NSE's extreme day and our adjusted price there is off.
+    """NSE's extreme days next to our raw and adjusted price on that same day.
 
-    ``official`` is the parsed 52-week file (``week52.parse_52_wk_csv``). A renamed stock is
-    found under every name it has had: NSE lists the current name, prices sit under the old one.
+    One row per stock, kind (``high`` or ``low``) and NSE day, with ``nse_price``, ``our_raw``,
+    ``factor`` (the product of the events AFTER that day, 1.0 when none), ``event_date`` (the
+    first of them), ``our_adjusted``, ``off`` (adjusted price farther from NSE than the
+    tolerance) and ``raw_ok`` (our raw price is within the tolerance of NSE).
+
+    ``events`` (``symbol, event_date, factor``) defaults to the stored material events up to
+    ``file_date``; the trial run passes its own. With ``only_with_events`` only days that have a
+    later event are returned (a day without one cannot disagree: raw and adjusted are equal).
+    A renamed stock is found under every name it has had.
     """
     extremes = _nse_extremes(official) if not official.empty else official
     if extremes.empty:
-        return _empty()
+        return pd.DataFrame()
     name_to_nse: dict[str, str] = {}
     for symbol in official["symbol"]:
         for name in family(symbol, chains):
             name_to_nse.setdefault(name, symbol)
 
-    events = _events_up_to(session, file_date)
+    if events is None:
+        events = _events_up_to(session, file_date)
     events = events[
         events["symbol"].isin(name_to_nse) & (events["event_date"] > extremes["day"].min())
     ]
-    if events.empty:
-        return _empty()
+    names = list(name_to_nse) if not only_with_events else events["symbol"].unique().tolist()
+    if not names or (only_with_events and events.empty):
+        return pd.DataFrame()
 
-    # Only the stocks that have events can disagree, so only their rows on NSE's days are read.
+    # Rows are read only on NSE's days (and, normally, only for stocks that have events).
     days = sorted(set(extremes["day"]))
     price_rows = session.execute(
         select(DailyPrice.symbol, DailyPrice.date, DailyPrice.high, DailyPrice.low).where(
-            DailyPrice.symbol.in_(events["symbol"].unique().tolist()), DailyPrice.date.in_(days)
+            DailyPrice.symbol.in_(names), DailyPrice.date.in_(days)
         )
     ).all()
     prices = pd.DataFrame(price_rows, columns=["symbol", "day", "high", "low"])
     if prices.empty:
-        return _empty()
+        return pd.DataFrame()
     prices[["high", "low"]] = prices[["high", "low"]].astype(float)
 
     # Every (price row, later event) pair: the row's adjustment is the product of those factors.
@@ -121,17 +135,34 @@ def week52_mismatches(
     grouped = pairs.groupby("index").agg(
         factor=("factor", "prod"), event_date=("event_date", "min")
     )
-    prices = prices.join(grouped, how="inner")  # rows with no later event cannot disagree
+    prices = prices.join(grouped, how="inner" if only_with_events else "left")
+    prices["factor"] = prices["factor"].fillna(1.0)
     prices["nse_symbol"] = prices["symbol"].map(name_to_nse)
 
     merged = extremes.merge(prices, on=["nse_symbol", "day"])
     merged["our_raw"] = merged["high"].where(merged["kind"] == "high", merged["low"])
     merged["our_adjusted"] = merged["our_raw"] * merged["factor"]
-
     tolerance = settings.CROSSCHECK_TOLERANCE_PCT / 100
-    off = (merged["our_adjusted"] - merged["nse_price"]).abs() / merged["nse_price"] > tolerance
-    raw_ok = (merged["our_raw"] - merged["nse_price"]).abs() / merged["nse_price"] <= tolerance
-    merged = merged[off].assign(raw_ok=raw_ok[off]).drop_duplicates(["nse_symbol", "kind", "day"])
+    merged["off"] = (merged["our_adjusted"] - merged["nse_price"]).abs() / merged[
+        "nse_price"
+    ] > tolerance
+    merged["raw_ok"] = (merged["our_raw"] - merged["nse_price"]).abs() / merged[
+        "nse_price"
+    ] <= tolerance
+    return merged.drop_duplicates(["nse_symbol", "kind", "day"]).reset_index(drop=True)
+
+
+def week52_mismatches(
+    session: Session, official: pd.DataFrame, file_date: date, chains: RenameChains
+) -> pd.DataFrame:
+    """Stocks where an event lies after NSE's extreme day and our adjusted price there is off.
+
+    ``official`` is the parsed 52-week file (``week52.parse_52_wk_csv``).
+    """
+    rows = nse_day_rows(session, official, file_date, chains)
+    if rows.empty:
+        return _empty()
+    merged = rows[rows["off"]]
     if merged.empty:
         return _empty()
 

@@ -311,6 +311,18 @@ python run_pipeline.py --review-list
 * **Output:** `data/review/review_list.csv` (columns `symbol, event_date, reason, detail, nse_price, our_raw, our_adjusted, factor`). Reasons: `week52_mismatch` (an event lies after NSE's extreme day and our adjusted price there is off by more than 1%; the detail says whether NSE equals our raw price, meaning NSE did not adjust, or neither), `gap_no_nse_action` (a 20% gap and NSE lists no action), `continuity` (the adjusted ex-day move is still too big).
 * **What it changes:** only the two folders above. The review screen and the command that applies approved proposals come later.
 
+###### Trying an override before recording it (`scripts/trial_override.py`)
+```bash
+# What if this event were a 1:5 split? (read-only, nothing is recorded)
+python -m scripts.trial_override SYMBOL 2026-06-01 apply --ratio split 1 5
+
+# What if there was no event at all?
+python -m scripts.trial_override SYMBOL 2026-06-01 ignore
+```
+* **Actions:** the same two as `config/adjustment_overrides.csv`: `apply` (a factor, or `--ratio split|bonus|consolidation A B`) and `ignore` (no event). Rights issues are not a plain ratio, so they take `--factor`.
+* **Two checks:** the adjusted ex-day move must stay within `CONTINUITY_MAX_MOVE` (22%), and on each NSE extreme day before the event our adjusted price must equal NSE's within 1%. `PASSED` means no check failed and at least one succeeded; a check with no data shows `n/a` and never counts as a pass. `--json` prints the result for the review screen.
+* **When the checks disagree** (the price really fell 88% but NSE did not adjust, for example) neither choice passes and the decision stays with you.
+
 ##### 11. Remove ETFs / fund units (one-time, `scripts/drop_funds.py`)
 ```bash
 # Dry run: counts what would go (changes nothing)
