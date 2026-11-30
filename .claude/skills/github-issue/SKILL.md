@@ -13,7 +13,8 @@ description: Use whenever you must file a GitHub issue (a bug outside scope, tes
    `gh label create data-quality --force`, and the same for `bug`,
    `needs-user-input`, `tech-debt`, `documentation`, `enhancement`.
 4. Write the body to a temp file and create the issue:
-   `gh issue create --title "<title>" --label "<label>" --body-file issue.md`
+   `gh issue create --title "<title>" --label "<label>" --body-file <scratch folder>/issue.md`
+   (never in the repository folder: a stray `issue.md` there is clutter)
 5. Add the issue number to the PR description under "Issues filed".
 
 ## Body template
@@ -44,10 +45,7 @@ If `gh` is not authenticated or fails, write the full text to
 `reports/issues_draft.md` (do not commit it), print it in your final message, and
 say plainly that the issue was NOT filed.
 
-## Reminders
+## Reminder
 
-- File issues for problems you work around too, not only for blockers.
-- Do not fix out-of-scope bugs in the current PR; file the issue instead. The only
-  exception is a tiny, obviously safe fix (typo, lint warning, stale comment) in a
-  file the PR already touches: make it a separate commit and mention it in the PR
-  (see "Git and pull requests" in CLAUDE.md).
+File issues for problems you work around too, not only for blockers. The out-of-scope rule
+(and its tiny-safe-fix exception) is in CLAUDE.md, "Code and tests".

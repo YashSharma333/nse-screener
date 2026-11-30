@@ -1,7 +1,7 @@
 """User-built conditions: a saved tree of parts that is true or false per stock per day.
 
 Build or load a tree with ``parse_condition`` / ``load_condition`` and evaluate it with
-``evaluate``. See docs/condition_engine.md. ``rules.py`` (the old text rule parser) is removed
+``evaluate``. See docs/ENGINE_REFERENCE.md. ``rules.py`` (the old text rule parser) is removed
 once the strategies use trees.
 """
 

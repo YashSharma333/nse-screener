@@ -21,6 +21,7 @@ scripts/run_app.sh                                           # daily update, the
 streamlit run ui/Dashboard.py                                # dashboard only, no update
 python -m src.strategies.cli list|validate <json>|signals <json>
 bash scripts/backup_db.sh                                    # compressed mysqldump to ~/nse-backups (keeps 5)
+python run_pipeline.py --data-health                         # read-only data proof; exit 1 on any FAIL
 python run_pipeline.py --help                                # every data operation is a flag here
 ```
 
@@ -42,7 +43,7 @@ Data flows one way:
 - **Stocks screened:** all regular series (EQ, BE, BZ, SM, ST) are loaded, delisted ones included; price history is never deleted. Market cap is NULL before 2024-02-01 and is never guessed.
 - **Symbol renames:** raw `daily_prices.symbol` is never relabelled. Renames live in `symbol_changes`; the indicator-cache build joins a renamed stock into one series under its current name (`join_renamed_stocks` in `src/ingestion/renames.py`, only when the ISIN issuer code matches).
 - **DB layer:** `src/db/upsert.py` is the dialect-agnostic upsert. A function that takes a session uses it as given and does not commit it; the caller commits. Use `use_session` from `src/common/db.py` for "use this session or open one".
-- **Conditions and strategies:** conditions are JSON trees (`src/conditions/`: nodes, evaluation, save and load). Strategies are `StrategySpec` JSON files in `strategies/library/` whose entry is a condition tree. See `docs/strategy_engine.md` and `docs/condition_engine.md`.
+- **Conditions and strategies:** conditions are JSON trees (`src/conditions/`: nodes, evaluation, save and load). Strategies are `StrategySpec` JSON files in `strategies/library/` whose entry is a condition tree. See `docs/ENGINE_REFERENCE.md`; data, tables and every command are in `docs/DATA_REFERENCE.md`.
 
 ## Rules that must not change
 
@@ -78,4 +79,4 @@ Data flows one way:
 - Stop and report instead of pushing on when the same command fails after three attempts, a change needs a decision, or you would touch files outside the task.
 - Say what you did not verify.
 
-Skills (`.claude/skills/`): `branch-guard`, `code-standards`, `deep-cleanup`, `nse-data-integrity`, `db-migration`, `github-issue`. Command: `/pr-ready`.
+Skills (`.claude/skills/`): `branch-guard`, `code-standards`, `deep-cleanup`, `nse-data-integrity`, `db-migration`, `github-issue`, `suggest-enhancements`. Command: `/pr-ready`.

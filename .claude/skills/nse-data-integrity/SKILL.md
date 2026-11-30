@@ -42,7 +42,7 @@ do not bring it back.
    (from `symbolchange.csv`) and joined by `join_renamed_stocks` in `src/ingestion/renames.py`
    when the indicator cache is built (chains `A -> B -> C`, cycle detection, ISIN issuer-code
    check). A rename is evidence, never a reason to rewrite raw rows.
-9. **Benchmarks feed relative strength.** `--update` step 6 refreshes `benchmark_prices`;
+9. **Benchmarks feed relative strength.** `--update` step 5 refreshes `benchmark_prices`;
    the indicator cache treats a changed benchmark date as stale.
 
 ## Checklist before opening the PR
@@ -54,6 +54,7 @@ do not bring it back.
 - [ ] Test that rows before a later split get correct adjusted prices (`adjusted_prices` is a function of raw prices and events).
 - [ ] Nothing in the change can delete price rows.
 - [ ] README and `python run_pipeline.py --help` agree for any new flag, table or setting.
+- [ ] `python run_pipeline.py --data-health` still passes on the real data after any data change.
 
 ## SQL sanity checks (put them in the PR "Commands" with a purpose line)
 

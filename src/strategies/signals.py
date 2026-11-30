@@ -1,7 +1,7 @@
 """
 Historical Signal Evaluation Engine
 ===================================
-Evaluates a strategy's entry condition (a condition tree, see docs/condition_engine.md) across
+Evaluates a strategy's entry condition (a condition tree, see docs/ENGINE_REFERENCE.md) across
 a multi-symbol price history without look-ahead bias: the answer on day ``t`` uses data up to the
 close of ``t`` only. Provides sparse signal projection for memory-efficient backtest ingestion.
 """

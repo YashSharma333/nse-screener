@@ -60,8 +60,9 @@ If the branch is wrong, stop and report. Never "fix" it by force.
 
 - Stage explicit paths (`git add path/to/file`). Do not use `git add -A` or
   `git add .` without reading `git status` first.
-- Never commit to `main`. Never force-push. Never run `git reset --hard`,
-  `git checkout -- .`, `git clean -fd` or `git stash drop` on work you did not create.
+- The CLAUDE.md git rules apply (no commit on `main`, no force-push, no `reset --hard` or
+  `clean -fd` on others' work). Also never run `git checkout -- .` or `git stash drop` on
+  work you did not create.
 - Unexpected modified files that are not part of the task stay unstaged; mention
   them in the report.
 
