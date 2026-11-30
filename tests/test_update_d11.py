@@ -74,7 +74,7 @@ def _price_row(symbol: str, day: date, close: float = 10.0) -> DailyPrice:
 def test_update_runs_steps_in_order(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The eight steps run in exactly this order and each result is kept in the summary."""
+    """The seven steps run in exactly this order and each result is kept in the summary."""
     call_order: list[str] = []
     for name in STEP_FUNCTIONS:
         monkeypatch.setattr(
@@ -85,7 +85,7 @@ def test_update_runs_steps_in_order(
 
     assert call_order == list(STEP_FUNCTIONS)
     assert isinstance(summary, DailyUpdateSummary)
-    assert len(summary.step_results) == 8
+    assert len(summary.step_results) == 7
 
 
 def test_update_stops_on_first_failure_and_reports_which_step(
@@ -412,17 +412,32 @@ def test_benchmark_step_warns_when_no_history_and_points_to_from_flag(
 # ---------------------------------------------------------------------------
 # Step 7: the cache step passes through to load_indicator_snapshot
 # ---------------------------------------------------------------------------
-def test_cache_step_checks_freshness_without_forcing(sqlite_session: Session) -> None:
-    """The daily cache step never forces a rebuild; the cache decides if it is stale."""
+def test_cache_step_refreshes_events_first_then_checks_freshness_without_forcing(
+    sqlite_session: Session,
+) -> None:
+    """The daily cache step updates adj_factors first, then lets the cache decide if it is stale.
+
+    Adjusted prices are computed from raw prices and adj_factors, so a new event (a change in
+    adj_factors) must be stored before the freshness check, and the step never forces a rebuild.
+    """
+    calls: list[str] = []
     snapshot = pd.DataFrame({"symbol": ["A", "B"]})
-    with patch(
-        "src.db.data_service.load_indicator_snapshot",
-        return_value=(snapshot, snapshot, True, "live"),
-    ) as fake:
+    with (
+        patch(
+            "src.etl.adjust.refresh_adjustment_events",
+            side_effect=lambda session: calls.append("events") or 3,
+        ),
+        patch(
+            "src.db.data_service.load_indicator_snapshot",
+            side_effect=lambda force_refresh: (
+                calls.append(f"cache:{force_refresh}") or (snapshot, snapshot, True, "live")
+            ),
+        ),
+    ):
         result = daily_update.step_rebuild_indicator_cache(sqlite_session, _ctx())
 
-    fake.assert_called_once_with(force_refresh=False)
-    assert result == {"snapshot_len": 2, "is_live": True, "message": "live"}
+    assert calls == ["events", "cache:False"]
+    assert result == {"snapshot_len": 2, "is_live": True, "message": "live", "events_changed": 3}
 
 
 # ---------------------------------------------------------------------------
@@ -533,7 +548,7 @@ def test_readme_command_list_matches_help() -> None:
     cli_flags = set(re.findall(r"^\s+(--[a-z0-9][a-z0-9-]*)", help_text, flags=re.MULTILINE))
 
     # The daily and loading commands must really exist (guards against an empty parse).
-    assert {"--update", "--load-prices", "--benchmarks", "--rebuild-adjusted"} <= cli_flags
+    assert {"--update", "--load-prices", "--benchmarks", "--adjustment-reports"} <= cli_flags
 
     for flag in sorted(cli_flags - {"--help"}):
         assert flag in readme_text, f"{flag} is in run_pipeline.py --help but not in README.md"

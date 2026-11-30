@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pandas as pd
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.db.models import CorporateAction, DailyPrice
+from src.db.models import AdjFactor, CorporateAction, DailyPrice
+from src.etl.adjusted_prices import adjusted_prices
 
 
 def add_official_action(
@@ -87,3 +90,36 @@ def add_prices(
         )
     session.flush()
     return days
+
+
+def adjusted_frame(session: Session) -> pd.DataFrame:
+    """Adjusted prices of every stored row, computed like production does: raw prices plus the
+    applied events in ``adj_factors`` (run ``refresh_adjustment_events`` first)."""
+    columns = ["symbol", "date", "open", "high", "low", "close", "volume"]
+    raw = pd.DataFrame(
+        session.execute(
+            select(*[getattr(DailyPrice, name) for name in columns]).order_by(
+                DailyPrice.symbol, DailyPrice.date
+            )
+        ).all(),
+        columns=columns,
+    )
+    raw[["open", "high", "low", "close", "volume"]] = raw[
+        ["open", "high", "low", "close", "volume"]
+    ].astype(float)
+    events = pd.DataFrame(
+        session.execute(
+            select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor, AdjFactor.ratio_kind)
+        ).all(),
+        columns=["symbol", "date", "factor", "ratio_kind"],
+    )
+    events["factor"] = events["factor"].astype(float)
+    return adjusted_prices(raw, events).reset_index(drop=True)
+
+
+def adjusted_closes(session: Session, symbol: str | None = None) -> list[float]:
+    """Adjusted closes, oldest first (all symbols, or one)."""
+    frame = adjusted_frame(session)
+    if symbol is not None:
+        frame = frame[frame["symbol"] == symbol]
+    return frame["close"].tolist()

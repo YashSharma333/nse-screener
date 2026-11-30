@@ -1,9 +1,10 @@
 """Tests for adjusting prices from OFFICIAL corporate actions (task CA2).
 
 The official ``corporate_actions`` table gives exact factors. ``build_events`` keeps the
-ones that fall inside the stored price history, and ``rebuild_adjusted`` turns them into
-adjusted prices. Real cases from the CA1 checks: COCHINSHIP 2:1 (price jump said 0.6),
-PREMEXPLN 5:1 (price jump missed it), IDEA 2020 (a real crash, no official action).
+ones that fall inside the stored price history, ``refresh_adjustment_events`` stores them and
+``adjusted_prices`` turns them into adjusted prices. Real cases from the CA1 checks: COCHINSHIP
+2:1 (price jump said 0.6), PREMEXPLN 5:1 (price jump missed it), IDEA 2020 (a real crash, no
+official action).
 """
 
 from __future__ import annotations
@@ -15,14 +16,19 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from src.db.models import AdjFactor, Base, DailyPrice
+from src.db.models import AdjFactor, Base
 from src.etl.adjust import (
     CorporateActionsMissingError,
     build_events,
     read_official_events,
-    rebuild_adjusted,
+    refresh_adjustment_events,
 )
-from tests.official_actions import add_official_action, add_placeholder_action, add_prices
+from tests.official_actions import (
+    add_official_action,
+    add_placeholder_action,
+    add_prices,
+    adjusted_closes,
+)
 
 
 def _official(rows: list[tuple[str, date, float]]) -> pd.DataFrame:
@@ -36,8 +42,7 @@ def _prices(symbol: str, days: list[date]) -> pd.DataFrame:
 
 
 def _adjusted_closes(session: Session) -> list[float]:
-    rows = session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
-    return [float(row.adj_close) for row in rows]
+    return adjusted_closes(session)
 
 
 @pytest.fixture
@@ -84,7 +89,7 @@ def test_official_table_empty_stops_with_a_clear_message(session):
         read_official_events(session)
     add_prices(session, "ABC", [100.0, 100.0])
     with pytest.raises(CorporateActionsMissingError):
-        rebuild_adjusted(session=session)
+        refresh_adjustment_events(session=session)
 
 
 def test_rebuild_uses_the_official_factor_not_the_price_jump(session):
@@ -93,7 +98,7 @@ def test_rebuild_uses_the_official_factor_not_the_price_jump(session):
     add_prices(session, "COCHINSHIP", [1000.0, 1000.0, 600.0, 610.0])
     session.commit()
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
     session.commit()
 
     assert _adjusted_closes(session) == [500.0, 500.0, 600.0, 610.0]
@@ -106,7 +111,7 @@ def test_rebuild_applies_a_split_that_prices_alone_would_miss(session):
     add_prices(session, "PREMEXPLN", [500.0, 510.0, 130.0, 132.0])
     session.commit()
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
     session.commit()
 
     assert _adjusted_closes(session) == [100.0, 102.0, 130.0, 132.0]
@@ -119,7 +124,7 @@ def test_same_day_split_and_bonus_are_multiplied_once(session):
     add_prices(session, "AHCL", [1000.0, 1000.0, 100.0, 101.0])
     session.commit()
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
     session.commit()
 
     assert float(session.scalars(select(AdjFactor)).one().factor) == pytest.approx(0.1)
@@ -132,7 +137,7 @@ def test_a_crash_without_an_official_action_is_not_adjusted(session):
     add_prices(session, "IDEA", [10.0, 10.0, 5.0, 5.1])
     session.commit()
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
     session.commit()
 
     assert session.scalars(select(AdjFactor)).all() == []
@@ -144,7 +149,7 @@ def test_rebuild_does_not_store_future_events(session):
     add_prices(session, "ABC", [100.0, 101.0, 102.0])
     session.commit()
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
     session.commit()
 
     assert session.scalars(select(AdjFactor)).all() == []

@@ -58,13 +58,6 @@ class DailyPrice(Base):
     volume = Column(BigInteger, nullable=True)
     market_cap = Column(Numeric(20, 2), nullable=True)
 
-    # Corporate-action adjusted price and volume columns
-    adj_open = Column(Numeric(14, 4), nullable=True)
-    adj_high = Column(Numeric(14, 4), nullable=True)
-    adj_low = Column(Numeric(14, 4), nullable=True)
-    adj_close = Column(Numeric(14, 4), nullable=True)
-    adj_volume = Column(BigInteger, nullable=True)
-
     __table_args__ = (UniqueConstraint("symbol", "date", name="uq_daily_prices_symbol_date"),)
 
 

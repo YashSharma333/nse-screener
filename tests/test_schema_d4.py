@@ -90,7 +90,7 @@ def test_migration_has_single_head():
     script = ScriptDirectory.from_config(config)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "37ede384599a"  # 011: create jump_flags
+    assert heads[0] == "cb677f447f7b"  # 012: drop stored adjusted price columns
 
 
 def test_downgrade_exists():

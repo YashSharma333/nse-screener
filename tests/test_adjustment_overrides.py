@@ -15,13 +15,13 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from src.db.models import AdjFactor, Base, DailyPrice
+from src.db.models import AdjFactor, Base
 from src.etl.adjust import (
     build_events,
     load_adjustment_overrides,
-    rebuild_adjusted,
+    refresh_adjustment_events,
 )
-from tests.official_actions import add_placeholder_action, add_prices
+from tests.official_actions import add_placeholder_action, add_prices, adjusted_closes
 
 HEADER = "symbol,date,action,factor,reason\n"
 
@@ -134,12 +134,8 @@ def test_rebuild_uses_the_overrides_file(tmp_path):
         add_prices(session, "CRASHY", closes, start)
         session.commit()
 
-        rebuild_adjusted(session=session, overrides_path=path)
+        refresh_adjustment_events(session=session, overrides_path=path)
         session.commit()
 
-        adjusted = [
-            float(r.adj_close)
-            for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
-        ]
-        assert adjusted == [50.0, 50.0, 55.0, 56.0]
+        assert adjusted_closes(session) == [50.0, 50.0, 55.0, 56.0]
         assert float(session.scalars(select(AdjFactor)).one().factor) == 0.5

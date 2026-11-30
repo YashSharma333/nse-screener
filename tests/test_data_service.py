@@ -195,10 +195,6 @@ def test_data_service_db_path_with_sqlite(tmp_path: Path):
                     close=3520.0 + i,
                     prev_close=3510.0 + i,
                     volume=100_000 + i * 10,
-                    adj_close=3520.0 + i,
-                    adj_open=3500.0 + i,
-                    adj_high=3550.0 + i,
-                    adj_low=3480.0 + i,
                 )
             )
             session.add(
@@ -225,8 +221,8 @@ def test_data_service_db_path_with_sqlite(tmp_path: Path):
         assert len(raw_df) == 65
 
 
-def test_load_raw_market_data_adjusts_from_events_and_ignores_stored_adj_columns(tmp_path) -> None:
-    """Adjusted prices are computed from raw prices and adj_factors; stored adj_* are never read."""
+def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> None:
+    """Adjusted prices are computed from raw prices and adj_factors (nothing adjusted is stored)."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
@@ -242,7 +238,6 @@ def test_load_raw_market_data_adjusts_from_events_and_ignores_stored_adj_columns
                     DailyPrice(
                         symbol=symbol, date=day, open=close, high=close, low=close,
                         close=close, prev_close=close, volume=1000,
-                        adj_close=999.0,  # a stale stored value that must NOT be used
                     )
                 )  # fmt: skip
         session.add(

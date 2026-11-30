@@ -199,8 +199,8 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
    rejected.
 3. **A 404 within the last 3 calendar days is never cached as a holiday** (the file may not
    be published yet).
-4. **After inserting historical rows, rebuild adjusted prices** for those symbols
-   (`rebuild_adjusted`).
+4. **After inserting historical rows, refresh the indicator cache**: adjusted prices are
+   computed from raw prices and `adj_factors` (`adjusted_prices`), never stored.
 5. **Corporate-action detection keeps its cross-sectional guard**: if 90% or more of symbols
    have an event on one date, it is a data problem, not a market event.
 6. **Raw prices are immutable and price history is never deleted.** No code path deletes
@@ -216,7 +216,7 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
 | `securities` | The official listing master (`EQUITY_L.csv`): symbol, ISIN, name, series, listing date, status. |
 | `symbol_changes` | Official NSE renames (`symbolchange.csv`). Evidence only: raw rows are never relabelled; `prices_for` joins old and new names at read time. |
 | `corporate_actions` | Official NSE corporate actions, one row per action part, with exact `price_factor` for splits, bonuses and consolidations (`parse_status` exact / needs_review / info). See `docs/corporate_actions.md`. |
-| `adj_factors` | The factors actually applied by `--rebuild-adjusted`. |
+| `adj_factors` | The events actually applied (refreshed by `--update` and `--refresh-cache`); adjusted prices are computed from them, not stored. |
 | `benchmark_prices` | NSE index closes (NIFTY 50, 100, 500, Midcap 150, Smallcap 250). |
 
 Removed in D13 (migration 010): `stock_master`, `symbol_alias`, `index_membership`,
@@ -241,7 +241,7 @@ question when building a continuous series; the owner decides per case.
 ### CLI (all in `run_pipeline.py`)
 
 `--update`, `--load-prices`, `--load-mcap`, `--download-corporate-actions`,
-`--rebuild-adjusted`, `--benchmarks`, `--refresh-cache`, `--verify-prices`,
+`--adjustment-reports`, `--benchmarks`, `--refresh-cache`, `--verify-prices`,
 `--crosscheck-52w`, one at a time, with `--from/--to` for ranges.
 Check `--help` for the truth.
 
@@ -447,8 +447,8 @@ days (#61), and EQ-only ingestion leaves gaps in 566 symbols with 55 active symb
 tests overwrites the real indicator cache and `reports/adj_events_uncertain.csv` (#66).
 
 **Immediately next:** decide the owner questions in #60, #62 and #63, review the 190
-unexplained jumps (#58; regenerate the list first, #66), then P2. Run `--rebuild-adjusted`
-after every `--download-corporate-actions`. Symbol changes are evidence for `symbol_alias`
+unexplained jumps (#58; regenerate the list first, #66), then P2. A new corporate action takes effect on the
+next `--update` (or `--refresh-cache`). Symbol changes are evidence for `symbol_alias`
 (the continuity check stays), not auto-applied.
 
 ## 14. Roadmap (in order)
