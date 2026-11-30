@@ -276,6 +276,8 @@ def pr_bundle_url(d: date) -> str:
 
 
 EQUITY_L_URL: str = f"{NSE_ARCHIVES_BASE}/content/equities/EQUITY_L.csv"
+# SME stocks (series SM, ST) are listed in a separate file; EQUITY_L.csv has none of them.
+SME_EQUITY_L_URL: str = f"{NSE_ARCHIVES_BASE}/emerge/corporates/content/SME_EQUITY_L.csv"
 SYMBOLCHANGE_URL: str = f"{NSE_ARCHIVES_BASE}/content/equities/symbolchange.csv"
 
 

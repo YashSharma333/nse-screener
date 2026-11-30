@@ -64,7 +64,7 @@ def official(rows: list[tuple[str, float, date, float, date]]) -> pd.DataFrame:
 
 
 def split_in_db(session: Session, symbol: str, ex_date: date = SPLIT_DAY, factor: float = 0.5):
-    session.add(AdjFactor(symbol=symbol, date=ex_date, factor=factor, ratio_kind="material"))
+    session.add(AdjFactor(symbol=symbol, date=ex_date, factor=factor))
     session.flush()
 
 

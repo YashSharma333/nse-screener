@@ -30,10 +30,8 @@ def prices(symbol: str, closes: list[float], start: date = date(2024, 5, 1)) -> 
     )
 
 
-def events(rows: list[tuple[str, date, float]], kind: str = "material") -> pd.DataFrame:
-    return pd.DataFrame(
-        [{"symbol": s, "date": d, "factor": f, "ratio_kind": kind} for s, d, f in rows]
-    )
+def events(rows: list[tuple[str, date, float]]) -> pd.DataFrame:
+    return pd.DataFrame([{"symbol": s, "date": d, "factor": f} for s, d, f in rows])
 
 
 def test_an_event_scales_only_rows_before_its_date_and_volume_goes_the_other_way() -> None:
@@ -59,13 +57,6 @@ def test_a_symbol_without_events_is_unchanged_and_other_symbols_events_do_not_le
 
     assert result[result.symbol == "PLAIN"]["close"].tolist() == [50.0, 51.0]
     assert result[result.symbol == "SPLITCO"]["close"].tolist() == [100.0, 100.0]
-
-
-def test_only_material_events_adjust_prices() -> None:
-    frame = prices("MINOR", [100.0, 100.0])
-    result = adjusted_prices(frame, events([("MINOR", date(2024, 5, 2), 0.5)], kind="minor"))
-
-    assert result["close"].tolist() == [100.0, 100.0]
 
 
 def test_values_are_rounded_to_four_decimals_and_volume_to_whole_shares() -> None:
@@ -101,13 +92,13 @@ def test_cumulative_factors_is_still_exported_for_the_adjustment_code() -> None:
     assert cumulative_factors(days, events([("X", date(2024, 5, 2), 0.5)])).tolist() == [0.5, 1.0]
 
 
-def test_cumulative_factors_ignore_event_order_no_events_and_non_material_rows():
-    """Events given newest-first give the same answer; no events (or non-material) mean 1.0."""
+def test_cumulative_factors_ignore_event_order_and_no_events_mean_1():
+    """Events given newest-first give the same answer; no events mean 1.0."""
     dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(30)]
     shuffled = pd.DataFrame(
         [
-            {"date": date(2024, 1, 21), "factor": 0.5, "ratio_kind": "material"},
-            {"date": date(2024, 1, 11), "factor": 0.2, "ratio_kind": "material"},
+            {"date": date(2024, 1, 21), "factor": 0.5},
+            {"date": date(2024, 1, 11), "factor": 0.2},
         ]
     )
     result = cumulative_factors(dates, shuffled)
@@ -118,8 +109,6 @@ def test_cumulative_factors_ignore_event_order_no_events_and_non_material_rows()
     assert abs(result[10] - 0.5) < 1e-12
 
     assert list(cumulative_factors(dates, pd.DataFrame())) == [1.0] * 30
-    other = pd.DataFrame([{"date": date(2024, 1, 11), "factor": 0.5, "ratio_kind": "review"}])
-    assert list(cumulative_factors(dates, other)) == [1.0] * 30
 
 
 def test_cumulative_factors_two_events():
@@ -127,8 +116,8 @@ def test_cumulative_factors_two_events():
     dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(30)]
     events_df = pd.DataFrame(
         [
-            {"date": date(2024, 1, 11), "factor": 0.5, "ratio_kind": "material"},
-            {"date": date(2024, 1, 21), "factor": 0.5, "ratio_kind": "material"},
+            {"date": date(2024, 1, 11), "factor": 0.5},
+            {"date": date(2024, 1, 21), "factor": 0.5},
         ]
     )
     cum_factors = cumulative_factors(dates, events_df)

@@ -167,13 +167,56 @@ def test_012_drops_the_stored_adjusted_columns_and_the_downgrade_adds_them_back_
             )
         )
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "cb677f447f7b")  # 012
     assert not {"adj_open", "adj_high", "adj_low", "adj_close", "adj_volume"} & columns()
     with engine.connect() as conn:  # the raw price is untouched
         assert conn.execute(text("SELECT close FROM daily_prices")).scalar() == 100.0
 
-    command.downgrade(cfg, "-1")
+    command.downgrade(cfg, "37ede384599a")  # back to 011
     assert {"adj_open", "adj_high", "adj_low", "adj_close", "adj_volume"} <= columns()
     with engine.connect() as conn:  # added back empty
         assert conn.execute(text("SELECT adj_close FROM daily_prices")).scalar() is None
+    command.upgrade(cfg, "cb677f447f7b")  # upgrade -> downgrade -> upgrade works
+
+
+def test_013_drops_dead_columns_and_symbol_indexes_and_the_downgrade_restores_them(tmp_path):
+    cfg, url = _alembic_config(tmp_path, "test_013.db")
+    command.upgrade(cfg, "cb677f447f7b")  # 012
+    engine = create_engine(url)
+
+    def columns(table: str) -> set[str]:
+        return {c["name"] for c in inspect(engine).get_columns(table)}
+
+    def indexes(table: str) -> set[str]:
+        return {i["name"] for i in inspect(engine).get_indexes(table)}
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO daily_prices (symbol, date, series, close) "
+                "VALUES ('T', '2024-01-02', 'EQ', 100)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO adj_factors (id, symbol, date, factor, ratio_kind, detected_at) "
+                "VALUES (1, 'T', '2024-01-02', 0.5, 'material', '2024-01-02 00:00:00')"
+            )
+        )
+        conn.execute(text("INSERT INTO securities (symbol, status) VALUES ('T', 'active')"))
+
+    command.upgrade(cfg, "head")
+    assert not {"first_seen", "last_seen"} & columns("securities")
+    assert "ratio_kind" not in columns("adj_factors")
+    assert "ix_daily_prices_symbol" not in indexes("daily_prices")
+    assert "ix_adj_factors_symbol" not in indexes("adj_factors")
+    with engine.connect() as conn:  # rows survive
+        assert conn.execute(text("SELECT close FROM daily_prices")).scalar() == 100
+        assert conn.execute(text("SELECT factor FROM adj_factors")).scalar() == 0.5
+
+    command.downgrade(cfg, "-1")
+    assert {"first_seen", "last_seen"} <= columns("securities")
+    assert "ix_daily_prices_symbol" in indexes("daily_prices")
+    with engine.connect() as conn:  # every stored event was material, so it comes back so
+        assert conn.execute(text("SELECT ratio_kind FROM adj_factors")).scalar() == "material"
     command.upgrade(cfg, "head")  # upgrade -> downgrade -> upgrade works (the CI sequence)

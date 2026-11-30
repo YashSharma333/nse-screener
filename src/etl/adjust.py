@@ -46,7 +46,7 @@ from src.ingestion.corporate_actions_store import get_price_adjustment_events
 logger = logging.getLogger("src.etl.adjust")
 
 # Columns of the applied-events table (one row per symbol and ex-date).
-EVENT_COLUMNS = ["symbol", "date", "factor", "ratio_kind", "source", "kinds"]
+EVENT_COLUMNS = ["symbol", "date", "factor", "source", "kinds"]
 # Columns of the review report (big price moves that no applied event explains).
 JUMP_COLUMNS = ["symbol", "date", "ratio", "implied_factor", "close_prev", "close", "reason"]
 # Columns of the gap report (all large overnight price dislocations).
@@ -252,7 +252,6 @@ def _apply_overrides(
                     "symbol": ov["symbol"],
                     "date": ov["date"],
                     "factor": ov["factor"],
-                    "ratio_kind": "material",
                     "source": "override",
                     "kinds": "",
                 }
@@ -278,7 +277,7 @@ def build_events(
     ``EVENT_COLUMNS``. ``factor`` is what older prices are multiplied by.
     """
     events = _keep_events_inside_price_history(official, df)
-    events = events.assign(ratio_kind="material", source="official")
+    events = events.assign(source="official")
     events = events.reindex(columns=EVENT_COLUMNS)
     events["factor"] = events["factor"].astype(float)
     if overrides is not None:
@@ -560,11 +559,11 @@ def sync_adj_factors(session: Session, events: pd.DataFrame) -> int:
     unchanged event must keep its row (and its ``detected_at``).
     """
     wanted = {
-        (ev["symbol"], ev["date"]): (round(float(ev["factor"]), 8), ev["ratio_kind"])
+        (ev["symbol"], ev["date"]): round(float(ev["factor"]), 8)
         for ev in events.to_dict("records")
     }
     existing = {
-        (row.symbol, row.date): (round(float(row.factor), 8), row.ratio_kind)
+        (row.symbol, row.date): round(float(row.factor), 8)
         for row in session.scalars(select(AdjFactor)).all()
     }
     gone = [key for key in existing if key not in wanted]
@@ -576,8 +575,7 @@ def sync_adj_factors(session: Session, events: pd.DataFrame) -> int:
         {
             "symbol": symbol,
             "date": day,
-            "factor": wanted[(symbol, day)][0],
-            "ratio_kind": wanted[(symbol, day)][1],
+            "factor": wanted[(symbol, day)],
             "detected_at": now,
         }
         for symbol, day in new_or_changed

@@ -50,7 +50,7 @@ def build_cache(session: Session) -> None:
     raw["date"] = pd.to_datetime(raw["date"]).dt.date
     for column in ["open", "high", "low", "close", "prev_close", "volume", "market_cap"]:
         raw[column] = raw[column].astype(float)  # MySQL gives decimals; SQLite whole numbers
-    events = pd.read_sql(text("SELECT symbol, date, factor, ratio_kind FROM adj_factors"), conn)
+    events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
     events["date"] = pd.to_datetime(events["date"]).dt.date
     events["factor"] = events["factor"].astype(float)
     table = compute_market_indicators(adjusted_prices(raw, events))
@@ -72,7 +72,7 @@ def session():
         for index_code in INDEX_NAME_NORMALIZATION.values():
             for day in DAYS:
                 db.add(BenchmarkPrice(index_code=index_code, date=day, close=1000, source="t"))
-        db.add(AdjFactor(symbol="AAA", date=SPLIT_DAY, factor=0.5, ratio_kind="material"))
+        db.add(AdjFactor(symbol="AAA", date=SPLIT_DAY, factor=0.5))
         db.commit()
         build_cache(db)
         yield db
@@ -278,7 +278,6 @@ def test_data_health_flag_exits_normally_when_all_pass(monkeypatch: pytest.Monke
 
 def test_settings_have_the_documented_defaults() -> None:
     assert settings.DATA_HEALTH_SAMPLE_SYMBOLS == 20
-    assert settings.DATA_HEALTH_RECENT_TRADING_DAYS == 10
     assert settings.DATA_HEALTH_MIN_DAY_SHARE == 0.5
     assert settings.DATA_HEALTH_DAY_WINDOW == 20
     assert settings.DATA_HEALTH_SEED == 7
@@ -293,3 +292,12 @@ def test_samples_are_capped_and_the_sampled_stocks_repeat(session: Session, monk
     ohlc = next(r for r in data_health.run_checks(session) if r.name == "ohlc")
     assert ohlc.count == 3 and len(ohlc.sample) == 1
     assert data_health._sample_symbols(session) == data_health._sample_symbols(session)
+
+
+def test_a_symbol_that_stopped_trading_days_ago_is_a_warning(session: Session) -> None:
+    """NSE drops a delisted stock or an expired rights ticker from its listing file at once;
+    only a symbol with a price on the latest trading date is a real gap in securities."""
+    add_prices(session, "GONE-RE", DAYS[20:28])  # stopped 2 days before the last date
+    session.commit()
+    orphans = next(r for r in data_health.run_checks(session) if r.name == "orphan_prices")
+    assert orphans.status == "WARN"

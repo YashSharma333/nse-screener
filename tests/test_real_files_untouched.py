@@ -56,7 +56,6 @@ def test_default_event_report_lands_in_sandbox() -> None:
                 "symbol": "X",
                 "date": "2026-01-01",
                 "factor": 0.5,
-                "ratio_kind": "m",
                 "source": "s",
                 "kinds": "SPLIT",
             }

@@ -34,20 +34,19 @@ MAX_DAYS_TO_EX_DAY = 5  # the ex-day row must be within this many days after the
 def ex_day_moves(prices: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
     """The adjusted return across each event's ex-day.
 
-    ``prices`` needs ``symbol, date, close`` (raw); ``events`` needs ``symbol, date, factor,
-    ratio_kind`` (only ``material`` events count). The ex-day is the first stored trading day on
+    ``prices`` needs ``symbol, date, close`` (raw); ``events`` needs ``symbol, date, factor``
+    (the applied events). The ex-day is the first stored trading day on
     or after the event date; the previous close is the stored row before it. Events with no row
     on either side are left out.
     """
-    material = events[events["ratio_kind"] == "material"]
-    if material.empty or prices.empty:
+    if events.empty or prices.empty:
         return pd.DataFrame(columns=REPORT_COLUMNS)
     frame = prices[["symbol", "date", "close"]].copy()
     frame["date"] = pd.to_datetime(frame["date"])
     frame = frame.sort_values(["symbol", "date"]).reset_index(drop=True)
     frame["prior_close"] = frame.groupby("symbol")["close"].shift(1)
 
-    wanted = material[["symbol", "date", "factor"]].copy()
+    wanted = events[["symbol", "date", "factor"]].copy()
     wanted["event_date"] = pd.to_datetime(wanted["date"])
     merged = pd.merge_asof(
         wanted.sort_values("event_date"),
@@ -74,10 +73,8 @@ def continuity_suspects(session: Session) -> tuple[pd.DataFrame, int]:
 
     Reads only the stored closes of the stocks that have events. Nothing is changed.
     """
-    event_rows = session.execute(
-        select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor, AdjFactor.ratio_kind)
-    ).all()
-    events = pd.DataFrame(event_rows, columns=["symbol", "date", "factor", "ratio_kind"])
+    event_rows = session.execute(select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor)).all()
+    events = pd.DataFrame(event_rows, columns=["symbol", "date", "factor"])
     events["factor"] = events["factor"].astype(float)
     symbols = events["symbol"].unique().tolist()
     price_rows = (

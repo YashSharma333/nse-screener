@@ -6,7 +6,7 @@ only the network calls replaced. ``stub_steps`` turns the other steps into no-op
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -241,10 +241,16 @@ def test_market_cap_step_repairs_recent_dates_without_new_dates(sqlite_session: 
 def _fake_reference_downloads(session: Session, *, add_review_event: bool):
     """Patches for the three NSE loaders: each writes one realistic row."""
 
-    def fake_equity_l(session):
-        session.add(Security(symbol="NEWCO", status="active"))
-        session.add(Security(symbol="OLDCO", status="delisted"))
-        return 2
+    # OLDCO was active but last traded long ago; NEWCO is new and trades today.
+    session.add(Security(symbol="OLDCO", status="active"))
+    session.add(_price_row("OLDCO", date(2026, 1, 5)))
+    for back in range(12):  # 12 trading days, more than SECURITY_ACTIVE_TRADING_DAYS
+        session.add(_price_row("NEWCO", TODAY - timedelta(days=back)))
+    session.flush()
+
+    def fake_listings(session):
+        session.add(Security(symbol="NEWCO"))
+        return {"mainboard": 1, "sme": 0}
 
     def fake_renames(session):
         session.add(SymbolChange(old_symbol="AAA", new_symbol="BBB", effective_date=TODAY))
@@ -266,7 +272,7 @@ def _fake_reference_downloads(session: Session, *, add_review_event: bool):
         return {"rows_stored": 1}
 
     return (
-        patch("src.ingestion.securities.import_equity_l", side_effect=fake_equity_l),
+        patch("src.ingestion.securities.import_listings", side_effect=fake_listings),
         patch("src.ingestion.renames.load_renames", side_effect=fake_renames),
         patch(
             "src.ingestion.corporate_actions_store.run_corporate_actions_download",

@@ -13,7 +13,7 @@ import pandas as pd
 
 from src.etl.adjust import find_big_gaps, find_unexplained_jumps
 
-NO_EVENTS = pd.DataFrame(columns=["symbol", "date", "factor", "ratio_kind", "source", "kinds"])
+NO_EVENTS = pd.DataFrame(columns=["symbol", "date", "factor", "source", "kinds"])
 
 
 def _series(symbol: str, closes: list[float], start: date = date(2024, 1, 1)) -> pd.DataFrame:
@@ -28,7 +28,6 @@ def _event(symbol: str, day: date, factor: float = 0.5) -> pd.DataFrame:
                 "symbol": symbol,
                 "date": day,
                 "factor": factor,
-                "ratio_kind": "material",
                 "source": "official",
                 "kinds": "BONUS",
             }
@@ -144,7 +143,7 @@ def test_unexplained_jumps_original_behavior() -> None:
             "close": [400.0, 250.0],  # 37.5% drop overnight (ratio = 1.6)
         }
     )
-    events_df = pd.DataFrame(columns=["symbol", "date", "factor", "ratio_kind", "source", "kinds"])
+    events_df = pd.DataFrame(columns=["symbol", "date", "factor", "source", "kinds"])
     official_review = pd.DataFrame(
         [
             {

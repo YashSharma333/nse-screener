@@ -75,7 +75,7 @@ def test_official_event_inside_history_is_kept_with_its_exact_factor():
     events = build_events(_official([("COCHINSHIP", date(2024, 1, 10), 0.5)]), prices)
     assert len(events) == 1
     row = events.iloc[0]
-    assert (row["factor"], row["source"], row["ratio_kind"]) == (0.5, "official", "material")
+    assert (row["factor"], row["source"]) == (0.5, "official")
 
 
 def test_future_ex_date_is_not_applied_yet():
@@ -126,7 +126,7 @@ def test_sqlite_events_refresh_and_stale_removal():
 
     with Session(engine) as session:
         # Pre-insert a stale event for RELIANCE on d1
-        session.add(AdjFactor(symbol="RELIANCE", date=d1, factor=0.5, ratio_kind="material"))
+        session.add(AdjFactor(symbol="RELIANCE", date=d1, factor=0.5))
         # The official list says RELIANCE had a 1:2 split with ex-date d2
         add_official_action(session, "RELIANCE", d2, factor=0.5)
         raw = {

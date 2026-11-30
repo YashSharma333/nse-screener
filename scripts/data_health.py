@@ -94,7 +94,7 @@ def _recent_cutoff(session: Session) -> date | None:
     days = get_trading_dates(session)
     if not days:
         return None
-    return days[-min(settings.DATA_HEALTH_RECENT_TRADING_DAYS, len(days))]
+    return days[-min(settings.SECURITY_ACTIVE_TRADING_DAYS, len(days))]
 
 
 # --- raw price checks ------------------------------------------------------------------------
@@ -263,7 +263,7 @@ def _raw_prices(session: Session, symbols: list[str], start: date | None) -> pd.
 
 
 def _events(session: Session, symbols: list[str]) -> pd.DataFrame:
-    events = _read(session, "SELECT symbol, date, factor, ratio_kind FROM adj_factors")
+    events = _read(session, "SELECT symbol, date, factor FROM adj_factors")
     return events[events["symbol"].isin(symbols)].reset_index(drop=True)
 
 
@@ -271,7 +271,7 @@ def _later_events_product(days: pd.Series, events: pd.DataFrame) -> np.ndarray:
     """For each day, the product of the factors of events AFTER it (written out on purpose,
     independent of src/etl/adjusted_prices.py, so the check does not grade its own homework)."""
     factor = np.ones(len(days))
-    for event in events[events["ratio_kind"] == "material"].itertuples():
+    for event in events.itertuples():
         factor[(days < event.date).to_numpy()] *= float(event.factor)
     return factor
 
@@ -381,19 +381,24 @@ def check_stale_securities(session: Session) -> CheckResult:
 
 
 def check_orphan_prices(session: Session) -> CheckResult:
-    """Prices of a symbol missing from securities: FAIL if it still trades, else WARN (an old
-    delisted or renamed name that today's listing master no longer has)."""
-    cutoff = _recent_cutoff(session)
+    """Prices of a symbol missing from securities: FAIL if it traded on the latest date, else
+    WARN (a delisted or renamed name, or an expired rights ticker, that NSE's listing files no
+    longer have)."""
+    days = get_trading_dates(session)
     orphans = _read(
         session,
         "SELECT p.symbol, MAX(p.date) AS last_price, COUNT(*) AS n FROM daily_prices p "
         "LEFT JOIN securities s ON s.symbol = p.symbol WHERE s.symbol IS NULL GROUP BY p.symbol",
     )
-    recent = orphans[orphans["last_price"] >= cutoff] if cutoff else orphans.iloc[0:0]
-    detail = f"{len(orphans)} symbols with prices but no security row; {len(recent)} trade now"
-    if len(recent):
-        return _verdict("orphan_prices", len(recent), detail, recent)
-    return _verdict("orphan_prices", len(orphans), detail, orphans, level="WARN")
+    today = orphans[orphans["last_price"] == days[-1]] if days else orphans.iloc[0:0]
+    detail = (
+        f"{len(orphans)} symbols with prices but no security row; "
+        f"{len(today)} of them traded on the latest date"
+    )
+    if len(today):
+        return _verdict("orphan_prices", len(today), detail, today)
+    recent_first = orphans.sort_values("last_price", ascending=False)
+    return _verdict("orphan_prices", len(orphans), detail, recent_first, level="WARN")
 
 
 def check_isin_text(session: Session) -> CheckResult:

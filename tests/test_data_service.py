@@ -240,9 +240,7 @@ def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> No
                         close=close, prev_close=close, volume=1000,
                     )
                 )  # fmt: skip
-        session.add(
-            AdjFactor(symbol="SPLITCO", date=date(2024, 5, 2), factor=0.5, ratio_kind="material")
-        )
+        session.add(AdjFactor(symbol="SPLITCO", date=date(2024, 5, 2), factor=0.5))
         session.commit()
 
     with (

@@ -272,11 +272,14 @@ REVIEW_DIR: Path = PROJECT_ROOT / "data" / "review"
 # them, so two runs on the same data compare the same stocks.
 DATA_HEALTH_SAMPLE_SYMBOLS: int = 20
 DATA_HEALTH_SEED: int = 7
-# A security counts as "still trading" if it has a price in the last N trading dates.
-DATA_HEALTH_RECENT_TRADING_DAYS: int = 10
 # A date with fewer rows than this share of the median of the previous DATA_HEALTH_DAY_WINDOW
 # dates is listed as an outlier (a half-loaded Bhavcopy, for example).
 DATA_HEALTH_MIN_DAY_SHARE: float = 0.5
 DATA_HEALTH_DAY_WINDOW: int = 20
 # Example rows shown per check in the printed report.
 DATA_HEALTH_SAMPLE_ROWS: int = 5
+
+# A security is 'active' when it has a price in the last N trading dates, else 'inactive'
+# (src/ingestion/securities.py refresh_security_status). The data health report uses the same
+# window to call a symbol "still trading".
+SECURITY_ACTIVE_TRADING_DAYS: int = 10

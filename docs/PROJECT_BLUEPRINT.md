@@ -213,7 +213,7 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
 | Table | What it holds |
 |---|---|
 | `daily_prices` | Raw OHLCV per symbol per date (`series`, `isin`, `prev_close`, `market_cap` from 2024-02-01) plus the adjusted `adj_*` columns. About 5.2 million rows, 4,661 symbols including delisted, 2016-11-21 onward. |
-| `securities` | The official listing master (`EQUITY_L.csv`): symbol, ISIN, name, series, listing date, status. |
+| `securities` | NSE's listing masters (`EQUITY_L.csv`, `SME_EQUITY_L.csv`): symbol, ISIN, name, series, listing date, status (`active`/`inactive` from the prices). |
 | `symbol_changes` | Official NSE renames (`symbolchange.csv`). Evidence only: raw rows are never relabelled; `prices_for` joins old and new names at read time. |
 | `corporate_actions` | Official NSE corporate actions, one row per action part, with exact `price_factor` for splits, bonuses and consolidations (`parse_status` exact / needs_review / info). See `docs/corporate_actions.md`. |
 | `adj_factors` | The events actually applied (refreshed by `--update` and `--refresh-cache`); adjusted prices are computed from them, not stored. |

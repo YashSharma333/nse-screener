@@ -92,9 +92,7 @@ def load_raw_market_data(
             df = pd.read_sql(query, conn, params=params if params else None)
             # All applied events, whatever dates were asked for: an event after the window
             # still changes the prices inside it.
-            events = pd.read_sql(
-                text("SELECT symbol, date, factor, ratio_kind FROM adj_factors"), conn
-            )
+            events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
 
         if df.empty:
             logger.info("daily_prices table exists but contains 0 records.")
