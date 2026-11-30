@@ -39,6 +39,7 @@ from src.etl.adjusted_prices import adjusted_prices
 from src.ingestion.benchmark import INDEX_NAME_NORMALIZATION, missing_benchmark_dates
 from src.ingestion.mcap_loader import read_cached_mcap
 from src.ingestion.price_loader import find_price_gaps
+from src.ingestion.renames import family, join_renamed_stocks, load_chains_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -250,21 +251,23 @@ def _cached_rows(symbols: list[str], columns: list[str] | None = None) -> pd.Dat
     return table
 
 
-def _raw_prices(session: Session, symbols: list[str], start: date | None) -> pd.DataFrame:
-    """Raw daily_prices rows of ``symbols`` from ``start`` on (all rows when start is None)."""
-    query = select(DailyPrice.__table__).where(DailyPrice.symbol.in_(symbols))
+def _prices_and_events(
+    session: Session, symbols: list[str], start: date | None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Raw rows and applied events of ``symbols`` (from ``start`` on), read through every former
+    name and joined under the current one, exactly as the cache build reads them."""
+    chains = load_chains_from_db(session)
+    names = sorted(set().union(*(family(symbol, chains) for symbol in symbols)))
+    query = select(DailyPrice.__table__).where(DailyPrice.symbol.in_(names))
     if start is not None:
         query = query.where(DailyPrice.date >= start)
     rows = pd.read_sql(query, session.connection())
     rows["date"] = pd.to_datetime(rows["date"]).dt.date
     for column in [*PRICE_COLUMNS, "prev_close", "volume", "market_cap"]:
         rows[column] = pd.to_numeric(rows[column], errors="coerce")
-    return rows
-
-
-def _events(session: Session, symbols: list[str]) -> pd.DataFrame:
     events = _read(session, "SELECT symbol, date, factor FROM adj_factors")
-    return events[events["symbol"].isin(symbols)].reset_index(drop=True)
+    events = events[events["symbol"].isin(names)].reset_index(drop=True)
+    return join_renamed_stocks(rows, events, chains)
 
 
 def _later_events_product(days: pd.Series, events: pd.DataFrame) -> np.ndarray:
@@ -282,8 +285,8 @@ def check_cache_prices(session: Session) -> CheckResult:
         return CheckResult("cache_prices", "FAIL", 1, "no indicator cache")
     symbols = _sample_symbols(session)
     cached = _cached_rows(symbols, ["symbol", "date", *PRICE_COLUMNS])
-    raw = _raw_prices(session, symbols, cached["date"].min() if len(cached) else None)
-    events = _events(session, symbols)
+    first_cached = cached["date"].min() if len(cached) else None
+    raw, events = _prices_and_events(session, symbols, first_cached)
     expected = []
     for symbol, rows in raw.groupby("symbol"):
         rows = rows.copy()
@@ -319,8 +322,8 @@ def check_cache_indicators(session: Session) -> CheckResult:
         default_warmup = max(settings.INDICATOR_WARMUP_BARS, settings.INDICATOR_MIN_WARMUP_BARS)
         warmup = meta.get("warmup_bars")
         start = days[max(0, cut - int(default_warmup if warmup is None else warmup))]
-    raw = _raw_prices(session, symbols, start)
-    fresh = compute_market_indicators(adjusted_prices(raw, _events(session, symbols)))
+    raw, events = _prices_and_events(session, symbols, start)
+    fresh = compute_market_indicators(adjusted_prices(raw, events))
     cached = _cached_rows(symbols)
     columns = [spec.column for spec in settings.PRECOMPUTED_INDICATORS]
     both = cached.merge(fresh, on=["symbol", "date"], suffixes=("_cache", "_fresh"))

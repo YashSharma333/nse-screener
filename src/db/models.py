@@ -202,7 +202,8 @@ class SymbolChange(Base):
     """Official NSE symbol change (``symbolchange.csv``), e.g. ICICIPRULI -> ICICILIFE.
 
     This is evidence only. Raw prices are never relabelled: a renamed stock's history is
-    joined at read time by ``src.ingestion.renames.prices_for``.
+    joined into one series when the indicator cache is built
+    (``src.ingestion.renames.join_renamed_stocks``).
     """
 
     __tablename__ = "symbol_changes"

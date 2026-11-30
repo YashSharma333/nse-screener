@@ -5,20 +5,23 @@ Manages official NSE symbol renames from ``symbolchange.csv``.
 
 Architectural Rules:
 1. No raw price row in ``daily_prices`` is ever relabelled or updated.
-2. Symbol renames are resolved dynamically at read time.
+2. Renames are applied when prices are READ for the indicator cache: ``with_current_symbols``
+   gives a copy of the rows where every former name carries the current name, so a renamed
+   stock is one continuous series (SMA-200 and the 52-week window do not restart).
 3. Builds rename chains (A -> B -> C) sorted chronologically by effective date.
 4. Protects against cycles with explicit error raising.
-5. Uses ISIN cross-verification where available to confirm security identity.
+5. A chain is joined only when the ISIN issuer code matches (``canonical_symbol_map``).
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -50,8 +53,6 @@ class RenameChains:
     latest_map: dict[str, str] = field(default_factory=dict)
     # Maps a symbol to its list of earlier names (oldest first)
     former_map: dict[str, list[str]] = field(default_factory=dict)
-    # Raw transition events: (old, new, date, company)
-    transitions: list[tuple[str, str, date, str | None]] = field(default_factory=list)
 
     def get_current(self, symbol: str) -> str:
         """Return the latest active symbol for a given symbol."""
@@ -62,21 +63,6 @@ class RenameChains:
         """Return all former names for a symbol (oldest first)."""
         sym = normalise_symbol(symbol)
         return list(self.former_map.get(sym, []))
-
-    def get_history(self, symbol: str) -> list[dict[str, Any]]:
-        """Return all rename events for this security in chronological order."""
-        sym = normalise_symbol(symbol)
-        all_syms = family(sym, self)
-        return [
-            {
-                "old_symbol": old_s,
-                "new_symbol": new_s,
-                "effective_date": dt,
-                "company": comp,
-            }
-            for old_s, new_s, dt, comp in self.transitions
-            if old_s in all_syms or new_s in all_syms
-        ]
 
 
 def keep_held_symbols(session: Session, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -224,7 +210,6 @@ def build_rename_chains(rows: Sequence[dict[str, Any] | SymbolChange]) -> Rename
     return RenameChains(
         latest_map=latest_map,
         former_map=former_map,
-        transitions=normalized_events,
     )
 
 
@@ -235,170 +220,80 @@ def load_chains_from_db(session: Session) -> RenameChains:
     return build_rename_chains(records)
 
 
-def current_symbol(
-    symbol: str,
-    chains: RenameChains | None = None,
-    session: Session | None = None,
-) -> str:
-    """Return the latest active symbol for a security.
+def issuer_code(isin: str | None) -> str | None:
+    """The first 7 ISIN characters: country, 'E' for equity and the 4-character issuer code.
 
-    If the symbol has never undergone a rename, returns the symbol itself.
+    Why not the whole ISIN: a company keeps its issuer code when NSE gives its shares a new ISIN
+    suffix (after a face-value change, as NIITTECH -> COFORGE did), so the suffix may differ.
     """
-    sym = normalise_symbol(symbol)
-    if chains is not None:
-        return chains.get_current(sym)
-
-    with use_session(session) as s:
-        return load_chains_from_db(s).get_current(sym)
+    if not isin or len(isin) < 7:
+        return None
+    return isin[:7]
 
 
-def former_names(
-    symbol: str,
-    chains: RenameChains | None = None,
-    session: Session | None = None,
-) -> list[str]:
-    """Return every earlier name of a security in chronological order (oldest first).
+def canonical_symbol_map(chains: RenameChains, isins: Mapping[str, str | None]) -> dict[str, str]:
+    """Former name -> current name, for every rename whose two names share an ISIN issuer code.
 
-    If the symbol has no earlier names, returns an empty list.
+    ``isins`` holds one ISIN per symbol that has rows. A rename with rows under only one name has
+    nothing to join and is skipped quietly. One that fails the check (another issuer, or no ISIN
+    to compare) is logged and left out, so its names stay two separate series.
     """
-    sym = normalise_symbol(symbol)
-    if chains is not None:
-        return chains.get_former(sym)
-
-    with use_session(session) as s:
-        return load_chains_from_db(s).get_former(sym)
-
-
-def rename_history(
-    symbol: str,
-    chains: RenameChains | None = None,
-    session: Session | None = None,
-) -> list[dict[str, Any]]:
-    """Return all rename events (with exact effective dates) for a security in date order."""
-    sym = normalise_symbol(symbol)
-    if chains is not None:
-        return chains.get_history(sym)
-
-    with use_session(session) as s:
-        return load_chains_from_db(s).get_history(sym)
-
-
-def rename_date(
-    old_symbol: str,
-    new_symbol: str | None = None,
-    chains: RenameChains | None = None,
-    session: Session | None = None,
-) -> date | None:
-    """Return the exact effective date when old_symbol was renamed.
-
-    Parameters
-    ----------
-    old_symbol : str
-        The earlier symbol.
-    new_symbol : str, optional
-        Target new symbol. If omitted, returns the date of the first rename away from old_symbol.
-    """
-    history = rename_history(old_symbol, chains=chains, session=session)
-    old_s = normalise_symbol(old_symbol)
-    new_s = normalise_symbol(new_symbol) if new_symbol else None
-
-    for event in history:
-        if event["old_symbol"] == old_s and (new_s is None or event["new_symbol"] == new_s):
-            return event["effective_date"]
-    return None
-
-
-def verify_rename_by_isin(
-    old_symbol: str,
-    new_symbol: str,
-    session: Session,
-) -> dict[str, Any]:
-    """Cross-verify a rename pair using ISIN records from `securities` or `daily_prices`.
-
-    When a legitimate company renames, its 12-character ISIN remains identical.
-    """
-    old_s = normalise_symbol(old_symbol)
-    new_s = normalise_symbol(new_symbol)
-
-    # 1. Check securities table
-    old_sec = session.get(Security, old_s)
-    new_sec = session.get(Security, new_s)
-
-    old_isin = old_sec.isin if old_sec else None
-    new_isin = new_sec.isin if new_sec else None
-
-    # 2. Check daily_prices if ISIN not found in securities
-    if not old_isin:
-        stmt = (
-            select(DailyPrice.isin)
-            .where(DailyPrice.symbol == old_s, DailyPrice.isin.isnot(None))
-            .limit(1)
-        )
-        old_isin = session.execute(stmt).scalar()
-
-    if not new_isin:
-        stmt = (
-            select(DailyPrice.isin)
-            .where(DailyPrice.symbol == new_s, DailyPrice.isin.isnot(None))
-            .limit(1)
-        )
-        new_isin = session.execute(stmt).scalar()
-
-    if old_isin and new_isin:
-        match = old_isin == new_isin
-        status = "CONFIRMED_MATCH" if match else "ISIN_MISMATCH"
-        if not match:
+    mapping: dict[str, str] = {}
+    for old, current in sorted(chains.latest_map.items()):
+        if old == current or old not in isins or current not in isins:
+            continue
+        old_issuer, new_issuer = issuer_code(isins.get(old)), issuer_code(isins.get(current))
+        if old_issuer and old_issuer == new_issuer:
+            mapping[old] = current
+        else:
             logger.warning(
-                "ISIN Mismatch for rename %s -> %s: old_isin=%s, new_isin=%s",
-                old_s,
-                new_s,
-                old_isin,
-                new_isin,
+                "Rename %s -> %s not joined: ISIN issuer %s vs %s",
+                old,
+                current,
+                old_issuer,
+                new_issuer,
             )
-        return {
-            "status": status,
-            "old_isin": old_isin,
-            "new_isin": new_isin,
-            "match": match,
-        }
-
-    return {
-        "status": "INSUFFICIENT_ISIN_DATA",
-        "old_isin": old_isin,
-        "new_isin": new_isin,
-        "match": None,
-    }
+    return mapping
 
 
-def prices_for(
-    symbol: str,
-    session: Session | None = None,
-    chains: RenameChains | None = None,
-) -> list[DailyPrice]:
-    """Retrieve all daily price records for a security across all its historical symbols.
+def with_current_symbols(
+    frame: pd.DataFrame, mapping: Mapping[str, str], chains: RenameChains
+) -> pd.DataFrame:
+    """A copy of ``frame`` (``symbol`` and ``date`` columns) with former names replaced by the
+    current name, sorted by symbol and date. The input is never changed.
 
-    Guarantees:
-    - Queries all names: current name + every former name.
-    - Ordered chronologically by date ASC.
-    - Read-only: daily_prices is never updated, modified, or relabelled.
+    If two names of one stock have a row on the same date, the later name wins (it has more
+    former names in the chain) and a warning is logged.
     """
-    sym = normalise_symbol(symbol)
-
-    def _query(s: Session) -> list[DailyPrice]:
-        nonlocal chains
-        if chains is None:
-            chains = load_chains_from_db(s)
-
-        curr = chains.get_current(sym)
-        formers = chains.get_former(curr)
-        all_symbols = list(dict.fromkeys([*formers, curr, sym]))
-
-        stmt = (
-            select(DailyPrice)
-            .where(DailyPrice.symbol.in_(all_symbols))
-            .order_by(DailyPrice.date.asc(), DailyPrice.symbol.asc())
+    if frame.empty or not mapping:
+        return frame
+    names = frame["symbol"]
+    # How late a name is in its chain: A (no former names) 0, B 1, C 2.
+    lateness = names.map(lambda name: len(chains.get_former(name)))
+    joined = frame.assign(symbol=names.map(mapping).fillna(names), _lateness=lateness)
+    joined = joined.sort_values(["symbol", "date", "_lateness"], kind="stable")
+    clash = joined.duplicated(["symbol", "date"], keep="last")
+    if clash.any():
+        logger.warning(
+            "%d row(s) on dates where two names of one stock both have a row; kept the later name",
+            int(clash.sum()),
         )
-        return list(s.scalars(stmt).all())
+    return joined[~clash].drop(columns="_lateness").reset_index(drop=True)
 
-    with use_session(session) as s:
-        return _query(s)
+
+def join_renamed_stocks(
+    prices: pd.DataFrame, events: pd.DataFrame, chains: RenameChains
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Copies of ``prices`` (with ``isin``) and ``events`` where every former name of a renamed
+    stock carries its current name (ISIN-checked, see ``canonical_symbol_map``).
+
+    The events move with the prices, so a split filed under the new name also adjusts the
+    rows stored under the old name. Used by the indicator-cache build and the data health check.
+    """
+    # Every symbol with rows; None when none of its rows has an ISIN (then it is not joined).
+    last_isin = prices.groupby("symbol")["isin"].last()
+    isins = {symbol: (None if pd.isna(isin) else isin) for symbol, isin in last_isin.items()}
+    mapping = canonical_symbol_map(chains, isins)
+    return with_current_symbols(prices, mapping, chains), with_current_symbols(
+        events, mapping, chains
+    )

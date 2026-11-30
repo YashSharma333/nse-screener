@@ -28,6 +28,7 @@ from src.computation.indicators import INDICATORS_SCHEMA_VERSION
 from src.computation.indicators.resolver import ensure_columns
 from src.db.session import check_connection, engine
 from src.etl.adjusted_prices import adjusted_prices
+from src.ingestion.renames import build_rename_chains, join_renamed_stocks
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,9 @@ def load_raw_market_data(
             # All applied events, whatever dates were asked for: an event after the window
             # still changes the prices inside it.
             events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
+            renames = pd.read_sql(
+                text("SELECT old_symbol, new_symbol, effective_date FROM symbol_changes"), conn
+            )
 
         if df.empty:
             logger.info("daily_prices table exists but contains 0 records.")
@@ -115,9 +119,15 @@ def load_raw_market_data(
             if col in df.columns:
                 df[col] = pd.to_numeric(df[col], errors="coerce")
 
+        # A renamed stock becomes ONE series under its current name (raw rows keep their names;
+        # this copy is relabelled), so long windows such as SMA-200 do not restart on the rename.
+        events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
+        events["date"] = pd.to_datetime(events["date"]).dt.date
+        df, events = join_renamed_stocks(
+            df, events, build_rename_chains(renames.to_dict("records"))
+        )
         # Adjusted prices are computed here from raw prices and the applied events (adj_factors);
         # the stored adj_* columns are no longer read.
-        events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
         df = adjusted_prices(df, events)
 
         symbols_count = df["symbol"].nunique()

@@ -433,7 +433,7 @@ Every stock NSE publishes in a regular series (`EQ`, `BE`, `BZ`, `SM`, `ST`) is 
 What you see is decided in the dashboard, not in the database:
 * **Series tabs / selector:** pick which NSE series to show (default `EQ`).
 * **Min market cap (default ₹500 Cr, EQ only):** a quality bar for normal equities; SME and other series are never filtered. Market cap comes from NSE's official PR bundles and exists from 2024-02-01; older dates and brand-new listings show blank (never guessed).
-* **Renamed stocks:** official renames are stored in `symbol_changes`; `src/ingestion/renames.py` joins a stock's old and new names when reading prices (`prices_for`), so raw rows are never relabelled.
+* **Renamed stocks:** official renames are stored in `symbol_changes`. When the indicator cache is built, every former name of a renamed stock is given its current name (`join_renamed_stocks` in `src/ingestion/renames.py`, only when the ISIN issuer code matches), so the stock is one continuous series and SMA-200 or the 52-week window do not restart on the rename. Raw rows in `daily_prices` keep their own names.
 
 ---
 
@@ -644,7 +644,7 @@ nse-screener/
 │   │   ├── price_loader.py       # --load-prices
 │   │   ├── mcap_loader.py        # --load-mcap (PR bundles)
 │   │   ├── securities.py         # EQUITY_L + SME_EQUITY_L import, status from data (--update step 3)
-│   │   ├── renames.py            # symbolchange.csv import (--update step 3) and prices_for (read-time rename join)
+│   │   ├── renames.py            # symbolchange.csv import (--update step 3), rename chains and the join for the cache
 │   │   ├── benchmark.py          # NIFTY index closes (relative-strength indicators)
 │   │   ├── corporate_actions.py  # Official NSE reports downloader (actions, symbol changes, listing)
 │   │   ├── corporate_actions_parser.py # Reads NSE action text into exact price factors

@@ -15,18 +15,12 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from src.db.models import Base, DailyPrice, Security, SymbolChange
+from src.db.models import Base, DailyPrice, SymbolChange
 from src.ingestion.corporate_actions import parse_symbol_changes
 from src.ingestion.renames import (
     build_rename_chains,
-    current_symbol,
     family,
-    former_names,
     load_renames,
-    prices_for,
-    rename_date,
-    rename_history,
-    verify_rename_by_isin,
 )
 
 
@@ -44,67 +38,22 @@ def sqlite_session() -> Generator[Session, None, None]:
 
 
 def test_chain_a_b_c() -> None:
-    """A renamed B on 2019-01-01, B renamed C on 2021-01-01.
-
-    Gives current_symbol(A) == C and former_names(C) == [A, B].
-    """
+    """A renamed B on 2019-01-01, B renamed C on 2021-01-01: every name leads to C, and C's
+    former names are A then B (oldest first)."""
     changes = [
         {"old_symbol": "A", "new_symbol": "B", "effective_date": date(2019, 1, 1)},
         {"old_symbol": "B", "new_symbol": "C", "effective_date": date(2021, 1, 1)},
     ]
     chains = build_rename_chains(changes)
 
-    assert current_symbol("A", chains=chains) == "C"
-    assert current_symbol("B", chains=chains) == "C"
-    assert current_symbol("C", chains=chains) == "C"
+    assert chains.get_current("A") == "C"
+    assert chains.get_current("B") == "C"
+    assert chains.get_current("C") == "C"
 
     # Former names of the latest symbol (oldest first)
-    assert former_names("C", chains=chains) == ["A", "B"]
-    assert former_names("B", chains=chains) == ["A"]
-    assert former_names("A", chains=chains) == []
-
-    # Exact date and timeline retrieval
-    hist = rename_history("C", chains=chains)
-    assert len(hist) == 2
-    assert hist[0]["old_symbol"] == "A"
-    assert hist[0]["new_symbol"] == "B"
-    assert hist[0]["effective_date"] == date(2019, 1, 1)
-    assert hist[1]["old_symbol"] == "B"
-    assert hist[1]["new_symbol"] == "C"
-    assert hist[1]["effective_date"] == date(2021, 1, 1)
-
-    assert rename_date("A", chains=chains) == date(2019, 1, 1)
-    assert rename_date("B", chains=chains) == date(2021, 1, 1)
-    assert rename_date("C", chains=chains) is None
-
-
-def test_rename_keeps_isin_same_security(sqlite_session: Session) -> None:
-    """A rename (TATAGLOBAL to TATACONSUM) preserves the underlying ISIN."""
-    isin_tata = "INE192A01025"
-
-    # Seed securities / daily_prices
-    sec_old = Security(
-        symbol="TATAGLOBAL",
-        isin=isin_tata,
-        name="Tata Global Beverages Limited",
-        series="EQ",
-        status="active",
-    )
-    sec_new = Security(
-        symbol="TATACONSUM",
-        isin=isin_tata,
-        name="Tata Consumer Products Limited",
-        series="EQ",
-        status="active",
-    )
-    sqlite_session.add_all([sec_old, sec_new])
-    sqlite_session.commit()
-
-    res = verify_rename_by_isin("TATAGLOBAL", "TATACONSUM", session=sqlite_session)
-    assert res["status"] == "CONFIRMED_MATCH"
-    assert res["match"] is True
-    assert res["old_isin"] == isin_tata
-    assert res["new_isin"] == isin_tata
+    assert chains.get_former("C") == ["A", "B"]
+    assert chains.get_former("B") == ["A"]
+    assert chains.get_former("A") == []
 
 
 def test_blank_company_rows_ignored() -> None:
@@ -144,7 +93,6 @@ def test_family_holds_every_name_of_one_stock() -> None:
     assert family("B", chains) == {"A", "B", "C"}
     assert family("C", chains) == {"A", "B", "C"}
     assert family("ZZZ", chains) == {"ZZZ"}  # never renamed
-    assert chains.get_history("A") == chains.get_history("C")
 
 
 def test_cycle_raises_clear_error() -> None:
@@ -158,77 +106,10 @@ def test_cycle_raises_clear_error() -> None:
 
 
 def test_no_rename_returns_same_symbol() -> None:
-    """Symbol that was never renamed returns itself for current_symbol and empty former_names."""
+    """A symbol that was never renamed is its own current name and has no former names."""
     chains = build_rename_chains([])
-    assert current_symbol("INFY", chains=chains) == "INFY"
-    assert former_names("INFY", chains=chains) == []
-
-
-def test_prices_for_joins_old_and_new_rows_in_date_order_and_price_rows_never_modified(
-    sqlite_session: Session,
-) -> None:
-    """prices_for joins old and new rows in date order, and leaves daily_prices unmodified."""
-    # Seed symbol change: TATAGLOBAL -> TATACONSUM on 2020-02-10
-    sc = SymbolChange(
-        old_symbol="TATAGLOBAL",
-        new_symbol="TATACONSUM",
-        effective_date=date(2020, 2, 10),
-        company="Tata Consumer Products Limited",
-    )
-    sqlite_session.add(sc)
-
-    # Seed daily_prices rows with historical symbols
-    p1 = DailyPrice(
-        symbol="TATAGLOBAL",
-        date=date(2020, 2, 7),
-        series="EQ",
-        close=Decimal("380.00"),
-        volume=100000,
-    )
-    p2 = DailyPrice(
-        symbol="TATACONSUM",
-        date=date(2020, 2, 10),
-        series="EQ",
-        close=Decimal("385.50"),
-        volume=120000,
-    )
-    p3 = DailyPrice(
-        symbol="TATACONSUM",
-        date=date(2020, 2, 11),
-        series="EQ",
-        close=Decimal("390.00"),
-        volume=115000,
-    )
-    sqlite_session.add_all([p1, p2, p3])
-    sqlite_session.commit()
-
-    # Pre-check row count and symbols
-    initial_rows = sqlite_session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
-    assert len(initial_rows) == 3
-    assert initial_rows[0].symbol == "TATAGLOBAL"
-    assert initial_rows[1].symbol == "TATACONSUM"
-    assert initial_rows[2].symbol == "TATACONSUM"
-
-    # Query via prices_for with either name
-    prices_from_new = prices_for("TATACONSUM", session=sqlite_session)
-    assert len(prices_from_new) == 3
-    assert [p.symbol for p in prices_from_new] == ["TATAGLOBAL", "TATACONSUM", "TATACONSUM"]
-    assert [p.date for p in prices_from_new] == [
-        date(2020, 2, 7),
-        date(2020, 2, 10),
-        date(2020, 2, 11),
-    ]
-
-    prices_from_old = prices_for("TATAGLOBAL", session=sqlite_session)
-    assert len(prices_from_old) == 3
-    assert [p.symbol for p in prices_from_old] == ["TATAGLOBAL", "TATACONSUM", "TATACONSUM"]
-
-    # Verify price rows in the DB are NEVER modified (audit and continuity guarantee)
-    after_rows = sqlite_session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
-    assert len(after_rows) == 3
-    assert after_rows[0].symbol == "TATAGLOBAL"
-    assert after_rows[1].symbol == "TATACONSUM"
-    assert after_rows[2].symbol == "TATACONSUM"
+    assert chains.get_current("INFY") == "INFY"
+    assert chains.get_former("INFY") == []
 
 
 def test_load_renames_idempotent(sqlite_session: Session, serve_nse_file) -> None:
@@ -278,3 +159,123 @@ def test_fund_renames_are_not_stored(sqlite_session: Session, serve_nse_file) ->
     assert load_renames(session=sqlite_session) == 1
     stored = sqlite_session.scalars(select(SymbolChange.old_symbol)).all()
     assert stored == ["TATAGLOBAL"]
+
+
+# --- one continuous series per renamed stock (CL-39) -------------------------------------------
+
+
+def _rows(symbol: str, days: list[date], isin: str, close: float = 100.0) -> list[dict]:
+    return [{"symbol": symbol, "date": d, "isin": isin, "close": close} for d in days]
+
+
+def test_a_renamed_stock_becomes_one_series_under_its_current_name() -> None:
+    """ICICIPRULI -> ICICILIFE (same ISIN): the rows join under ICICILIFE, in date order."""
+    import pandas as pd
+
+    from src.ingestion.renames import canonical_symbol_map, with_current_symbols
+
+    chains = build_rename_chains(
+        [
+            {
+                "old_symbol": "ICICIPRULI",
+                "new_symbol": "ICICILIFE",
+                "effective_date": date(2026, 10, 23),
+            }
+        ]
+    )
+    old = _rows("ICICIPRULI", [date(2026, 10, 21), date(2026, 10, 22)], "INE726G01019")
+    new = _rows("ICICILIFE", [date(2026, 10, 23)], "INE726G01019")
+    other = _rows("TCS", [date(2026, 10, 22)], "INE467B01029")
+    prices = pd.DataFrame(new + other + old)
+    mapping = canonical_symbol_map(
+        chains, {"ICICIPRULI": "INE726G01019", "ICICILIFE": "INE726G01019"}
+    )
+
+    joined = with_current_symbols(prices, mapping, chains)
+
+    assert mapping == {"ICICIPRULI": "ICICILIFE"}
+    life = joined[joined["symbol"] == "ICICILIFE"]
+    assert list(life["date"]) == [date(2026, 10, 21), date(2026, 10, 22), date(2026, 10, 23)]
+    assert set(joined["symbol"]) == {"ICICILIFE", "TCS"}
+    assert list(prices["symbol"]) == ["ICICILIFE", "TCS", "ICICIPRULI", "ICICIPRULI"]  # input kept
+
+
+def test_the_issuer_code_decides_and_a_new_isin_suffix_is_the_same_company(caplog) -> None:
+    """NIITTECH -> COFORGE changed ISIN INE591G01017 -> ...025 (face value), same issuer
+    INE591G. A rename to another issuer is not joined, and the log says why."""
+    from src.ingestion.renames import canonical_symbol_map
+
+    chains = build_rename_chains(
+        [
+            {
+                "old_symbol": "NIITTECH",
+                "new_symbol": "COFORGE",
+                "effective_date": date(2020, 8, 20),
+            },
+            {"old_symbol": "ODD", "new_symbol": "OTHERCO", "effective_date": date(2021, 1, 4)},
+            {"old_symbol": "NOISIN", "new_symbol": "NEWNAME", "effective_date": date(2022, 1, 4)},
+        ]
+    )
+    isins = {
+        "NIITTECH": "INE591G01017",
+        "COFORGE": "INE591G01025",
+        "ODD": "INE111A01011",
+        "OTHERCO": "INE999Z01011",
+        "NOISIN": None,  # has rows, but none with an ISIN
+        "NEWNAME": "INE555B01011",
+    }
+
+    assert canonical_symbol_map(chains, isins) == {"NIITTECH": "COFORGE"}
+    assert "ODD -> OTHERCO" in caplog.text and "NOISIN -> NEWNAME" in caplog.text
+
+
+def test_a_chain_of_renames_joins_every_name_under_the_last(caplog) -> None:
+    import pandas as pd
+
+    from src.ingestion.renames import canonical_symbol_map, with_current_symbols
+
+    chains = build_rename_chains(
+        [
+            {"old_symbol": "A", "new_symbol": "B", "effective_date": date(2019, 1, 1)},
+            {"old_symbol": "B", "new_symbol": "C", "effective_date": date(2021, 1, 1)},
+        ]
+    )
+    isin = "INE000A01011"
+    mapping = canonical_symbol_map(chains, {"A": isin, "B": isin, "C": isin})
+    prices = pd.DataFrame(
+        _rows("A", [date(2018, 12, 31)], isin)
+        + _rows("B", [date(2019, 1, 1), date(2020, 12, 31)], isin, close=1.0)
+        + _rows("C", [date(2021, 1, 1)], isin)
+        + _rows("B", [date(2021, 1, 1)], isin, close=2.0)  # both names on one date
+    )
+
+    joined = with_current_symbols(prices, mapping, chains)
+
+    assert mapping == {"A": "C", "B": "C"}
+    assert list(joined["symbol"].unique()) == ["C"]
+    assert list(joined["date"]) == [
+        date(2018, 12, 31), date(2019, 1, 1), date(2020, 12, 31), date(2021, 1, 1),
+    ]  # fmt: skip
+    assert joined["close"].iloc[-1] == 100.0  # the later name (C) wins on the shared date
+    assert "1 row(s) on dates where two names of one stock both have a row" in caplog.text
+
+
+def test_no_renames_leave_the_table_unchanged() -> None:
+    import pandas as pd
+
+    from src.ingestion.renames import with_current_symbols
+
+    prices = pd.DataFrame(_rows("TCS", [date(2024, 1, 1)], "INE467B01029"))
+    joined = with_current_symbols(prices, {}, build_rename_chains([]))
+    pd.testing.assert_frame_equal(joined, prices)
+
+
+def test_a_rename_with_no_rows_under_one_name_is_skipped_without_a_warning(caplog) -> None:
+    """The cache reads only recent years: an old name with no rows there has nothing to join."""
+    from src.ingestion.renames import canonical_symbol_map
+
+    chains = build_rename_chains(
+        [{"old_symbol": "ZEETELE", "new_symbol": "ZEEL", "effective_date": date(2006, 1, 1)}]
+    )
+    assert canonical_symbol_map(chains, {"ZEEL": "INE256A01028"}) == {}
+    assert "not joined" not in caplog.text

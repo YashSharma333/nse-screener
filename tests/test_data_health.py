@@ -20,9 +20,10 @@ from sqlalchemy.orm import Session
 from config import settings
 from scripts import data_health
 from src.db.data_service import compute_market_indicators, get_db_cache_metadata
-from src.db.models import AdjFactor, Base, BenchmarkPrice, DailyPrice, Security
+from src.db.models import AdjFactor, Base, BenchmarkPrice, DailyPrice, Security, SymbolChange
 from src.etl.adjusted_prices import adjusted_prices
 from src.ingestion.benchmark import INDEX_NAME_NORMALIZATION
+from src.ingestion.renames import join_renamed_stocks, load_chains_from_db
 
 SYMBOLS = ["AAA", "BBB", "CCC"]
 DAYS = [date(2024, 3, 1) + timedelta(days=i) for i in range(30)]
@@ -53,6 +54,7 @@ def build_cache(session: Session) -> None:
     events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
     events["date"] = pd.to_datetime(events["date"]).dt.date
     events["factor"] = events["factor"].astype(float)
+    raw, events = join_renamed_stocks(raw, events, load_chains_from_db(session))  # as the pipeline
     table = compute_market_indicators(adjusted_prices(raw, events))
     settings.INDICATORS_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     table.to_parquet(settings.INDICATORS_CACHE_PATH, index=False)
@@ -301,3 +303,21 @@ def test_a_symbol_that_stopped_trading_days_ago_is_a_warning(session: Session) -
     session.commit()
     orphans = next(r for r in data_health.run_checks(session) if r.name == "orphan_prices")
     assert orphans.status == "WARN"
+
+
+def test_a_renamed_stock_is_checked_through_its_old_name(session: Session) -> None:
+    """OLDX -> NEWX: the cache holds one NEWX series of 30 days; the price and indicator checks
+    read the old rows through the rename and still pass."""
+    add_prices(session, "OLDX", DAYS[:15], base=50.0)
+    add_prices(session, "NEWX", DAYS[15:], base=65.0)
+    session.add(SymbolChange(old_symbol="OLDX", new_symbol="NEWX", effective_date=DAYS[15]))
+    session.add(Security(symbol="NEWX", isin="INENEWX01010", series="EQ"))
+    session.execute(text("UPDATE daily_prices SET isin = 'INEOLDX01010' WHERE symbol = 'OLDX'"))
+    session.execute(text("UPDATE daily_prices SET isin = 'INEOLDX01028' WHERE symbol = 'NEWX'"))
+    session.commit()
+    build_cache(session)
+
+    cached = pd.read_parquet(settings.INDICATORS_CACHE_PATH, columns=["symbol"])
+    assert (cached["symbol"] == "NEWX").sum() == 30 and "OLDX" not in set(cached["symbol"])
+    results = statuses(session)
+    assert results["cache_prices"] == "PASS" and results["cache_indicators"] == "PASS"
