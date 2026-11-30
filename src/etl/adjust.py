@@ -40,6 +40,7 @@ from src.common.db import use_session
 from src.common.symbols import normalise_symbol
 from src.db.models import AdjFactor, CorporateAction, DailyPrice
 from src.db.upsert import upsert_rows
+from src.etl.continuity import write_continuity_report
 from src.ingestion.corporate_actions_store import get_price_adjustment_events
 
 logger = logging.getLogger("src.etl.adjust")
@@ -630,3 +631,4 @@ def write_adjustment_reports(
         )
         gaps = find_big_gaps(prices, events, official_review, global_trading_days=trading_days)
     save_events_report(events, review_df=review, gaps_df=gaps)
+    write_continuity_report(session)

@@ -329,12 +329,21 @@ def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, An
 
     Adjusted prices are computed from raw prices and ``adj_factors`` when the cache is built, so
     the events come first: a new split or rights issue changes ``adj_factors`` and that makes
-    the cache rebuild. Nothing is stored in ``daily_prices``.
+    the cache rebuild. Nothing is stored in ``daily_prices``. The events are then checked for
+    continuity (report only, ``reports/adj_continuity.csv``).
     """
     from src.db.data_service import load_indicator_snapshot
     from src.etl.adjust import refresh_adjustment_events
+    from src.etl.continuity import write_continuity_report
 
     events_changed = refresh_adjustment_events(s)
+    odd_events = write_continuity_report(s)
+    if odd_events:
+        logger.warning(
+            "%d adjustment event(s) still jump on their ex-day after adjusting: see "
+            "reports/adj_continuity.csv.",
+            odd_events,
+        )
 
     logger.info("Checking indicator cache freshness / rebuilding if stale...")
     snapshot, _full, is_live, message = load_indicator_snapshot(force_refresh=False)
@@ -344,6 +353,7 @@ def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, An
         "is_live": is_live,
         "message": message,
         "events_changed": events_changed,
+        "continuity_events": odd_events,
     }
 
 

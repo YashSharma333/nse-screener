@@ -428,6 +428,10 @@ def test_cache_step_refreshes_events_first_then_checks_freshness_without_forcing
             side_effect=lambda session: calls.append("events") or 3,
         ),
         patch(
+            "src.etl.continuity.write_continuity_report",
+            side_effect=lambda session: calls.append("continuity") or 2,
+        ),
+        patch(
             "src.db.data_service.load_indicator_snapshot",
             side_effect=lambda force_refresh: (
                 calls.append(f"cache:{force_refresh}") or (snapshot, snapshot, True, "live")
@@ -436,8 +440,14 @@ def test_cache_step_refreshes_events_first_then_checks_freshness_without_forcing
     ):
         result = daily_update.step_rebuild_indicator_cache(sqlite_session, _ctx())
 
-    assert calls == ["events", "cache:False"]
-    assert result == {"snapshot_len": 2, "is_live": True, "message": "live", "events_changed": 3}
+    assert calls == ["events", "continuity", "cache:False"]
+    assert result == {
+        "snapshot_len": 2,
+        "is_live": True,
+        "message": "live",
+        "events_changed": 3,
+        "continuity_events": 2,
+    }
 
 
 # ---------------------------------------------------------------------------
