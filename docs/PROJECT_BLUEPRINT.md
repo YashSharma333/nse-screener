@@ -183,7 +183,7 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
 | `src/db/` | `models.py`, `session.py`, `upsert.py` (MySQL-safe upsert), `data_service.py`. |
 | `src/computation/indicators/calculator.py` | All indicators, 2-year window plus 300 warm-up bars. |
 | `src/computation/cache_reader.py` | Read-only access to the indicator cache. The UI uses only this; it never builds the cache. |
-| `src/conditions/` | `nodes.py` (typed parts, checked on load), `evaluate.py`, `groups.py`, `storage.py` (save/load JSON). See `docs/condition_engine.md`. |
+| `src/conditions/` | `nodes.py` (typed parts, checked on load), `evaluate.py`, `groups.py`, `storage.py` (save/load JSON). See `docs/ENGINE_REFERENCE.md`. |
 | `src/strategies/` | `spec.py` (pydantic StrategySpec, entry = `condition` tree), `signals.py`, `risk.py`, `costs.py`, `cli.py`. |
 | `config/` | `settings.py`, `costs.json`, `adjustment_overrides.csv`. |
 | `migrations/versions/` | Alembic 001 to 010. |
@@ -215,7 +215,7 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
 | `daily_prices` | Raw OHLCV per symbol per date (`series`, `isin`, `prev_close`, `market_cap` from 2024-02-01) plus the adjusted `adj_*` columns. About 5.2 million rows, 4,661 symbols including delisted, 2016-11-21 onward. |
 | `securities` | NSE's listing masters (`EQUITY_L.csv`, `SME_EQUITY_L.csv`): symbol, ISIN, name, series, listing date, status (`active`/`inactive` from the prices). |
 | `symbol_changes` | Official NSE renames (`symbolchange.csv`). Raw rows are never relabelled; the indicator-cache build joins old and new names into one series (`join_renamed_stocks`). |
-| `corporate_actions` | Official NSE corporate actions, one row per action part, with exact `price_factor` for splits, bonuses and consolidations (`parse_status` exact / needs_review / info). See `docs/corporate_actions.md`. |
+| `corporate_actions` | Official NSE corporate actions, one row per action part, with exact `price_factor` for splits, bonuses and consolidations (`parse_status` exact / needs_review / info). See `docs/DATA_REFERENCE.md`, section 8. |
 | `adj_factors` | The events actually applied (refreshed by `--update` and `--refresh-cache`); adjusted prices are computed from them, not stored. |
 | `benchmark_prices` | NSE index closes (NIFTY 50, 100, 500, Midcap 150, Smallcap 250). |
 
@@ -285,7 +285,7 @@ flexibility. The product is a Chartink-style builder: the user composes any cond
   market cap, N days ago), index close, indicator with custom numbers, window (max, min, sum,
   count over N days), math, function, compare (including crossed above and below) and group
   (all, any, any 1, any 2). It is true or false per stock per day. Design: CL-24C and
-  [condition_engine.md](condition_engine.md).
+  [ENGINE_REFERENCE.md](ENGINE_REFERENCE.md).
 - A strategy entry is a condition tree (`entry.condition`, CL-24C), evaluated over the price
   history by `src/conditions/evaluate.py`. Unknown (not enough history) means false, never a
   default. Index parts read close only until the index OHLC download exists.
@@ -438,7 +438,7 @@ from NSE's list (Nov 2016 to Jan 2017) were added as overrides. Still open: the 
 row in `adj_factors` (issue #49).
 
 **Done on 19 Nov (task P1, read-only audit, no data changed):** full report and re-runnable
-SQL in `docs/data_audit_P1.md`. Clean: prices (no duplicates, no broken OHLC, no fake
+SQL in `docs/data_audit_P1.md` (removed in CL-40; in git history). Clean: prices (no duplicates, no broken OHLC, no fake
 sessions), the calendar, the official-action adjustment (all 529 in-history events applied,
 504 continuity checks, one suspect: DVL, #55) and the raw cache versus the database. Found
 (HIGH): 124 renamed stocks have no history before the rename (#60), ICICILIFE misses 1,699
@@ -459,7 +459,7 @@ next `--update` (or `--refresh-cache`). Symbol changes are evidence for `symbol_
 |---|---|---|---|
 | P0 | DOCS-2: move rules, skills, commands to Claude Code | none | docs PR |
 | owner | Aliases, fill-missing, 10-year backfill | P0 not required | owner runs commands |
-| P1 | DATA-CHECK: read-only audit via MySQL MCP | backfill | **Done 19 Nov**: `docs/data_audit_P1.md`, issues #60 to #66 |
+| P1 | DATA-CHECK: read-only audit via MySQL MCP | backfill | **Done 19 Nov**: `docs/data_audit_P1.md` (now in git history), issues #60 to #66 |
 | P2 | **B1 Fixes PR**: H1 to H11, (`conditions/` and `scaffold.py` already deleted in D12), merge registry into base, schema version bump, missing columns, remove UI fallback | P1 | **Next.** Refactor, no behaviour change. The data issues #60 to #63 are separate owner decisions and do not block it |
 | CL | **Cleanup order (26 Nov):** CL-24B drop the prebuilt screeners (done), CL-24C condition engine (this PR: strategies are condition trees), CL-25 16-column cache (needs CL-24C) | CL-24 | the P-rows below keep their old wording; this row has the current order |
 | P3 | **B2 Updates PR**: benchmarks, RS Rating, pre-compute list, T60 safe-parser base with two-tier lookup, neutral rule names | P2 | needs owner approval of lists |

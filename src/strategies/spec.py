@@ -27,7 +27,7 @@ def _reject_removed_field(data: Any, field: str, what: str) -> None:
     if isinstance(data, dict) and field in data:
         raise ValueError(
             f"{what} was removed. Write the entry as entry.condition, a condition tree "
-            "(see docs/condition_engine.md)."
+            "(see docs/ENGINE_REFERENCE.md)."
         )
 
 
@@ -44,7 +44,7 @@ class EntrySpec(BaseModel):
     condition: Node = Field(
         ...,
         description=(
-            "The entry condition tree (docs/condition_engine.md). The signal is true on the "
+            "The entry condition tree (docs/ENGINE_REFERENCE.md). The signal is true on the "
             "stock-days where it is true at the close; the trade fills at the next open."
         ),
     )
