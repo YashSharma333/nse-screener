@@ -281,3 +281,15 @@ def test_settings_have_the_documented_defaults() -> None:
     assert settings.DATA_HEALTH_RECENT_TRADING_DAYS == 10
     assert settings.DATA_HEALTH_MIN_DAY_SHARE == 0.5
     assert settings.DATA_HEALTH_DAY_WINDOW == 20
+    assert settings.DATA_HEALTH_SEED == 7
+    assert settings.DATA_HEALTH_SAMPLE_ROWS == 5
+
+
+def test_samples_are_capped_and_the_sampled_stocks_repeat(session: Session, monkeypatch) -> None:
+    """The printed sample stops at DATA_HEALTH_SAMPLE_ROWS; the seed picks the same stocks."""
+    monkeypatch.setattr(settings, "DATA_HEALTH_SAMPLE_ROWS", 1)
+    session.execute(text("UPDATE daily_prices SET high = 1, low = 5 WHERE id IN (3, 4, 5)"))
+    session.commit()
+    ohlc = next(r for r in data_health.run_checks(session) if r.name == "ohlc")
+    assert ohlc.count == 3 and len(ohlc.sample) == 1
+    assert data_health._sample_symbols(session) == data_health._sample_symbols(session)

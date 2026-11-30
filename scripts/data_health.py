@@ -134,7 +134,8 @@ def check_volume(session: Session) -> CheckResult:
     zero = _scalar(session, "SELECT COUNT(*) FROM daily_prices WHERE volume = 0")
     sample = _read(
         session,
-        "SELECT symbol, date, volume FROM daily_prices WHERE volume < 0 LIMIT :n",
+        "SELECT symbol, date, volume FROM daily_prices WHERE volume < 0 "
+        "ORDER BY date DESC, symbol LIMIT :n",
         n=settings.DATA_HEALTH_SAMPLE_ROWS,
     )
     detail = f"{negative} negative volumes; {zero} rows with zero volume (allowed)"
@@ -314,7 +315,10 @@ def check_cache_indicators(session: Session) -> CheckResult:
         # The cache build reads warm-up bars before the window; read the same ones.
         days = get_trading_dates(session)
         cut = bisect.bisect_left(days, date.fromisoformat(window_start))
-        start = days[max(0, cut - int(meta.get("warmup_bars") or 0))]
+        # Older meta files lack warmup_bars: use the same number the cache build asks for.
+        default_warmup = max(settings.INDICATOR_WARMUP_BARS, settings.INDICATOR_MIN_WARMUP_BARS)
+        warmup = meta.get("warmup_bars")
+        start = days[max(0, cut - int(default_warmup if warmup is None else warmup))]
     raw = _raw_prices(session, symbols, start)
     fresh = compute_market_indicators(adjusted_prices(raw, _events(session, symbols)))
     cached = _cached_rows(symbols)
@@ -444,12 +448,11 @@ CHECKS = [
 
 
 def run_checks(session: Session) -> list[CheckResult]:
-    """Run every check in order. Read-only: the session is rolled back, never committed."""
+    """Run every check in order. Read-only: SELECT queries only, the session is never changed."""
     results = []
     for check in CHECKS:
         logger.info("Data health: %s", check.__name__)
         results.append(check(session))
-    session.rollback()  # nothing was written; this just ends the read transaction
     return results
 
 
