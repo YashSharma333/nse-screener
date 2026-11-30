@@ -255,3 +255,90 @@ def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> No
     assert by_symbol["SPLITCO"]["close"].tolist() == [100.0, 100.0]
     assert by_symbol["SPLITCO"]["volume"].tolist() == [2000.0, 1000.0]
     assert by_symbol["PLAIN"]["close"].tolist() == [50.0, 51.0]
+
+
+def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> None:
+    """Schema version is 6; cache with version 4 triggers automatic invalidation and rebuild."""
+    assert INDICATORS_SCHEMA_VERSION == 6
+
+    cache_file = tmp_path / "indicators.parquet"
+    meta_file = tmp_path / "indicators.meta.json"
+
+    # Create dummy parquet cache with schema version 4
+    df_old = pd.DataFrame([{"symbol": "TCS", "date": date(2024, 1, 1), "close": 3800.0}])
+    df_old.to_parquet(cache_file)
+    meta_file.write_text(
+        json.dumps(
+            {
+                "indicators_schema_version": 4,  # Old version
+                "db_max_date": "2024-01-01",
+                "indicator_history_years": 2,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Call load_indicator_snapshot without force_refresh. check_connection is patched so the
+    # test never reaches a real MySQL: when one was running it read the real daily_prices and
+    # the cache was not rebuilt here (issue #149, "fails on Python 3.14" locally, green in CI).
+    with (
+        patch("src.db.data_service.check_connection", return_value=False),
+        patch("src.db.data_service.load_raw_market_data", return_value=(df_old, True, "live")),
+        patch("src.db.data_service.compute_market_indicators", return_value=df_old),
+        patch(
+            "src.db.data_service.get_db_cache_metadata",
+            return_value={"db_max_date": "2024-01-01"},
+        ),
+    ):
+        _snapshot, _full, _is_live, _msg = load_indicator_snapshot(
+            cache_path=cache_file,
+            force_refresh=False,
+        )
+
+    # Read the updated metadata file
+    updated_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    assert updated_meta["indicators_schema_version"] == 6
+
+
+def test_cache_keeps_market_cap_and_leaves_it_empty_before_2024_02_01(tmp_path: Path) -> None:
+    """Market cap is NULL before 2024-02-01 in the database and must stay empty in the cache.
+
+    Built from a small SQLite database into tmp_path, so the test never reads the real cache.
+    """
+    import pyarrow.parquet as pq
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from src.db.data_service import compute_market_indicators
+    from src.db.models import Base, DailyPrice
+
+    test_engine = create_engine(f"sqlite:///{tmp_path / 'mcap.db'}")
+    Base.metadata.create_all(test_engine)
+    days = [date(2024, 1, 22) + pd.Timedelta(days=i) for i in range(20)]
+    with sessionmaker(bind=test_engine)() as session:
+        for i, day in enumerate(days):
+            cap = None if day < date(2024, 2, 1) else 1_000_000.0 + i  # NSE gives none before
+            session.add(
+                DailyPrice(
+                    symbol="TCS", date=day, open=100.0, high=101.0, low=99.0, close=100.0 + i,
+                    prev_close=100.0, volume=1000, market_cap=cap,
+                )
+            )  # fmt: skip
+        session.commit()
+
+    with (
+        patch("src.db.data_service.engine", test_engine),
+        patch("src.db.data_service.check_connection", return_value=True),
+    ):
+        raw, _live, _msg = load_raw_market_data()
+    cache_file = tmp_path / "indicators.parquet"
+    save_indicator_parquet_cache(
+        compute_market_indicators(raw), cache_path=cache_file, meta_dict={}
+    )
+
+    assert "market_cap" in pq.read_schema(cache_file).names
+    cached = pd.read_parquet(cache_file, columns=["date", "market_cap"])
+    before = cached[pd.to_datetime(cached["date"]) < pd.Timestamp("2024-02-01")]
+    after = cached[pd.to_datetime(cached["date"]) >= pd.Timestamp("2024-02-01")]
+    assert len(before) == 10 and before["market_cap"].isna().all()  # never guessed
+    assert len(after) == 10 and after["market_cap"].notna().all()

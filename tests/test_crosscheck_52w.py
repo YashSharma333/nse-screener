@@ -199,3 +199,29 @@ def test_our_levels_stack_several_events_in_the_window(session: Session) -> None
     high, low = our_levels(session, date(2024, 11, 10))["TWICE"]
 
     assert (high, low) == (100.0, 10.0)
+
+
+def test_whole_run_skips_an_unreadable_date_writes_the_report_and_sorts_worst_first(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One bad NSE file must not stop the run; the CSV lists the biggest difference first."""
+    import scripts.crosscheck_52w as cc
+
+    good, bad = date(2026, 11, 26), date(2026, 11, 27)
+
+    def fake_check(day: date, _session: Session, chains: object = None) -> list[dict]:
+        if day == bad:
+            raise nse_files.BadFile("unreadable")
+        row = {"date": day, "symbol": "AAA", "metric": "52W_HIGH", "official": 100.0}
+        return [
+            {**row, "ours": 100.5, "difference_pct": 0.5},
+            {**row, "symbol": "BBB", "ours": 125.0, "difference_pct": 25.0},
+        ]
+
+    monkeypatch.setattr(cc, "run_crosscheck_for_date", fake_check)
+
+    report = cc.crosscheck_52w(dates=[good, bad], session=session)
+
+    assert list(report["symbol"]) == ["BBB", "AAA"]
+    saved = pd.read_csv(settings.REPORTS_DIR / "adj_crosscheck.csv")
+    assert list(saved["difference_pct"]) == [25.0, 0.5]
