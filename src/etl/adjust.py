@@ -40,6 +40,7 @@ from src.common.symbols import normalise_symbol
 from src.db.models import AdjFactor, CorporateAction, DailyPrice
 from src.db.session import engine as default_engine
 from src.db.upsert import upsert_rows
+from src.etl.adjusted_prices import cumulative_factors
 from src.ingestion.corporate_actions_store import get_price_adjustment_events
 
 logger = logging.getLogger("src.etl.adjust")
@@ -453,25 +454,6 @@ def find_big_gaps(
         )
     gaps = pd.DataFrame(rows, columns=GAP_COLUMNS)
     return gaps.sort_values(["date", "symbol"]).reset_index(drop=True)
-
-
-def cumulative_factors(dates: Sequence[date], events_df: pd.DataFrame) -> np.ndarray:
-    """The backward adjustment factor for each date of one symbol's price history.
-
-    A price is multiplied by the factor of every event that happens AFTER its date
-    (a 2:1 split on June 1 halves every price before June 1). Events are applied oldest
-    first, so the multiplication order is always the same.
-    """
-    price_dates = pd.to_datetime(pd.Series(dates)).reset_index(drop=True).to_numpy()
-    factors = np.ones(len(price_dates), dtype=np.float64)
-    if events_df.empty:
-        return factors
-
-    material = events_df[events_df["ratio_kind"] == "material"].copy()
-    material["date"] = pd.to_datetime(material["date"])
-    for event in material.sort_values("date").itertuples():
-        factors[price_dates < event.date.to_datetime64()] *= float(event.factor)
-    return factors
 
 
 def _write_report(df: pd.DataFrame, path: Path, only_symbols: list[str] | None) -> None:

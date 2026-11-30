@@ -27,6 +27,7 @@ from src.computation.cache_reader import date_literal, fill_missing_market_cap
 from src.computation.indicators import INDICATORS_SCHEMA_VERSION
 from src.computation.indicators.resolver import ensure_columns
 from src.db.session import check_connection, engine
+from src.etl.adjusted_prices import adjusted_prices
 
 logger = logging.getLogger(__name__)
 
@@ -80,12 +81,7 @@ def load_raw_market_data(
             close,
             volume,
             prev_close,
-            market_cap,
-            adj_open,
-            adj_high,
-            adj_low,
-            adj_close,
-            adj_volume
+            market_cap
         FROM daily_prices
         {where_sql}
         ORDER BY symbol ASC, date ASC
@@ -94,6 +90,11 @@ def load_raw_market_data(
     try:
         with engine.connect() as conn:
             df = pd.read_sql(query, conn, params=params if params else None)
+            # All applied events, whatever dates were asked for: an event after the window
+            # still changes the prices inside it.
+            events = pd.read_sql(
+                text("SELECT symbol, date, factor, ratio_kind FROM adj_factors"), conn
+            )
 
         if df.empty:
             logger.info("daily_prices table exists but contains 0 records.")
@@ -111,29 +112,15 @@ def load_raw_market_data(
             "close",
             "volume",
             "prev_close",
-            "adj_open",
-            "adj_high",
-            "adj_low",
-            "adj_close",
-            "adj_volume",
         ]
         for col in numeric_cols:
             if col in df.columns:
                 df[col] = pd.to_numeric(df[col], errors="coerce")
 
-        # Rows without adjusted prices fall back to RAW below: wrong around splits, so say so.
-        missing_adjusted = df.loc[df["adj_close"].isna(), "symbol"].nunique()
-        if missing_adjusted:
-            logger.warning(
-                "%d symbols have rows without adjusted prices; using RAW prices for them. "
-                "Run `python run_pipeline.py --update` or --rebuild-adjusted.",
-                missing_adjusted,
-            )
-        df["open"] = df["adj_open"].combine_first(df["open"])
-        df["high"] = df["adj_high"].combine_first(df["high"])
-        df["low"] = df["adj_low"].combine_first(df["low"])
-        df["close"] = df["adj_close"].combine_first(df["close"])
-        df["volume"] = df["adj_volume"].combine_first(df["volume"])
+        # Adjusted prices are computed here from raw prices and the applied events (adj_factors);
+        # the stored adj_* columns are no longer read.
+        events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
+        df = adjusted_prices(df, events)
 
         symbols_count = df["symbol"].nunique()
         dates_count = df["date"].nunique()

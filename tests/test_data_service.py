@@ -225,31 +225,38 @@ def test_data_service_db_path_with_sqlite(tmp_path: Path):
         assert len(raw_df) == 65
 
 
-def test_load_raw_market_data_warns_when_falling_back_to_raw(tmp_path, caplog) -> None:
-    """Rows with NULL adj_* use RAW prices; the loader logs how many symbols are affected."""
+def test_load_raw_market_data_adjusts_from_events_and_ignores_stored_adj_columns(tmp_path) -> None:
+    """Adjusted prices are computed from raw prices and adj_factors; stored adj_* are never read."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
     from src.db.data_service import load_raw_market_data
-    from src.db.models import Base, DailyPrice
+    from src.db.models import AdjFactor, Base, DailyPrice
 
-    test_engine = create_engine(f"sqlite:///{tmp_path / 'warn.db'}")
+    test_engine = create_engine(f"sqlite:///{tmp_path / 'adj.db'}")
     Base.metadata.create_all(test_engine)
     with sessionmaker(bind=test_engine)() as session:
+        for symbol, closes in (("SPLITCO", (200.0, 100.0)), ("PLAIN", (50.0, 51.0))):
+            for day, close in zip((date(2024, 5, 1), date(2024, 5, 2)), closes, strict=True):
+                session.add(
+                    DailyPrice(
+                        symbol=symbol, date=day, open=close, high=close, low=close,
+                        close=close, prev_close=close, volume=1000,
+                        adj_close=999.0,  # a stale stored value that must NOT be used
+                    )
+                )  # fmt: skip
         session.add(
-            DailyPrice(
-                symbol="INFY", date=date(2024, 1, 1), open=10.0, high=10.0, low=10.0,
-                close=10.0, prev_close=10.0, volume=100,
-            )
-        )  # fmt: skip
+            AdjFactor(symbol="SPLITCO", date=date(2024, 5, 2), factor=0.5, ratio_kind="material")
+        )
         session.commit()
 
     with (
         patch("src.db.data_service.engine", test_engine),
         patch("src.db.data_service.check_connection", return_value=True),
-        caplog.at_level("WARNING", logger="src.db.data_service"),
     ):
         df, _live, _msg = load_raw_market_data()
 
-    assert float(df["close"].iloc[0]) == 10.0  # fell back to RAW
-    assert "1 symbols have rows without adjusted prices" in caplog.text
+    by_symbol = {s: g.sort_values("date") for s, g in df.groupby("symbol")}
+    assert by_symbol["SPLITCO"]["close"].tolist() == [100.0, 100.0]
+    assert by_symbol["SPLITCO"]["volume"].tolist() == [2000.0, 1000.0]
+    assert by_symbol["PLAIN"]["close"].tolist() == [50.0, 51.0]
