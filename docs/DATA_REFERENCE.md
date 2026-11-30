@@ -36,7 +36,7 @@ The tables used today are `daily_prices`, `securities`, `symbol_changes`, `corpo
 | `008` | `a3c5e1b7d902` | `corporate_actions`, `symbol_changes` | Official NSE corporate actions (one row per action part, with exact `price_factor` for splits, bonuses and consolidations) and official symbol changes. See section 8. |
 | `009` | `094ee0ad95bf` | `daily_prices`, `securities` | Clean raw-first schema: recreates `daily_prices` with `series`, `isin`, `market_cap` and unique `(symbol, date)` key (no `index_name`); creates `securities` master table; drops legacy `index_membership`, `stock_master`, and `symbol_alias`; empties `adj_factors`. |
 | `010` | `5e2b8c4d7a10` | legacy tables, `daily_prices.index_name` | Drops `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `index_name` (re-created empty by the old `init_db()`); downgrade restores `technical_indicators`. |
-| `011` | `37ede384599a` | `jump_flags` | Stocks whose open gapped 20% or more from the previous close and what NSE said when asked by symbol (section 12). Nothing existing is changed. |
+| `011` | `37ede384599a` | `jump_flags` | Stocks whose open gapped 20% or more from the previous close and what NSE said when asked by symbol (command 12 in section 3). Nothing existing is changed. |
 | `012` | `cb677f447f7b` | `daily_prices` | Drops the stored `adj_open`, `adj_high`, `adj_low`, `adj_close`, `adj_volume` columns: adjusted prices are computed from raw prices and `adj_factors` (`src/etl/adjusted_prices.py`). The downgrade adds the columns back empty. |
 | `013` | `e1f2a3b4c5d6` | `securities`, `adj_factors`, indexes | Drops the never-written `securities.first_seen` / `last_seen`, the constant `adj_factors.ratio_kind` and the indexes `ix_daily_prices_symbol` / `ix_adj_factors_symbol` (the `(symbol, date)` unique keys already serve lookups by symbol). No row changes; the downgrade restores all of it. |
 
@@ -59,9 +59,9 @@ python run_pipeline.py --update
   3. `refresh_reference_data`: `EQUITY_L.csv` and `SME_EQUITY_L.csv` (the securities list, then each security's `active` / `inactive` status from its prices), `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
   4. `check_bogus_sessions`: checks only the dates loaded in this run and appends dates that look like copies of the previous day to `reports/bogus_sessions.csv`; **report only, nothing is ever deleted**
   5. `refresh_benchmarks`: NIFTY index closes for the new days (needed by the relative-strength indicators)
-  6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see section 12); a failed lookup is retried next run and never stops the update
+  6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see command 12); a failed lookup is retried next run and never stops the update
   7. `rebuild_indicator_cache`: first refreshes the applied events (`adj_factors`: official corporate actions plus your overrides), then rebuilds `data/processed/indicators.parquet` when the data changed
-  8. `build_review_list`: stores NSE's 52-week file for the last loaded day and writes the review list (see section 13); a missing NSE file only skips this step
+  8. `build_review_list`: stores NSE's 52-week file for the last loaded day and writes the review list (see command 13); a missing NSE file only skips this step
 
   The summary (new dates, rows added, symbols, warnings) is printed at the end.
 * **What it changes:** the database tables and the Parquet indicator cache. Safe to run twice: when nothing is new it does nothing.
@@ -190,9 +190,9 @@ python run_pipeline.py --review-list
 * **Why it exists:** NSE adjusts only for splits, bonuses and rights, and we follow NSE. Where our adjusted price disagrees with NSE, or an adjustment still looks wrong, the stock is listed with the exact event date and the reason, so you decide. Nothing is changed.
 * **Source:** NSE's daily adjusted 52-week file (`CM_52_wk_High_low_DDMMYYYY.csv`) is stored once per date in `data/raw/nse/week52/`. It gives each stock's high and low **and the day each happened**; on that day NSE's adjusted price must equal ours. The date inside the file must equal the requested date.
 * **Output:** `data/review/review_list.csv` (columns `symbol, event_date, reason, detail, nse_price, our_raw, our_adjusted, factor`). Reasons: `week52_mismatch` (an event lies after NSE's extreme day and our adjusted price there is off by more than 1%; the detail says whether NSE equals our raw price, meaning NSE did not adjust, or neither), `gap_no_nse_action` (a 20% gap and NSE lists no action), `continuity` (the adjusted ex-day move is still too big).
-* **What it changes:** only the two folders above. The review screen and the command that applies approved proposals come later.
+* **What it changes:** only the two folders above. Decisions are made on the review screen and applied with `--apply-review` (command 14).
 
-###### Trying an override before recording it (`scripts/trial_override.py`)
+#### Trying an override before recording it (`scripts/trial_override.py`)
 ```bash
 # What if this event were a 1:5 split? (read-only, nothing is recorded)
 python -m scripts.trial_override SYMBOL 2026-06-01 apply --ratio split 1 5
@@ -204,7 +204,7 @@ python -m scripts.trial_override SYMBOL 2026-06-01 ignore
 * **Two checks:** the adjusted ex-day move must stay within `CONTINUITY_MAX_MOVE` (22%), and on each NSE extreme day before the event our adjusted price must equal NSE's within 1%. `PASSED` means no check failed and at least one succeeded; a check with no data shows `n/a` and never counts as a pass. `--json` prints the result for the review screen.
 * **When the checks disagree** (the price really fell 88% but NSE did not adjust, for example) neither choice passes and the decision stays with you.
 
-###### The review screen (`ui/pages/Review.py`) and applying decisions (`--apply-review`)
+### 14. The review screen (`ui/pages/Review.py`) and applying decisions (`--apply-review`)
 ```bash
 # Open the dashboard, then the "Review" page in the sidebar
 streamlit run ui/Dashboard.py
@@ -224,7 +224,7 @@ PYTHONPATH=. python scripts/drop_funds.py
 PYTHONPATH=. python scripts/drop_funds.py --apply
 ```
 * **Why it exists:** ETFs and fund units (ISIN starts with `INF`, setting `EXCLUDED_ISIN_PREFIXES`) are not screened. New loads skip them already (Bhavcopy parser, Parquet cache read, corporate actions). This script removes the ones loaded earlier.
-* **What it changes:** deletes the fund rows from `daily_prices`, `adj_factors`, `corporate_actions`, `symbol_changes`, `securities` and rewrites the per-day Parquet caches without them. Run `python run_pipeline.py --update` afterwards so the indicator cache is rebuilt. The script finds funds by ISIN, so renames of funds that no longer have price rows are not found by it; the rename import now skips them (see section 4), and rows left from before can be deleted with a `DELETE FROM symbol_changes` where neither symbol is in `daily_prices` or `securities`.
+* **What it changes:** deletes the fund rows from `daily_prices`, `adj_factors`, `corporate_actions`, `symbol_changes`, `securities` and rewrites the per-day Parquet caches without them. Run `python run_pipeline.py --update` afterwards so the indicator cache is rebuilt. The script finds funds by ISIN, so renames of funds that no longer have price rows are not found by it; the rename import now skips them (see command 4), and rows left from before can be deleted with a `DELETE FROM symbol_changes` where neither symbol is in `daily_prices` or `securities`.
 
 ---
 
