@@ -61,7 +61,7 @@ python run_pipeline.py --update
 scripts/run_app.sh
 ```
 
-It runs the daily update (`python run_pipeline.py --update`: 8 steps, stops at the first failure)
+It runs the daily update (`python run_pipeline.py --update`: 9 steps, stops at the first failure)
 and then opens the dashboard at http://localhost:8501. `streamlit run ui/Dashboard.py` opens the
 dashboard without updating. The dashboard never writes data and never opens MySQL.
 

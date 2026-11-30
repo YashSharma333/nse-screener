@@ -68,7 +68,7 @@ def _price_row(symbol: str, day: date, close: float = 10.0) -> DailyPrice:
 def test_update_runs_steps_in_order(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The eight steps run in exactly this order and each result is kept in the summary."""
+    """The nine steps run in exactly this order and each result is kept in the summary."""
     call_order: list[str] = []
     for name in STEP_FUNCTIONS:
         monkeypatch.setattr(
@@ -79,7 +79,7 @@ def test_update_runs_steps_in_order(
 
     assert call_order == list(STEP_FUNCTIONS)
     assert isinstance(summary, DailyUpdateSummary)
-    assert len(summary.step_results) == 8
+    assert len(summary.step_results) == 9
 
 
 def test_update_stops_on_first_failure_and_reports_which_step(
@@ -412,16 +412,17 @@ def test_benchmark_step_warns_when_no_history_and_points_to_from_flag(
 # ---------------------------------------------------------------------------
 # Step 7: the cache step passes through to load_indicator_snapshot
 # ---------------------------------------------------------------------------
-def test_cache_step_refreshes_events_first_then_checks_freshness_without_forcing(
-    sqlite_session: Session,
+def test_events_are_refreshed_before_the_cache_checks_freshness_without_forcing(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The daily cache step updates adj_factors first, then lets the cache decide if it is stale.
+    """adj_factors is updated (its own step), then the cache decides if it is stale.
 
-    Adjusted prices are computed from raw prices and adj_factors, so a new event (a change in
-    adj_factors) must be stored before the freshness check, and the step never forces a rebuild.
+    Adjusted prices are computed from raw prices and adj_factors, so a new event must be stored
+    before the freshness check, and the cache step never forces a rebuild.
     """
     calls: list[str] = []
     snapshot = pd.DataFrame({"symbol": ["A", "B"]})
+    stub_steps(monkeypatch, keep=("step_refresh_adjustment_events", "step_rebuild_indicator_cache"))
     with (
         patch(
             "src.etl.adjust.refresh_adjustment_events",
@@ -438,15 +439,17 @@ def test_cache_step_refreshes_events_first_then_checks_freshness_without_forcing
             ),
         ),
     ):
-        result = daily_update.step_rebuild_indicator_cache(sqlite_session, _ctx())
+        summary = run_daily_update(session=sqlite_session, today=TODAY)
 
     assert calls == ["events", "continuity", "cache:False"]
-    assert result == {
+    assert summary.step_results["refresh_adjustment_events"] == {
+        "events_changed": 3,
+        "continuity_events": 2,
+    }
+    assert summary.step_results["rebuild_indicator_cache"] == {
         "snapshot_len": 2,
         "is_live": True,
         "message": "live",
-        "events_changed": 3,
-        "continuity_events": 2,
     }
 
 
@@ -467,3 +470,38 @@ def test_update_is_idempotent_when_no_new_day(
     assert summary.new_dates == []
     assert summary.rows_added == 0
     assert "None (database already up to date)" in summary.format_text()
+
+
+def test_cache_build_sees_the_events_refreshed_in_the_same_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (#163): the events are committed before the cache is built.
+
+    The cache build reads through its own connection, so it can only see committed rows. With
+    events and cache in one step, a new split reached the cache one run late.
+    """
+    from src.db.models import AdjFactor
+
+    engine = _file_database(tmp_path)
+    stub_steps(monkeypatch, keep=("step_refresh_adjustment_events", "step_rebuild_indicator_cache"))
+    events_seen_by_cache: list[int] = []
+
+    def write_one_event(session: Session, **kwargs) -> int:
+        session.add(AdjFactor(symbol="SPLITCO", date=date(2026, 11, 19), factor=0.5))
+        session.flush()  # written, not committed: the update loop must commit it
+        return 1
+
+    def build_cache_through_own_connection(force_refresh: bool = False):
+        with engine.connect() as other_connection:
+            events_seen_by_cache.append(other_connection.scalar(select(func.count(AdjFactor.id))))
+        return pd.DataFrame({"symbol": ["SPLITCO"]}), pd.DataFrame(), True, "built"
+
+    monkeypatch.setattr("src.etl.adjust.refresh_adjustment_events", write_one_event)
+    monkeypatch.setattr("src.etl.continuity.write_continuity_report", lambda session: 0)
+    monkeypatch.setattr(
+        "src.db.data_service.load_indicator_snapshot", build_cache_through_own_connection
+    )
+    with Session(engine) as session:
+        run_daily_update(session=session, today=TODAY)
+
+    assert events_seen_by_cache == [1]

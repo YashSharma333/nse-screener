@@ -134,9 +134,9 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L and SME_EQ
   ui/ (Streamlit, read-only: Dashboard, Review page that saves proposals only)
 ```
 
-`src/etl/daily_update.py` runs the chain: `python run_pipeline.py --update`, 8 steps (load prices,
+`src/etl/daily_update.py` runs the chain: `python run_pipeline.py --update`, 9 steps (load prices,
 market cap, securities and renames and corporate actions, bogus-session check, benchmarks, gap
-flags, indicator cache, review list), stopping at the first failure. `scripts/run_app.sh` runs the
+flags, applied events, indicator cache, review list), stopping at the first failure. `scripts/run_app.sh` runs the
 update and then the dashboard.
 
 ### Key files
@@ -146,7 +146,7 @@ update and then the dashboard.
 | `run_pipeline.py` | The CLI. Every data operation is a flag; no flag prints help. |
 | `scripts/run_app.sh` | `--update`, then the dashboard (on the last good data if the update fails). |
 | `scripts/data_health.py` | Read-only data proof (`--data-health`); exit 1 on any FAIL. |
-| `src/etl/daily_update.py` | The 8-step daily routine. |
+| `src/etl/daily_update.py` | The 9-step daily routine. |
 | `src/etl/adjust.py` | Applied events from the official corporate actions and the overrides; report-only lists of unexplained jumps and gaps. No price-based guessing. |
 | `src/etl/adjusted_prices.py` | Raw prices times the factors of later events. |
 | `src/etl/jump_flags.py`, `review_list.py`, `apply_review.py`, `src/review/` | Gap flags, the review list, and the review screen's proposals. |
