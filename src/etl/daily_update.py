@@ -326,8 +326,8 @@ def step_check_jump_flags(s: Session, ctx: UpdateContext) -> dict[str, Any]:
     result = run_jump_flag_check(s, today=ctx.today)
     if result["found_action"]:
         logger.info(
-            "%d gap flag(s) matched an NSE action. If any action was new, run --rebuild-adjusted "
-            "so adjusted prices include it.",
+            "%d gap flag(s) matched an NSE action; steps 7 and 8 of this run apply any new one "
+            "to the adjusted prices.",
             result["found_action"],
         )
     return result
