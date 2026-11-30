@@ -291,6 +291,14 @@ python run_pipeline.py --crosscheck-52w
 * **What it changes:** Read-only operation. Writes discrepancies to `reports/adj_crosscheck.csv`. Differences are listed and never auto-fixed.
 * **52-week definition:** NSE's own: highest high and lowest low from 366 calendar days before the checked date (`CROSSCHECK_WINDOW_DAYS`) up to the day **before** it (NSE's file for day D leaves D out; measured on 14 real files, this matches 98.5% of equity highs and lows), adjusted **as of the checked date** (only the splits and bonuses up to that date, like NSE's file, so a later split does not count), not the indicator cache's 252-bar column. The printed summary says PASS or FAIL: a comparison fails above `CROSSCHECK_TOLERANCE_PCT` (1%) and nothing compared is not a pass. The reader accepts both header spellings NSE has used (`Adjusted 52_Week_High` and, since about Sep 2025, `Adjusted_52_Week_High`).
 
+##### 11. Data health report (`--data-health`)
+```bash
+# Prove the stored data is sound: read-only checks, PASS / WARN / FAIL per check
+python run_pipeline.py --data-health
+```
+* **Why it exists:** one re-runnable proof that the data is correct: no duplicate `(symbol, date)`, sane OHLC (positive, high >= low, open and close inside the range), no negative volume, no half-loaded dates (`DATA_HEALTH_MIN_DAY_SHARE` of the previous `DATA_HEALTH_DAY_WINDOW` dates), every price date has a close for all 5 indices, no unexplained calendar gaps, gaps inside one stock's history (WARN: suspensions happen), the indicator cache built from the database as it is now, cached prices equal raw prices times the later events' factors and cached indicators equal a fresh compute (`DATA_HEALTH_SAMPLE_SYMBOLS` seeded stocks), NULL market cap (WARN; FAIL only when NSE's cached PR bundle has the value), `active` securities without a price in the last `DATA_HEALTH_RECENT_TRADING_DAYS` trading dates, prices without a security row, and ISINs stored as the text `nan`. The ex-day continuity report, the gap flags and the 52-week cross-check are not repeated; their counts are shown as context.
+* **What it changes:** Read-only (SELECT only). Prints the result with sample rows and writes `reports/data_health.csv`. Exit code 1 if any check FAILs.
+
 ##### 12. Gap flags and the symbol lookup (`--check-jump-flags`, also step 6 of `--update`)
 ```bash
 # Flag big overnight gaps and ask NSE about the flagged stocks by symbol
@@ -653,6 +661,7 @@ nse-screener/
 │   ├── backup_db.sh             # Compressed mysqldump to ~/nse-backups (keeps the newest 5)
 │   ├── verify_prices.py         # Independent price accuracy check (--verify-prices)
 │   ├── crosscheck_52w.py        # 52-week High/Low cross-check (--crosscheck-52w)
+│   ├── data_health.py           # Read-only data health report (--data-health)
 │   ├── drop_funds.py            # One-time removal of ETFs / fund units (dry run unless --apply)
 │   └── check_nse_reports.py     # Live, read-only health check of NSE report formats
 ├── pyproject.toml               # Project configuration, ruff & pytest-cov settings

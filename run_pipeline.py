@@ -157,6 +157,16 @@ def run_apply_review_command(args: argparse.Namespace) -> None:
         refresh_indicator_cache()  # the new overrides change adj_factors, then the cache
 
 
+def run_data_health_command(args: argparse.Namespace) -> None:
+    from scripts.data_health import main as data_health_main
+
+    if data_health_main() != 0:
+        logger.error(
+            "Data health report has FAILs: see the lines above and reports/data_health.csv"
+        )
+        sys.exit(1)
+
+
 def run_crosscheck_command(args: argparse.Namespace) -> None:
     from scripts.crosscheck_52w import crosscheck_52w
 
@@ -246,6 +256,14 @@ COMMANDS: list[tuple[str, Callable[[argparse.Namespace], None], bool, str]] = [
         False,
         "Copy the review screen's pending proposals (data/review/proposals.csv) into "
         "config/adjustment_overrides.csv, then refresh the events and the indicator cache.",
+    ),
+    (
+        "--data-health",
+        run_data_health_command,
+        False,
+        "Read-only data checks (duplicates, OHLC, row counts, index dates, gaps, cache vs "
+        "database, market cap, securities, ISIN text). Writes reports/data_health.csv; exit "
+        "code 1 on any FAIL.",
     ),
     (
         "--crosscheck-52w",
