@@ -1,7 +1,8 @@
 """Corporate Actions Adjustment Engine
 ===================================
-Turns NSE's official corporate actions (splits, bonuses, consolidations) into backward
-adjustment factors, and rebuilds the adjusted OHLCV columns from them.
+Turns NSE's official corporate actions (splits, bonuses, consolidations, rights issues) into
+the events that adjust prices, and keeps them in the small ``adj_factors`` table. Adjusted
+prices are not stored: ``src.etl.adjusted_prices`` computes them from raw prices and these events.
 
 One simple method (task CA2):
 
@@ -9,7 +10,7 @@ One simple method (task CA2):
    (``get_price_adjustment_events``; fill the table with ``--download-corporate-actions``).
 2. Keep only events that fall inside the stock's price history (``build_events``).
 3. Apply the owner's corrections from ``config/adjustment_overrides.csv`` (final word).
-4. ``cumulative_factors`` multiplies the older prices by those factors.
+4. ``refresh_adjustment_events`` stores them; ``adjusted_prices`` multiplies the older prices.
 
 Prices are never used to GUESS a ratio. A big overnight price move that no applied event
 explains is only written to a review report (``find_unexplained_jumps``), never applied.
@@ -19,13 +20,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -38,9 +39,8 @@ from config.settings import (
 from src.common.db import use_session
 from src.common.symbols import normalise_symbol
 from src.db.models import AdjFactor, CorporateAction, DailyPrice
-from src.db.session import engine as default_engine
 from src.db.upsert import upsert_rows
-from src.etl.adjusted_prices import cumulative_factors
+from src.etl.continuity import write_continuity_report
 from src.ingestion.corporate_actions_store import get_price_adjustment_events
 
 logger = logging.getLogger("src.etl.adjust")
@@ -456,18 +456,9 @@ def find_big_gaps(
     return gaps.sort_values(["date", "symbol"]).reset_index(drop=True)
 
 
-def _write_report(df: pd.DataFrame, path: Path, only_symbols: list[str] | None) -> None:
-    """Write one report CSV. A partial run replaces only its own symbols' rows.
-
-    Why: an incremental run sees just a few symbols. Writing only those would erase every
-    other symbol from the owner's report, so their old rows are kept and the new ones added.
-    """
+def _write_report(df: pd.DataFrame, path: Path) -> None:
+    """Write one report CSV (the whole file is replaced)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    if only_symbols and path.exists():
-        old = pd.read_csv(path)
-        if "symbol" in old.columns:
-            kept = old[~old["symbol"].isin(only_symbols)]
-            df = pd.concat([kept, df], ignore_index=True)
     df.to_csv(path, index=False)
 
 
@@ -478,49 +469,23 @@ def save_events_report(
     review_path: Path | None = None,
     gaps_df: pd.DataFrame | None = None,
     gaps_path: Path | None = None,
-    only_symbols: list[str] | None = None,
 ) -> None:
-    """Save applied events, unexplained jumps, and big gap moves to CSV reports for the owner.
-
-    ``only_symbols`` is set by a partial rebuild: the reports then keep the rows of every
-    other symbol. ``None`` (a full rebuild) writes the reports from scratch.
-    """
+    """Save applied events, unexplained jumps, and big gap moves to CSV reports for the owner."""
     target_path = file_path or (settings.REPORTS_DIR / "adj_events_review.csv")
-    _write_report(events_df, target_path, only_symbols)
+    _write_report(events_df, target_path)
     logger.info("Saved %d applied events to %s", len(events_df), target_path)
 
     if review_df is not None:
         uncertain_path = review_path or (settings.REPORTS_DIR / "adj_events_uncertain.csv")
-        _write_report(review_df, uncertain_path, only_symbols)
+        _write_report(review_df, uncertain_path)
         logger.info(
             "Saved %d unexplained price jumps (NOT applied) to %s", len(review_df), uncertain_path
         )
 
     if gaps_df is not None:
         target_gaps = gaps_path or (settings.REPORTS_DIR / "adj_gaps.csv")
-        _write_report(gaps_df, target_gaps, only_symbols)
+        _write_report(gaps_df, target_gaps)
         logger.info("Saved %d big gap moves to %s", len(gaps_df), target_gaps)
-
-
-UPDATE_ADJUSTED_SQL = text("""
-    UPDATE daily_prices
-    SET adj_open = :b_adj_open,
-        adj_high = :b_adj_high,
-        adj_low = :b_adj_low,
-        adj_close = :b_adj_close,
-        adj_volume = :b_adj_volume
-    WHERE symbol = :b_symbol AND date = :b_date
-""")
-UPDATE_BATCH_SIZE = 1000
-COPY_RAW_TO_ADJUSTED_SQL = text("""
-    UPDATE daily_prices
-    SET adj_open = open,
-        adj_high = high,
-        adj_low = low,
-        adj_close = close,
-        adj_volume = volume
-    WHERE symbol = :b_symbol AND date = :b_date
-""")
 
 
 def read_prices(
@@ -544,7 +509,6 @@ def read_prices(
         DailyPrice.close,
         DailyPrice.prev_close,
         DailyPrice.volume,
-        DailyPrice.adj_close,
     ).order_by(DailyPrice.symbol, DailyPrice.date)
     if symbols:
         stmt = stmt.where(DailyPrice.symbol.in_(symbols))
@@ -567,215 +531,104 @@ def load_events(
     return events, official_review
 
 
-def write_factors(session: Session | None, events: pd.DataFrame, symbols: list[str]) -> None:
-    """Replace the stored ``adj_factors`` rows of ``symbols`` with the applied ``events``."""
-    with use_session(session) as s:
-        if symbols:
-            s.execute(delete(AdjFactor).where(AdjFactor.symbol.in_(symbols)))
-        if not events.empty:
-            records = [
-                {
-                    "symbol": ev["symbol"],
-                    "date": ev["date"],
-                    "factor": float(ev["factor"]),
-                    "ratio_kind": ev["ratio_kind"],
-                }
-                for ev in events.to_dict("records")
-            ]
-            upsert_rows(s, AdjFactor, records)
+def price_span_frame(session: Session, override_symbols: Sequence[str]) -> pd.DataFrame:
+    """A small ``symbol, date`` frame that is enough to build the events.
 
-
-def _none_if_nan(value: float) -> float | None:
-    return None if np.isnan(value) else float(value)
-
-
-def compute_adjusted_rows(prices: pd.DataFrame, events: pd.DataFrame) -> list[dict[str, Any]]:
-    """The ``adj_*`` values of every price row whose adjusted close changed (or is still NULL).
-
-    Prices are multiplied by the backward factor; volume is divided by it (a split gives
-    more shares). Rows already holding the right value (within 0.0001) are left out so a
-    re-run writes almost nothing.
+    ``build_events`` needs each symbol's first and last stored day (to keep only events inside
+    the price history) and every stored day of the symbols that have an override. Reading just
+    that is a few thousand rows instead of five million.
     """
-    records: list[dict[str, Any]] = []
-    for symbol, rows in prices.groupby("symbol"):
-        symbol_events = events[events["symbol"] == symbol] if not events.empty else events
-        factor = cumulative_factors(rows["date"].tolist(), symbol_events)
-
-        adj_open = np.round(rows["open"].to_numpy(dtype=float) * factor, 4)
-        adj_high = np.round(rows["high"].to_numpy(dtype=float) * factor, 4)
-        adj_low = np.round(rows["low"].to_numpy(dtype=float) * factor, 4)
-        adj_close = np.round(rows["close"].to_numpy(dtype=float) * factor, 4)
-        adj_volume = np.round(
-            rows["volume"].to_numpy(dtype=float) / np.where(factor != 0, factor, 1.0)
-        ).astype("int64")
-
-        stored_close = rows["adj_close"].astype(float).to_numpy()
-        unchanged = (
-            ~np.isnan(stored_close)
-            & ~np.isnan(adj_close)
-            & (np.abs(stored_close - adj_close) < 1e-4)
+    spans = session.execute(
+        select(DailyPrice.symbol, func.min(DailyPrice.date), func.max(DailyPrice.date)).group_by(
+            DailyPrice.symbol
         )
-        days = pd.to_datetime(rows["date"]).dt.date.to_numpy()
-        for i in np.flatnonzero(~unchanged):
-            records.append(
-                {
-                    "b_symbol": symbol,
-                    "b_date": days[i],
-                    "b_adj_open": _none_if_nan(adj_open[i]),
-                    "b_adj_high": _none_if_nan(adj_high[i]),
-                    "b_adj_low": _none_if_nan(adj_low[i]),
-                    "b_adj_close": _none_if_nan(adj_close[i]),
-                    "b_adj_volume": int(adj_volume[i]),
-                }
+    ).all()
+    rows = [(symbol, first) for symbol, first, _ in spans] + [(s, last) for s, _, last in spans]
+    if override_symbols:
+        rows += session.execute(
+            select(DailyPrice.symbol, DailyPrice.date).where(
+                DailyPrice.symbol.in_(list(override_symbols))
             )
-    return records
-
-
-def update_prices(session: Session | None, records: list[dict[str, Any]]) -> None:
-    """Write the computed ``adj_*`` values to daily_prices, 1000 rows per statement."""
-    with use_session(session) as s:
-        run_in_batches(s, UPDATE_ADJUSTED_SQL, records)
-    logger.info("Adjusted prices update complete: modified %d rows.", len(records))
-
-
-def run_in_batches(session: Session, statement: Any, records: list[dict[str, Any]]) -> None:
-    """Execute ``statement`` for ``records`` in batches of ``UPDATE_BATCH_SIZE``."""
-    for start in range(0, len(records), UPDATE_BATCH_SIZE):
-        session.execute(statement, records[start : start + UPDATE_BATCH_SIZE])
-
-
-def rebuild_adjusted(
-    symbols: list[str] | None = None,
-    session: Session | None = None,
-    engine: Any = None,
-    overrides_path: Path | None = None,
-) -> int:
-    """Recompute corporate action adjustment factors and update daily_prices.
-
-    Idempotent: updates adj_open, adj_high, adj_low, adj_close, adj_volume, only on rows
-    whose adjusted values changed or are NULL. The owner's corrections in
-    config/adjustment_overrides.csv are applied on top of the official events
-    (``overrides_path`` replaces that file, mainly for tests). Returns the rows updated.
-    """
-    logger.info(
-        "Rebuilding adjusted prices (symbols=%s)...", "all" if symbols is None else len(symbols)
-    )
-    if session is not None:
-        prices, total_symbols, trading_days = read_prices(session.connection(), symbols)
-    else:
-        with (engine or default_engine).connect() as connection:
-            prices, total_symbols, trading_days = read_prices(connection, symbols)
-    if prices.empty:
-        logger.info("No prices to adjust.")
-        return 0
-
-    # Official events + owner overrides adjust prices; unexplained jumps are only reported.
-    events, official_review = load_events(session, prices, symbols, overrides_path)
-    review = find_unexplained_jumps(
-        prices,
-        events,
-        official_review,
-        global_trading_days=trading_days,
-        total_db_symbols=total_symbols,
-    )
-    gaps = find_big_gaps(prices, events, official_review, global_trading_days=trading_days)
-
-    write_factors(session, events, symbols or prices["symbol"].unique().tolist())
-    save_events_report(events, review_df=review, gaps_df=gaps, only_symbols=symbols or None)
-
-    records = compute_adjusted_rows(prices, events)
-    update_prices(session, records)
-    return len(records)
-
-
-def _last_rows_before(connection: Any, symbols: list[str], day: date) -> pd.DataFrame:
-    """Each symbol's last stored row before ``day`` (an event needs prices before it)."""
-    latest = (
-        select(DailyPrice.symbol, func.max(DailyPrice.date).label("max_date"))
-        .where(DailyPrice.symbol.in_(symbols), DailyPrice.date < day)
-        .group_by(DailyPrice.symbol)
-        .subquery()
-    )
-    stmt = (
-        select(DailyPrice.symbol, DailyPrice.date)
-        .join(
-            latest, (DailyPrice.symbol == latest.c.symbol) & (DailyPrice.date == latest.c.max_date)
-        )
-        .order_by(DailyPrice.symbol, DailyPrice.date)
-    )
-    return pd.read_sql(stmt, connection)
-
-
-def adjust_new_rows(
-    new_df: pd.DataFrame,
-    session: Session | None = None,
-    engine: Any = None,
-) -> int:
-    """Incrementally adjust newly loaded price rows.
-
-    1. Looks for official corporate actions whose ex-date is on or after the first new day.
-    2. If a symbol has one, triggers a full rebuild for that symbol.
-    3. If no new events exist, populates adj_* = raw for the new rows.
-    """
-    if new_df.empty:
-        return 0
-
-    work_new = new_df.copy()
-    if not pd.api.types.is_datetime64_any_dtype(work_new["date"]):
-        work_new["date"] = pd.to_datetime(work_new["date"])
-
-    symbols = work_new["symbol"].unique().tolist()
-    min_date = work_new["date"].dt.date.min()
-
-    if session is not None:
-        prior_df = _last_rows_before(session.connection(), symbols, min_date)
-    else:
-        with (engine or default_engine).connect() as connection:
-            prior_df = _last_rows_before(connection, symbols, min_date)
-
-    combined_df = (
-        pd.concat([prior_df, work_new], ignore_index=True) if not prior_df.empty else work_new
-    )
-
-    # Only events on or after the first new day matter here; older ones were handled by the
-    # last full rebuild (run --rebuild-adjusted after every --download-corporate-actions).
-    official, _official_review = read_official_events(session, symbols=symbols)
-    new_events = build_events(official, combined_df, overrides=load_adjustment_overrides())
-    material_events = new_events[
-        (new_events["date"] >= min_date) & (new_events["ratio_kind"] == "material")
-    ]
-
-    if not material_events.empty:
-        affected_symbols = material_events["symbol"].unique().tolist()
-        logger.info(
-            "New material corporate actions detected for symbols: %s. Triggering full rebuild.",
-            affected_symbols,
-        )
-        return rebuild_adjusted(symbols=affected_symbols, session=session, engine=engine)
-
-    # No new corporate actions: set adj_* = raw
-    days = work_new["date"].dt.date.tolist()
-    records = [
-        {"b_symbol": sym, "b_date": day} for sym, day in zip(work_new["symbol"], days, strict=True)
-    ]
-    with use_session(session) as s:
-        run_in_batches(s, COPY_RAW_TO_ADJUSTED_SQL, records)
-    return len(records)
-
-
-def adjust_rows_with_missing_adjusted(session: Session) -> int:
-    """Fully re-adjust every symbol that has any row with adj_close NULL; return rows updated.
-
-    Why: if a daily update failed after loading prices, those rows keep NULL adj_* and the
-    next run sees "no new dates", so nothing would ever fix them. A full per-symbol rebuild
-    (not adj = raw) is used because the old rows may lie before a split.
-    """
-    symbols = list(
-        session.scalars(
-            select(DailyPrice.symbol).where(DailyPrice.adj_close.is_(None)).distinct()
         ).all()
-    )
-    if not symbols:
-        return 0
-    logger.warning("%d symbols have rows with missing adjusted prices; re-adjusting.", len(symbols))
-    return rebuild_adjusted(symbols=symbols, session=session)
+    return pd.DataFrame(rows, columns=["symbol", "date"])
+
+
+def sync_adj_factors(session: Session, events: pd.DataFrame) -> int:
+    """Make ``adj_factors`` equal to ``events``, touching only what changed. Returns rows changed.
+
+    Why only what changed: a change in this table makes the indicator cache rebuild, so an
+    unchanged event must keep its row (and its ``detected_at``).
+    """
+    wanted = {
+        (ev["symbol"], ev["date"]): (round(float(ev["factor"]), 8), ev["ratio_kind"])
+        for ev in events.to_dict("records")
+    }
+    existing = {
+        (row.symbol, row.date): (round(float(row.factor), 8), row.ratio_kind)
+        for row in session.scalars(select(AdjFactor)).all()
+    }
+    gone = [key for key in existing if key not in wanted]
+    new_or_changed = [key for key, value in wanted.items() if existing.get(key) != value]
+    for symbol, day in gone:
+        session.execute(delete(AdjFactor).where(AdjFactor.symbol == symbol, AdjFactor.date == day))
+    now = datetime.now().replace(microsecond=0)
+    records = [
+        {
+            "symbol": symbol,
+            "date": day,
+            "factor": wanted[(symbol, day)][0],
+            "ratio_kind": wanted[(symbol, day)][1],
+            "detected_at": now,
+        }
+        for symbol, day in new_or_changed
+    ]
+    if records:
+        upsert_rows(session, AdjFactor, records, index_elements=["symbol", "date"])
+    return len(gone) + len(new_or_changed)
+
+
+def refresh_adjustment_events(
+    session: Session | None = None, overrides_path: Path | None = None
+) -> int:
+    """Rebuild the events that adjust prices and store them in ``adj_factors``.
+
+    Adjusted prices themselves are never stored: ``src.etl.adjusted_prices`` computes them from
+    raw prices and these events. Official events (``corporate_actions``) plus the owner's
+    overrides (``config/adjustment_overrides.csv``, the final word) make the events; events
+    outside a stock's price history (future ex-dates) are skipped. Cheap: it reads each
+    symbol's first and last day, not the prices. Returns how many ``adj_factors`` rows changed.
+    """
+    overrides = load_adjustment_overrides(overrides_path)
+    with use_session(session) as s:
+        official, _review = read_official_events(s)
+        span = price_span_frame(s, overrides["symbol"].unique().tolist())
+        events = build_events(official, span, overrides=overrides)
+        changed = sync_adj_factors(s, events)
+    logger.info("Adjustment events refreshed: %d events, %d rows changed.", len(events), changed)
+    return changed
+
+
+def write_adjustment_reports(
+    session: Session | None = None, overrides_path: Path | None = None
+) -> None:
+    """Write the review reports: applied events, unexplained big jumps and big gaps.
+
+    Report only, nothing is changed. It reads every stored price, so it takes a few minutes;
+    run it with ``--adjustment-reports`` when you want to look, not on every update.
+    """
+    with use_session(session) as s:
+        prices, total_symbols, trading_days = read_prices(s.connection(), None)
+        if prices.empty:
+            logger.info("No prices to report on.")
+            return
+        events, official_review = load_events(s, prices, None, overrides_path)
+        review = find_unexplained_jumps(
+            prices,
+            events,
+            official_review,
+            global_trading_days=trading_days,
+            total_db_symbols=total_symbols,
+        )
+        gaps = find_big_gaps(prices, events, official_review, global_trading_days=trading_days)
+    save_events_report(events, review_df=review, gaps_df=gaps)
+    write_continuity_report(session)

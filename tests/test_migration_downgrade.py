@@ -143,11 +143,37 @@ def test_011_creates_jump_flags_and_the_downgrade_removes_only_it(tmp_path):
             )
         )
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "37ede384599a")  # 011
     assert "jump_flags" in set(inspect(engine).get_table_names())
 
     command.downgrade(cfg, "-1")
     assert "jump_flags" not in set(inspect(engine).get_table_names())
     with engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM daily_prices")).scalar() == 1
+    command.upgrade(cfg, "head")  # upgrade -> downgrade -> upgrade works (the CI sequence)
+
+
+def test_012_drops_the_stored_adjusted_columns_and_the_downgrade_adds_them_back_empty(tmp_path):
+    cfg, url = _alembic_config(tmp_path, "test_012.db")
+    command.upgrade(cfg, "37ede384599a")  # 011
+    engine = create_engine(url)
+    columns = lambda: {c["name"] for c in inspect(engine).get_columns("daily_prices")}  # noqa: E731
+    assert {"adj_open", "adj_high", "adj_low", "adj_close", "adj_volume"} <= columns()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO daily_prices (symbol, date, series, close, adj_close) "
+                "VALUES ('TEST', '2024-01-01', 'EQ', 100.0, 50.0)"
+            )
+        )
+
+    command.upgrade(cfg, "head")
+    assert not {"adj_open", "adj_high", "adj_low", "adj_close", "adj_volume"} & columns()
+    with engine.connect() as conn:  # the raw price is untouched
+        assert conn.execute(text("SELECT close FROM daily_prices")).scalar() == 100.0
+
+    command.downgrade(cfg, "-1")
+    assert {"adj_open", "adj_high", "adj_low", "adj_close", "adj_volume"} <= columns()
+    with engine.connect() as conn:  # added back empty
+        assert conn.execute(text("SELECT adj_close FROM daily_prices")).scalar() is None
     command.upgrade(cfg, "head")  # upgrade -> downgrade -> upgrade works (the CI sequence)

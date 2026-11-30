@@ -192,6 +192,11 @@ CROSSCHECK_WINDOW_DAYS: int = 365
 # away from NSE's official number.
 CROSSCHECK_TOLERANCE_PCT: float = 1.0
 
+# Continuity check of applied adjustment events: an event is listed when the ADJUSTED price still
+# moves more than this on its ex-day (0.22 = just above a 20% circuit limit, so a split followed
+# by a normal upper-circuit day is not listed).
+CONTINUITY_MAX_MOVE: float = 0.22
+
 # NSE keeps main-board and SME stocks in separate corporate-action lists. Both are needed: with
 # only "equities" every SME split and bonus (ENSER, CHAVDA, REMUS ...) was missing.
 CORP_ACTIONS_INDEXES: tuple[str, ...] = ("equities", "sme")

@@ -21,10 +21,15 @@ from src.etl.adjust import (
     find_big_gaps,
     find_unexplained_jumps,
     read_official_events,
-    rebuild_adjusted,
+    refresh_adjustment_events,
 )
 from src.ingestion import nse_files
-from tests.official_actions import add_official_action, add_prices, add_rights_action
+from tests.official_actions import (
+    add_official_action,
+    add_prices,
+    add_rights_action,
+    adjusted_closes,
+)
 
 
 @pytest.fixture
@@ -45,7 +50,7 @@ def test_events_filtered_to_active_symbols(session: Session) -> None:
     # Inactive/delisted symbol with no stored prices
     add_official_action(session, "DELISTED_XYZ", date(2024, 1, 2), factor=0.5)
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
 
     # Only RELIANCE should have an entry in adj_factors
     factors = session.scalars(select(AdjFactor)).all()
@@ -75,18 +80,11 @@ def test_event_under_former_name_applies_to_renamed_stock(session: Session) -> N
     # Corporate action filed under OLD on 2024-01-03 (split 2:1 -> factor 0.5)
     add_official_action(session, "OLD", date(2024, 1, 3), factor=0.5)
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
 
-    # Check adjusted close for OLD rows
-    old_rows = session.scalars(
-        select(DailyPrice).where(DailyPrice.symbol == "OLD").order_by(DailyPrice.date)
-    ).all()
-    assert len(old_rows) == 3
-    # Rows before 2024-01-03 were 200.0 -> adjusted by 0.5 to 100.0
-    assert float(old_rows[0].adj_close) == 100.0
-    assert float(old_rows[1].adj_close) == 100.0
-    # Row on 2024-01-03 was 100.0 -> unadjusted (100.0)
-    assert float(old_rows[2].adj_close) == 100.0
+    # Rows before 2024-01-03 were 200.0 -> adjusted by 0.5 to 100.0; the row on 2024-01-03 was
+    # 100.0 -> unadjusted (100.0)
+    assert adjusted_closes(session, "OLD") == [100.0, 100.0, 100.0]
 
 
 def test_split_factor_exact(session: Session) -> None:
@@ -101,14 +99,9 @@ def test_split_factor_exact(session: Session) -> None:
 
     add_official_action(session, "SPLITCO", days[2], factor=0.2)
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
 
-    rows = session.scalars(
-        select(DailyPrice).where(DailyPrice.symbol == "SPLITCO").order_by(DailyPrice.date)
-    ).all()
-    assert float(rows[0].adj_close) == 100.0
-    assert float(rows[1].adj_close) == 100.0
-    assert float(rows[2].adj_close) == 100.0
+    assert adjusted_closes(session, "SPLITCO") == [100.0, 100.0, 100.0]
 
 
 def test_raw_close_unchanged_after_rebuild(session: Session) -> None:
@@ -121,7 +114,7 @@ def test_raw_close_unchanged_after_rebuild(session: Session) -> None:
         for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
     ]
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
 
     after = [
         (r.open, r.high, r.low, r.close, r.volume)
@@ -129,12 +122,8 @@ def test_raw_close_unchanged_after_rebuild(session: Session) -> None:
     ]
 
     assert before == after
-    # But adj_close changed
-    adj_closes = [
-        float(r.adj_close)
-        for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
-    ]
-    assert adj_closes == [60.0, 62.5, 60.0]
+    # But the adjusted close is not the raw close
+    assert adjusted_closes(session) == [60.0, 62.5, 60.0]
 
 
 def test_override_apply_and_ignore_still_win(session: Session, tmp_path: Path) -> None:
@@ -148,22 +137,20 @@ def test_override_apply_and_ignore_still_win(session: Session, tmp_path: Path) -
         "symbol,date,action,factor,reason\nOV_TEST,2024-01-03,ignore,,owner canceled\n",
         encoding="utf-8",
     )
-    rebuild_adjusted(session=session, overrides_path=overrides_file)
+    refresh_adjustment_events(session=session, overrides_path=overrides_file)
     session.expire_all()
 
-    rows = session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
     # Unadjusted because ignored
-    assert float(rows[0].adj_close) == 100.0
+    assert adjusted_closes(session)[0] == 100.0
 
     # 2. 'apply' override forces a specific factor (e.g. 0.2 instead of 0.5)
     overrides_file.write_text(
         "symbol,date,action,factor,reason\nOV_TEST,2024-01-03,apply,0.2,owner custom factor\n",
         encoding="utf-8",
     )
-    rebuild_adjusted(session=session, overrides_path=overrides_file)
+    refresh_adjustment_events(session=session, overrides_path=overrides_file)
     session.expire_all()
-    rows = session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
-    assert float(rows[0].adj_close) == 20.0
+    assert adjusted_closes(session)[0] == 20.0
 
 
 def test_crosscheck_flags_difference_over_tolerance_and_does_not_modify_prices(
@@ -187,7 +174,7 @@ def test_crosscheck_flags_difference_over_tolerance_and_does_not_modify_prices(
 
     # Record DB state before crosscheck
     before_prices = [
-        (r.open, r.high, r.low, r.close, r.adj_close)
+        (r.open, r.high, r.low, r.close, r.volume)
         for r in session.scalars(select(DailyPrice)).all()
     ]
 
@@ -202,7 +189,7 @@ def test_crosscheck_flags_difference_over_tolerance_and_does_not_modify_prices(
 
     # Verify DB prices were not touched at all
     after_prices = [
-        (r.open, r.high, r.low, r.close, r.adj_close)
+        (r.open, r.high, r.low, r.close, r.volume)
         for r in session.scalars(select(DailyPrice)).all()
     ]
     assert before_prices == after_prices
@@ -312,13 +299,10 @@ def test_our_levels_ignore_events_after_the_check_date(session: Session) -> None
     """NSE's file is adjusted as of its own date: a later split must not change our level.
 
     Raw high 100 on 1 Nov; a 1:2 split (factor 0.5) on 20 Nov is AFTER the check date 10 Nov,
-    so the as-of level stays 100 (the stored adj_high would be 50).
+    so the as-of level stays 100 (adjusted to today it would be 50).
     """
     add_prices(session, "LATE", [100.0, 90.0], start=date(2024, 11, 1))
     _add_factor(session, "LATE", date(2024, 11, 20), 0.5)
-    for row in session.scalars(select(DailyPrice).where(DailyPrice.symbol == "LATE")):
-        row.adj_high, row.adj_low = row.high / 2, row.low / 2  # adjusted to today
-    session.flush()
 
     levels = our_levels(session, date(2024, 11, 10))
 
@@ -352,11 +336,9 @@ def test_rights_issue_lowers_earlier_adjusted_prices_like_nse(session: Session) 
     days = add_prices(session, "RIGHTCO", [100.0, 100.0, 90.0], start=date(2024, 5, 1))
     add_rights_action(session, "RIGHTCO", days[2], "Rights 1:4 @ Premium Rs 50/-")
 
-    rebuild_adjusted(session=session)
+    refresh_adjustment_events(session=session)
 
-    closes = [
-        float(r.adj_close) for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date))
-    ]
+    closes = adjusted_closes(session)
     assert closes == pytest.approx([92.0, 92.0, 90.0])
     raw = [float(r.close) for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date))]
     assert raw == [100.0, 100.0, 90.0]  # raw prices are never touched

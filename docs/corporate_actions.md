@@ -139,7 +139,7 @@ Expected: HARDWYN on 2023-06-05 has `factor` 0.075 (split 10 to 1 = 0.1, bonus 1
 
 ## How the adjustment uses it
 
-`python run_pipeline.py --rebuild-adjusted` (`src/etl/adjust.py`) works in four steps:
+`refresh_adjustment_events` (`src/etl/adjust.py`, run by `--update` and `--refresh-cache`) works in four steps:
 
 1. `read_official_events` reads the exact events above. An empty table stops the command
    ("run --download-corporate-actions").
@@ -148,14 +148,16 @@ Expected: HARDWYN on 2023-06-05 has `factor` 0.075 (split 10 to 1 = 0.1, bonus 1
    from before the stock's first stored price.
 3. The owner's `config/adjustment_overrides.csv` is applied last and always wins
    (`apply` an exact factor, `ignore` an official event).
-4. `cumulative_factors` multiplies every older price by the factors after it.
+4. The events are stored in `adj_factors` (only rows that changed). When the indicator cache is
+   built, `adjusted_prices` (`src/etl/adjusted_prices.py`) multiplies every older price by the
+   factors after it. Adjusted prices are never stored in `daily_prices`.
 
 Prices are never used to guess a ratio. `find_unexplained_jumps` only writes a review list
 (`reports/adj_events_uncertain.csv`): big overnight moves that no applied event explains, with
 a `reason` and an `implied_factor` hint. If a real split is on that list, NSE's data lacks it:
-add an `apply` row to the overrides file and rebuild.
+add an `apply` row to the overrides file and run `--refresh-cache`.
 
-Run `--rebuild-adjusted` after every `--download-corporate-actions`.
+A new event takes effect on the next `--update` (or `--refresh-cache`).
 
 ## NSE changes formats: how we stay safe
 

@@ -22,13 +22,14 @@ from sqlalchemy.orm import sessionmaker
 from src.common.trading_calendar import BENCHMARK, load_non_trading_days
 from src.computation.indicators.calculator import sma
 from src.db.models import Base, BenchmarkPrice, DailyPrice
-from src.etl.adjust import cumulative_factors, rebuild_adjusted
+from src.etl.adjust import refresh_adjustment_events
+from src.etl.adjusted_prices import cumulative_factors
 from src.ingestion.benchmark import (
     NSEIndexSource,
     load_benchmark_range,
 )
 from src.ingestion.nse_files import NoFile
-from tests.official_actions import add_official_action
+from tests.official_actions import add_official_action, adjusted_frame
 
 
 @pytest.fixture
@@ -190,11 +191,11 @@ def test_historical_session_gets_adjusted_for_subsequent_split(sqlite_db, tmp_pa
     """A historical session inserted before a later split must receive the split factor.
 
     Stock with a 2:1 split on 2025-02-04 (NSE PrevClose already adjusted to 50 on the ex-date).
-    Insert a Saturday session on 2025-02-01 (raw close 100), then rebuild adjusted prices.
-    The Saturday adj_close must equal the neighbouring days' adj_close (50), not raw 100.
+    Insert a Saturday session on 2025-02-01 (raw close 100), then refresh the events.
+    The Saturday ADJUSTED close must equal the neighbouring days' adjusted close (50), not raw 100.
     >= 30 flat filler symbols are seeded so the market-wide event guard does not trigger.
     """
-    engine, session_factory = sqlite_db
+    _engine, session_factory = sqlite_db
     sat_date = date(2025, 2, 1)
 
     # Dates in sequence
@@ -217,7 +218,6 @@ def test_historical_session_gets_adjusted_for_subsequent_split(sqlite_db, tmp_pa
                         close=100.0,
                         prev_close=100.0,
                         volume=1000,
-                        adj_close=100.0,
                     )
                 )
 
@@ -233,7 +233,6 @@ def test_historical_session_gets_adjusted_for_subsequent_split(sqlite_db, tmp_pa
                 close=100.0,
                 prev_close=100.0,
                 volume=10000,
-                adj_close=50.0,
             )
         )
         session.add(
@@ -246,7 +245,6 @@ def test_historical_session_gets_adjusted_for_subsequent_split(sqlite_db, tmp_pa
                 close=100.0,
                 prev_close=100.0,
                 volume=10000,
-                adj_close=50.0,
             )
         )
         session.add(
@@ -259,7 +257,6 @@ def test_historical_session_gets_adjusted_for_subsequent_split(sqlite_db, tmp_pa
                 close=50.0,
                 prev_close=50.0,
                 volume=20000,
-                adj_close=50.0,
             )
         )
         # The official list: SPLIT_STOCK had a 2:1 split with ex-date Tuesday
@@ -295,29 +292,18 @@ def test_historical_session_gets_adjusted_for_subsequent_split(sqlite_db, tmp_pa
         finally:
             session.close()
 
-    with (
-        patch("src.common.db.get_db", _get_test_db),
-        patch("src.etl.adjust.default_engine", engine),
-    ):
-        rebuild_adjusted(symbols=["SPLIT_STOCK"])
+    with patch("src.common.db.get_db", _get_test_db):
+        refresh_adjustment_events()
 
-        # Check all 4 days of SPLIT_STOCK in daily_prices
         with session_factory() as session:
-            rows = (
-                session.query(DailyPrice)
-                .filter_by(symbol="SPLIT_STOCK")
-                .order_by(DailyPrice.date)
-                .all()
-            )
-            assert len(rows) == 4
-            dates_found = [r.date for r in rows]
-            assert dates_found == [fri_date, sat_date, mon_date, tue_date]
+            adjusted = adjusted_frame(session)
+            rows = adjusted[adjusted["symbol"] == "SPLIT_STOCK"].reset_index(drop=True)
+            assert rows["date"].tolist() == [fri_date, sat_date, mon_date, tue_date]
 
-            sat_row = next(r for r in rows if r.date == sat_date)
-            # Raw close is 100.0
-            assert sat_row.close == 100.0
-            # Due to rebuild_adjusted, Saturday row gets the 0.5 split factor
-            # It must equal neighbouring days' adj_close of 50.0, NOT raw 100.0!
-            assert sat_row.adj_close == 50.0
-            for r in rows:
-                assert r.adj_close == 50.0
+            sat_row = rows[rows["date"] == sat_date].iloc[0]
+            # The Saturday session was stored raw (close 100) AFTER the split; the adjusted price
+            # still gets the 0.5 factor, so it equals the neighbouring days' adjusted close (50).
+            raw_sat = session.query(DailyPrice).filter_by(symbol="SPLIT_STOCK", date=sat_date).one()
+            assert raw_sat.close == 100.0
+            assert sat_row["close"] == 50.0
+            assert (rows["close"] == 50.0).all()

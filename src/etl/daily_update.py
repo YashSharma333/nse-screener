@@ -1,7 +1,7 @@
 """
 Daily routine: ``python run_pipeline.py --update``
 ==================================================
-``run_daily_update()`` runs eight steps in strict order and stops at the first failure.
+``run_daily_update()`` runs seven steps in strict order and stops at the first failure.
 Each step is one plain function ``step_xxx(session, ctx)`` further down this file.
 
 Steps in order:
@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
-import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -61,7 +60,6 @@ class DailyUpdateSummary:
     new_symbols: list[str] = field(default_factory=list)
     renamed_symbols: list[tuple[str, str]] = field(default_factory=list)
     dropped_symbols: list[str] = field(default_factory=list)
-    adjusted_rows: int = 0
     bogus_sessions_flagged: int = 0
     price_gaps: list[date] = field(default_factory=list)
     benchmark_rows_saved: int = 0
@@ -99,7 +97,6 @@ class DailyUpdateSummary:
             f"• Symbol renames tracked   : {renamed_str}\n"
             f"• Inactive/dropped symbols : {dropped_str}\n"
             f"• Benchmark rows saved     : {self.benchmark_rows_saved:,}\n"
-            f"• Adjusted rows recomputed : {self.adjusted_rows:,}\n"
             f"• Bogus sessions flagged   : {self.bogus_sessions_flagged} (report only, 0 deleted)\n"
             f"• Price gaps remaining     : {len(self.price_gaps)} (see reports/price_gaps.csv)\n"
             f"• Warnings & notices:\n{warn_str}\n"
@@ -327,56 +324,44 @@ def step_check_jump_flags(s: Session, ctx: UpdateContext) -> dict[str, Any]:
     return result
 
 
-def step_adjust_prices(s: Session, ctx: UpdateContext) -> dict[str, Any]:
-    """Adjust the new price rows, and repair rows an earlier failed run left unadjusted."""
-    from src.etl.adjust import adjust_new_rows, adjust_rows_with_missing_adjusted
-
-    updated = 0
-    if ctx.summary.new_dates:
-        new_rows = s.scalars(
-            select(DailyPrice).where(DailyPrice.date.in_(ctx.summary.new_dates))
-        ).all()
-        if new_rows:
-            frame = pd.DataFrame(
-                [
-                    {
-                        "symbol": r.symbol,
-                        "date": r.date,
-                        "open": float(r.open) if r.open is not None else None,
-                        "high": float(r.high) if r.high is not None else None,
-                        "low": float(r.low) if r.low is not None else None,
-                        "close": float(r.close) if r.close is not None else None,
-                        "volume": int(r.volume) if r.volume is not None else None,
-                    }
-                    for r in new_rows
-                ]
-            )
-            updated = adjust_new_rows(frame, session=s)
-            logger.info("Adjusted new price rows: %d rows updated.", updated)
-    else:
-        logger.info("No new price dates loaded.")
-
-    updated += adjust_rows_with_missing_adjusted(s)
-    ctx.summary.adjusted_rows = updated
-    return {"updated_rows": updated}
-
-
-# Every step takes (session, ctx) so the loop can call them alike; this one needs neither.
 def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, Any]:  # noqa: ARG001
-    """Rebuild the indicator cache if it is stale (new date, new factors, new schema)."""
+    """Refresh the applied events, then rebuild the indicator cache if it is stale.
+
+    Adjusted prices are computed from raw prices and ``adj_factors`` when the cache is built, so
+    the events come first: a new split or rights issue changes ``adj_factors`` and that makes
+    the cache rebuild. Nothing is stored in ``daily_prices``. The events are then checked for
+    continuity (report only, ``reports/adj_continuity.csv``).
+    """
     from src.db.data_service import load_indicator_snapshot
+    from src.etl.adjust import refresh_adjustment_events
+    from src.etl.continuity import write_continuity_report
+
+    events_changed = refresh_adjustment_events(s)
+    odd_events = write_continuity_report(s)
+    if odd_events:
+        logger.warning(
+            "%d adjustment event(s) still jump on their ex-day after adjusting: see "
+            "reports/adj_continuity.csv.",
+            odd_events,
+        )
 
     logger.info("Checking indicator cache freshness / rebuilding if stale...")
     snapshot, _full, is_live, message = load_indicator_snapshot(force_refresh=False)
     logger.info("Indicator cache check complete: %d snapshot rows (%s).", len(snapshot), message)
-    return {"snapshot_len": len(snapshot), "is_live": is_live, "message": message}
+    return {
+        "snapshot_len": len(snapshot),
+        "is_live": is_live,
+        "message": message,
+        "events_changed": events_changed,
+        "continuity_events": odd_events,
+    }
 
 
 def run_daily_update(
     session: Session | None = None,
     today: date | None = None,
 ) -> DailyUpdateSummary:
-    """Run the eight steps in order; stop at the first failure with a DailyUpdateError.
+    """Run the seven steps in order; stop at the first failure with a DailyUpdateError.
 
     ``session`` is optional (a session is opened when missing); ``today`` is the last day
     to try (default: date.today()). Tests replace ``nse_files.fetch`` to stay offline.
@@ -390,7 +375,6 @@ def run_daily_update(
         ("check_bogus_sessions", step_check_bogus_sessions),
         ("refresh_benchmarks", step_refresh_benchmarks),
         ("check_jump_flags", step_check_jump_flags),
-        ("adjust_prices", step_adjust_prices),
         ("rebuild_indicator_cache", step_rebuild_indicator_cache),
     ]
     with use_session(session) as s:

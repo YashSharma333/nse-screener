@@ -34,7 +34,7 @@ ACTION_FLAGS = [
     "--load-prices",
     "--load-mcap",
     "--download-corporate-actions",
-    "--rebuild-adjusted",
+    "--adjustment-reports",
     "--benchmarks",
     "--refresh-cache",
     "--verify-prices",

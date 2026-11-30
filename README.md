@@ -53,7 +53,7 @@ flowchart LR
 - **Safe Database Writes (`src/db/upsert.py`):** Loads rows in bounded chunks using dialect-agnostic upserts (`INSERT ... ON DUPLICATE KEY UPDATE` on MySQL, `ON CONFLICT DO UPDATE` on SQLite).
 - **Official Corporate Actions (`src/ingestion/corporate_actions.py`):** Downloads NSE's official corporate actions (exact split and bonus ratios), symbol changes and the listing master with one session and one retry method, keeps the raw responses and fails loudly if NSE changes a format. Beginner guide: [docs/corporate_actions.md](docs/corporate_actions.md).
 - **Corporate Action Adjustments (`src/etl/adjust.py`):** Applies the official split and bonus factors, enforces cross-sectional sanity checks, and vectorizes cumulative factor adjustments.
-- **Daily Routine (`src/etl/daily_update.py`):** The eight-step `--update` that keeps everything current.
+- **Daily Routine (`src/etl/daily_update.py`):** The seven-step `--update` that keeps everything current.
 - **Indicators Grouped by Nature (`src/computation/indicators/`):**
   - `price.py`: SMA, EMA, WMA, Bollinger Bands, ATR, 52-week High/Low, rolling volatility.
   - `volume.py`: Volume SMAs, volume expansion ratios, dry-up volume tests.
@@ -106,6 +106,7 @@ alembic downgrade -1
 | `008` | `a3c5e1b7d902` | `corporate_actions`, `symbol_changes` | Official NSE corporate actions (one row per action part, with exact `price_factor` for splits, bonuses and consolidations) and official symbol changes. See [docs/corporate_actions.md](docs/corporate_actions.md). |
 | `009` | `094ee0ad95bf` | `daily_prices`, `securities` | Clean raw-first schema: recreates `daily_prices` with `series`, `isin`, `market_cap` and unique `(symbol, date)` key (no `index_name`); creates `securities` master table; drops legacy `index_membership`, `stock_master`, and `symbol_alias`; empties `adj_factors`. |
 | `010` | `5e2b8c4d7a10` | legacy tables, `daily_prices.index_name` | Drops `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `index_name` (re-created empty by the old `init_db()`); downgrade restores `technical_indicators`. |
+| `012` | `cb677f447f7b` | `daily_prices` | Drops the stored `adj_open`, `adj_high`, `adj_low`, `adj_close`, `adj_volume` columns: adjusted prices are computed from raw prices and `adj_factors` (`src/etl/adjusted_prices.py`). The downgrade adds the columns back empty. |
 | `011` | `37ede384599a` | `jump_flags` | Stocks whose open gapped 20% or more from the previous close and what NSE said when asked by symbol (section 12). Nothing existing is changed. |
 
 The tables used today are `daily_prices`, `securities`, `symbol_changes`, `corporate_actions`, `adj_factors`, `jump_flags` and `benchmark_prices`. Migration 010 removed `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `daily_prices.index_name`, which only the old ETL used.
@@ -178,15 +179,14 @@ alembic upgrade head
 # Run the entire daily routine in order with fail-fast error handling
 python run_pipeline.py --update
 ```
-* **Why it exists:** One command for the whole daily routine. It runs 8 steps in sequence and stops at the first failure with a clear message naming the step:
+* **Why it exists:** One command for the whole daily routine. It runs 7 steps in sequence and stops at the first failure with a clear message naming the step:
   1. `load_prices`: day after the last loaded date up to **today** (all regular series; if NSE has not published today's file yet, the 404 is not remembered as a holiday and the next run tries again). First it retries every calendar day between the first and last stored date that has no prices and is not a confirmed non-trading day (a day that failed once, for example an HTML block page); days still missing are listed in `reports/price_gaps.csv` and counted in the summary
   2. `market_cap`: market cap for the new dates (from 2024-02-01; older dates stay NULL)
   3. `refresh_reference_data`: `EQUITY_L.csv`, `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
   4. `check_bogus_sessions`: checks only the dates loaded in this run and appends dates that look like copies of the previous day to `reports/bogus_sessions.csv`; **report only, nothing is ever deleted**
   5. `refresh_benchmarks`: NIFTY index closes for the new days (needed by the relative-strength indicators)
   6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see section 12); a failed lookup is retried next run and never stops the update
-  7. `adjust_prices`: adjusts the newly loaded rows
-  8. `rebuild_indicator_cache`: rebuilds `data/processed/indicators.parquet` when the data changed
+  7. `rebuild_indicator_cache`: first refreshes the applied events (`adj_factors`: official corporate actions plus your overrides), then rebuilds `data/processed/indicators.parquet` when the data changed
 
   The summary (new dates, rows added, symbols, warnings) is printed at the end.
 * **What it changes:** the database tables and the Parquet indicator cache. Safe to run twice: when nothing is new it does nothing.
@@ -231,9 +231,9 @@ python run_pipeline.py --download-corporate-actions --from 2024-01-01 --to 2026-
 # Health check of NSE's report formats (read-only, talks to the real NSE site)
 python scripts/check_nse_reports.py
 ```
-* **Why it exists:** Guessing split and bonus ratios from price jumps is sometimes wrong (a 2:1 split got factor 0.6 instead of 0.5). NSE publishes the exact ratios, so we download them and `--rebuild-adjusted` uses them for the price adjustment.
+* **Why it exists:** Guessing split and bonus ratios from price jumps is sometimes wrong (a 2:1 split got factor 0.6 instead of 0.5). NSE publishes the exact ratios, so we download them and the adjustment (computed when the indicator cache is built) uses them.
 * **What it downloads:** the corporate-actions API for **both NSE lists, main board (`equities`) and SME (`sme`)** (SME stocks, series SM/ST, are about a fifth of our universe and were missing before; splits, bonuses, rights, mergers, dividends ...; rights issues are adjusted with NSE's formula, see the doc), `symbolchange.csv` and `EQUITY_L.csv`. Details, the factor maths and the format-change protections are in [docs/corporate_actions.md](docs/corporate_actions.md).
-* **What it changes:** Upserts into `corporate_actions` and `symbol_changes` (safe to repeat) and writes raw files to `data/corporate_actions/` (git-ignored). It does not change any price or adjusted price by itself: run `--rebuild-adjusted` afterwards.
+* **What it changes:** Upserts into `corporate_actions` and `symbol_changes` (safe to repeat) and writes raw files to `data/corporate_actions/` (git-ignored). It does not change any price by itself; the next `--update` (or `--refresh-cache`) turns the new actions into adjusted prices.
 * **Expected output:** `Corporate actions: 22545 API rows -> 22537 stored (724 exact-factor events, 413 to review).` then `Symbol changes stored: 1080 (361 touch our securities list). Listing master rows: 2632.`
 
 ##### 6. Ingest Benchmark Indices (`--benchmarks`)
@@ -248,18 +248,22 @@ python run_pipeline.py --benchmarks --from 2020-01-01 --to 2024-12-31
 * **Why it exists:** Key quantitative strategies (such as Relative Strength / RS Ratings) compare stock performance against the broader market index (NIFTY 500).
 * **What it changes:** Inserts daily index levels into `benchmark_prices` and refreshes the indicator cache.
 
-##### 7. Recompute Corporate Action Adjustments (`--rebuild-adjusted`)
+##### 7. How prices are adjusted (`--refresh-cache`, `--adjustment-reports`)
 ```bash
-# Recompute split and bonus factors across the full price history
-python run_pipeline.py --rebuild-adjusted
+# Apply new corporate actions / overrides: refresh the events, rebuild the indicator cache
+python run_pipeline.py --refresh-cache
+
+# Write the review reports (applied events, unexplained jumps, big gaps); reads every price
+python run_pipeline.py --adjustment-reports
 ```
-* **Why it exists:** Stock splits and bonus issues create artificial price drops on unadjusted charts (RELIANCE's 1:1 bonus in 2017 looks like a 50% crash). This command recalculates adjusted prices, producing smooth, continuous price series.
-* **Where the factors come from:** only NSE's **official** corporate actions (the `corporate_actions` table, filled by `--download-corporate-actions`, see step 13). Prices are never used to guess a ratio. If the table is empty the command stops and tells you to download first. Same-day actions are multiplied (split 5:1 and bonus 1:1 on one day = 0.1). Events with an ex-date in the future, or before a stock's first stored price, are skipped.
-* **Report of unexplained price jumps (nothing is changed by it):** a big overnight move (a drop of 20% or more, or the matching rise) that no applied event explains is written to `reports/adj_events_uncertain.csv` with a `reason` (`no official action`, or `official action needs review: <type>` for rights, demergers and similar) and an `implied_factor` hint. Applied events go to `reports/adj_events_review.csv`. A day where many symbols move at once is treated as bad data and left out. A partial run (for example `--update` adjusting a few symbols) only replaces those symbols' rows in these reports; a full `--rebuild-adjusted` rewrites them completely. `--update` also re-adjusts any symbol that still has rows with missing adjusted prices.
-* **Your corrections: `config/adjustment_overrides.csv`.** Columns `symbol,date,action,factor,reason`. Use `apply` with an exact `factor` (0.5 for a 1:1 bonus, 0.2 for a 5:1 split) to add an event NSE's list lacks or to replace an official factor you know is wrong, or `ignore` to cancel an official event. Your row always wins; if your factor differs from the official one a warning is logged. A typo stops the rebuild with a clear error; a row whose date has no price is skipped with a warning. After editing, run `--rebuild-adjusted` again (it is safe to repeat).
-* **When to run it:** after every `--download-corporate-actions` (the daily `--update` only adjusts the newly loaded days).
-* **What it changes:** Populates `adj_factors` and updates `adj_open`, `adj_high`, `adj_low`, `adj_close`, `adj_volume` in `daily_prices` (about 2.7 million rows on a 10-year database, a few minutes). Take a backup first: `bash scripts/backup_db.sh`.
-* **Expected output:** `Saved N applied events to reports/adj_events_review.csv` and `Saved M unexplained price jumps (NOT applied) ...`.
+* **Why it exists:** Stock splits and bonus issues create artificial price drops on unadjusted charts (RELIANCE's 1:1 bonus in 2017 looks like a 50% crash). Adjusted prices fix that.
+* **Adjusted prices are never stored.** `daily_prices` holds only the raw prices NSE published. `src/etl/adjusted_prices.py` computes the adjusted price when the indicator cache is built: raw price x the factor of every event AFTER that day (volume divided by it). Today's price is the same raw and adjusted. Dividends are not adjusted (like NSE's own 52-week file). The small `adj_factors` table keeps the applied events (about 1,200 rows) for audit.
+* **Where the events come from:** only NSE's **official** corporate actions (the `corporate_actions` table, both main-board and SME lists, filled by `--download-corporate-actions`), plus rights issues priced with NSE's formula. Prices are never used to guess a ratio. If the table is empty the command stops and tells you to download first. Same-day actions are multiplied (split 5:1 and bonus 1:1 on one day = 0.1). Events with an ex-date in the future, or before a stock's first stored price, are skipped.
+* **Your corrections: `config/adjustment_overrides.csv`.** Columns `symbol,date,action,factor,reason`. Use `apply` with an exact `factor` (0.5 for a 1:1 bonus, 0.2 for a 5:1 split) to add an event NSE's list lacks or to replace an official factor you know is wrong; use `ignore` to cancel an official event. The override always wins. A row whose date has no stored price is skipped with a warning.
+* **When it runs:** the daily `--update` refreshes the events in its last step, so a new split, bonus or override takes effect on the next update. `--refresh-cache` does the same without downloading anything.
+* **What it changes:** only `adj_factors` (rows are written only when an event changed) and the Parquet indicator cache. No price in `daily_prices` is ever changed.
+* **Continuity check (every update, report only):** after the events are refreshed, each applied event is checked: the adjusted price must be about flat across its ex-day (a 2:1 split with factor 0.5 leaves no jump). Events whose adjusted ex-day move is still above `CONTINUITY_MAX_MOVE` (22%, just above a 20% circuit) are written to `reports/adj_continuity.csv` and counted in the update log. It needs no NSE data, so it covers all ten years; today it lists a handful of events worth a look (for example a rights issue that never moved the price).
+* **Reports (`--adjustment-reports`, nothing is changed by it):** `reports/adj_events_review.csv` (applied events), `reports/adj_events_uncertain.csv` (a big overnight move, a drop of 20% or more or the matching rise, that no applied event explains, with a `reason` and an `implied_factor` hint) and `reports/adj_gaps.csv` (all large overnight gaps). A day where many symbols move at once is treated as bad data and left out.
 
 ##### 8. Refresh Indicator Cache (`--refresh-cache`)
 ```bash
@@ -292,7 +296,7 @@ python run_pipeline.py --crosscheck-52w
 python run_pipeline.py --check-jump-flags
 ```
 * **Why it exists:** NSE's date-window corporate-actions download filters on ex-date, so an action that has only a **record date** (a consolidation such as CCAVENUE's, a capital reduction) never reaches us and the stock's adjusted history is wrong. Asking NSE by symbol returns it. The gap rule finds which stocks to ask about: a stock is flagged when its **open** is `JUMP_FLAG_GAP_PCT` (20%) or more away from its previous **close** (prices below `JUMP_FLAG_MIN_PRICE`, rights-entitlement tickers such as `OLIL-RE` and funds are skipped).
-* **What it changes:** adds rows to `jump_flags` (symbol, date, gap, status, times checked) and upserts any action NSE lists into `corporate_actions`; a missing ex-date is replaced by the record date. It changes no price. The first run scans the whole history (about 190 stocks to look up, a few minutes); later runs rescan the last 30 days. A flag is explained by a price-moving NSE action dated up to 45 days before the gap (stocks are often halted for weeks around a consolidation) or 10 days after it. A flag where NSE lists nothing near the gap is `no_action` (news, a thin stock, or an action NSE does not list) and is asked again every 7 days for 60 days; each run also re-judges old flags against the actions stored by then. A failed NSE lookup is retried up to 5 times. Run `--rebuild-adjusted` afterwards when it reports `found_action`.
+* **What it changes:** adds rows to `jump_flags` (symbol, date, gap, status, times checked) and upserts any action NSE lists into `corporate_actions`; a missing ex-date is replaced by the record date. It changes no price. The first run scans the whole history (about 190 stocks to look up, a few minutes); later runs rescan the last 30 days. A flag is explained by a price-moving NSE action dated up to 45 days before the gap (stocks are often halted for weeks around a consolidation) or 10 days after it. A flag where NSE lists nothing near the gap is `no_action` (news, a thin stock, or an action NSE does not list) and is asked again every 7 days for 60 days; each run also re-judges old flags against the actions stored by then. A failed NSE lookup is retried up to 5 times. The next `--update` (or `--refresh-cache`) applies what it found.
 * **Status:** `new` (not asked yet, or the ask failed), `found_action` (a price-moving action was stored), `no_action`.
 
 ##### 11. Remove ETFs / fund units (one-time, `scripts/drop_funds.py`)
@@ -331,8 +335,8 @@ python run_pipeline.py --benchmarks
 # Step 6: one --update also imports the securities list and the symbol changes
 python run_pipeline.py --update
 
-# Step 7: adjust prices from the official actions (also builds the indicator cache)
-python run_pipeline.py --rebuild-adjusted
+# Step 7: apply the official actions (refreshes the events and builds the indicator cache)
+python run_pipeline.py --refresh-cache
 ```
 
 After that, the daily `python run_pipeline.py --update` keeps everything current.

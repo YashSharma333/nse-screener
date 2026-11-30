@@ -59,9 +59,15 @@ def run_corporate_actions_command(args: argparse.Namespace) -> None:
 
 
 def refresh_indicator_cache() -> None:
-    """Rebuild the indicator Parquet cache from MySQL (no downloads)."""
-    from src.db.data_service import load_indicator_snapshot
+    """Rebuild the indicator Parquet cache from MySQL (no downloads).
 
+    First the applied events (``adj_factors``) are brought up to date from the corporate
+    actions and the owner's overrides: adjusted prices are computed from them, never stored.
+    """
+    from src.db.data_service import load_indicator_snapshot
+    from src.etl.adjust import refresh_adjustment_events
+
+    refresh_adjustment_events()
     snapshot, _full, is_live, msg = load_indicator_snapshot(force_refresh=True)
     logger.info("Indicator cache rebuilt: %d symbols, live=%s (%s)", len(snapshot), is_live, msg)
 
@@ -100,13 +106,12 @@ def run_benchmarks_command(args: argparse.Namespace) -> None:
     refresh_indicator_cache()
 
 
-def run_rebuild_adjusted_command(args: argparse.Namespace) -> None:
-    """Run --rebuild-adjusted: recompute adjusted prices, then refresh the cache."""
-    from src.etl.adjust import rebuild_adjusted
+def run_adjustment_reports_command(args: argparse.Namespace) -> None:
+    """Run --adjustment-reports: write the applied-events, unexplained-jump and gap reports."""
+    from src.etl.adjust import write_adjustment_reports
 
-    updated = rebuild_adjusted()
-    logger.info("Adjusted prices rebuild complete. Updated: %d rows.", updated)
-    refresh_indicator_cache()
+    write_adjustment_reports()
+    logger.info("Adjustment reports written to reports/.")
 
 
 def run_refresh_cache_command(args: argparse.Namespace) -> None:
@@ -172,11 +177,11 @@ COMMANDS: list[tuple[str, Callable[[argparse.Namespace], None], bool, str]] = [
         "use --from / --to to change it.",
     ),
     (
-        "--rebuild-adjusted",
-        run_rebuild_adjusted_command,
+        "--adjustment-reports",
+        run_adjustment_reports_command,
         False,
-        "Recompute corporate action price adjustments, update the database and refresh "
-        "the indicator cache. Run it after every corporate-actions download.",
+        "Write the review reports (applied events, unexplained big price jumps, big gaps) "
+        "to reports/. Report only; reads every price, so it takes a few minutes.",
     ),
     (
         "--benchmarks",

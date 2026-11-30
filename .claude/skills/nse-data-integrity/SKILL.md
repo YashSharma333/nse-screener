@@ -28,10 +28,10 @@ do not bring it back.
    2023-12-29, UDiFF (`BhavCopy_NSE_CM_0_0_0_<YYYYMMDD>_F_0000.csv.zip`) from 2024-01-01.
    Only series `EQ, BE, BZ, SM, ST` are stored, so `(symbol, date)` stays unique.
 5. **Raw prices are immutable.** Never update or relabel `daily_prices.symbol`, `open`,
-   `high`, `low`, `close`. Adjusted columns are rebuilt from official corporate actions
-   only (`src/etl/adjust.py`); keep its cross-sectional guard (if 90 percent or more of
+   `high`, `low`, `close`. Adjusted prices are computed from official corporate actions
+   only (`src/etl/adjust.py` builds the events, `src/etl/adjusted_prices.py` applies them, nothing is stored); keep its cross-sectional guard (if 90 percent or more of
    symbols show an action on one date, it is a data problem, not a market event). After
-   inserting historical rows, rebuild adjusted prices for the affected symbols.
+   inserting historical rows, refresh the indicator cache.
 6. **Never delete price history.** No code path may delete `daily_prices` rows. The
    bogus-session check (`src/etl/bogus_sessions.py`) only reports. If real corruption is
    ever found, ask the maintainer; the protocol is to reload from official files, not to
@@ -51,7 +51,7 @@ do not bring it back.
       the network (issue #82 was a test that did).
 - [ ] Test for a file whose inner date differs from the requested date.
 - [ ] Test that a recent 404 is not cached as non-trading.
-- [ ] Test that rows inserted before a later split get correct adjusted prices.
+- [ ] Test that rows before a later split get correct adjusted prices (`adjusted_prices` is a function of raw prices and events).
 - [ ] Nothing in the change can delete price rows.
 - [ ] README and `python run_pipeline.py --help` agree for any new flag, table or setting.
 

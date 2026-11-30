@@ -6,22 +6,19 @@ import time
 from datetime import date, timedelta
 
 import numpy as np
-import pandas as pd
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from src.db.models import Base, DailyPrice
-from src.etl.adjust import adjust_new_rows, rebuild_adjusted
-from tests.official_actions import add_official_action
+from src.db.models import Base
+from src.etl.adjust import refresh_adjustment_events
+from tests.official_actions import add_official_action, adjusted_frame
 
 
 def test_adjust_benchmark_sqlite_timing():
-    """Benchmark full rebuild and daily incremental time on SQLite.
+    """Time the events refresh and the adjusted-price calculation on 1,250,000 rows (SQLite).
 
-    Creates a synthetic dataset of 500 symbols x 2500 days (1,250,000 rows).
-    Measures:
-    1. Full rebuild execution time
-    2. Incremental adjust_new_rows execution time for a new day
+    Synthetic dataset of 500 symbols x 2500 days. Adjusted prices are computed, never stored, so
+    the work is: refresh the events (reads only each symbol's first and last day) and apply them.
     """
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
@@ -65,20 +62,14 @@ def test_adjust_benchmark_sqlite_timing():
                     float(c),
                     float(prev_c),
                     10000,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
                 )
             )
 
     cursor.executemany(
         """
         INSERT INTO daily_prices (
-            symbol, date, open, high, low, close, prev_close, volume,
-            adj_open, adj_high, adj_low, adj_close, adj_volume
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            symbol, date, open, high, low, close, prev_close, volume
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         records,
     )
@@ -90,40 +81,23 @@ def test_adjust_benchmark_sqlite_timing():
             add_official_action(session, sym, dates[1000], factor=0.5)
         session.commit()
 
-        # Measure full rebuild time
         t0 = time.perf_counter()
-        updated_count = rebuild_adjusted(session=session, engine=engine)
+        changed = refresh_adjustment_events(session=session)
         session.commit()
-        time.perf_counter() - t0
+        events_seconds = time.perf_counter() - t0
+        assert changed == len(split_symbols)
 
-        assert updated_count > 0, "Expected updated rows in full rebuild"
+        t1 = time.perf_counter()
+        adjusted = adjusted_frame(session)
+        adjust_seconds = time.perf_counter() - t1
 
-        # Measure incremental time for 500 new rows on day n_days + 1
-        new_date = start_date + timedelta(days=n_days + 1)
-        new_rows = [
-            {
-                "symbol": sym,
-                "date": new_date,
-                "open": 100.0,
-                "high": 101.0,
-                "low": 99.0,
-                "close": 100.0,
-                "prev_close": 100.0,
-                "volume": 10000,
-            }
-            for sym in symbols
-        ]
-        # Insert into DB first
-        for r in new_rows:
-            session.add(DailyPrice(**r))
-        session.commit()
-
-        new_df = pd.DataFrame(new_rows)
-        t_inc_start = time.perf_counter()
-        inc_count = adjust_new_rows(new_df, session=session, engine=engine)
-        session.commit()
-        time.perf_counter() - t_inc_start
-
-        assert inc_count == n_symbols
-
-        # Print metrics for PR reporting
+        # Rows before the split (day 1000) are halved (raw 100 -> 50); the rest and every other
+        # symbol are unchanged. (The synthetic raw price returns to 100 after the split day.)
+        split_rows = adjusted[adjusted["symbol"] == symbols[0]].reset_index(drop=True)
+        assert split_rows["close"].iloc[0] == 50.0
+        assert split_rows["close"].iloc[2000] == 100.0
+        assert adjusted[adjusted["symbol"] == symbols[10]]["close"].nunique() == 1
+        print(  # noqa: T201
+            f"events refresh {events_seconds:.2f}s, adjusted prices for {len(adjusted):,} rows "
+            f"{adjust_seconds:.2f}s"
+        )
