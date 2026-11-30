@@ -99,7 +99,7 @@ def test_refresh_cache_exits_1_when_the_build_gives_no_rows(monkeypatch, caplog)
     monkeypatch.setattr("src.etl.adjust.refresh_adjustment_events", lambda **kwargs: 0)
     monkeypatch.setattr(
         "src.db.data_service.load_indicator_snapshot",
-        lambda force_refresh=False: (empty, empty, False, "MySQL offline"),
+        lambda **kwargs: (empty, empty, False, "MySQL offline"),
     )
     monkeypatch.setattr(run_pipeline, "setup_logging", lambda: None)
 

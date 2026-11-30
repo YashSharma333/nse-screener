@@ -361,7 +361,10 @@ def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, An
     from src.db.data_service import CacheBuildError, load_indicator_snapshot
 
     logger.info("Checking indicator cache freshness / rebuilding if stale...")
-    snapshot, _full, is_live, message = load_indicator_snapshot(force_refresh=False)
+    # snapshot_only: a fresh cache is read for its newest day only, never whole (issue #166)
+    snapshot, _full, is_live, message = load_indicator_snapshot(
+        force_refresh=False, snapshot_only=True
+    )
     if snapshot.empty:
         # An empty build used to be recorded as success (issue #164).
         raise CacheBuildError(f"The indicator cache has no rows ({message}).")

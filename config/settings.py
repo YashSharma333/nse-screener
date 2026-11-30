@@ -283,3 +283,8 @@ DATA_HEALTH_SAMPLE_ROWS: int = 5
 # (src/ingestion/securities.py refresh_security_status). The data health report uses the same
 # window to call a symbol "still trading".
 SECURITY_ACTIVE_TRADING_DAYS: int = 10
+
+# The indicator cache is built this many stocks at a time (src/db/data_service.py), so memory stays
+# near one batch instead of the whole window. Measured on the real data (1 Dec 2026): one go 3.3 GB;
+# 250 stocks 705 MB; 50 stocks 347 MB, all in about 46 s (issue #166).
+CACHE_BUILD_BATCH_SYMBOLS: int = 50

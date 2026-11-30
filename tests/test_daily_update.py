@@ -484,14 +484,15 @@ def test_events_are_refreshed_before_the_cache_checks_freshness_without_forcing(
         ),
         patch(
             "src.db.data_service.load_indicator_snapshot",
-            side_effect=lambda force_refresh: (
-                calls.append(f"cache:{force_refresh}") or (snapshot, snapshot, True, "live")
+            side_effect=lambda force_refresh, snapshot_only: (
+                calls.append(f"cache:{force_refresh}:{snapshot_only}")
+                or (snapshot, snapshot, True, "live")
             ),
         ),
     ):
         summary = run_daily_update(session=sqlite_session, today=TODAY)
 
-    assert calls == ["events", "continuity", "cache:False"]
+    assert calls == ["events", "continuity", "cache:False:True"]  # never forced, newest day only
     assert summary.step_results["refresh_adjustment_events"] == {
         "events_changed": 3,
         "continuity_events": 2,
@@ -541,7 +542,7 @@ def test_cache_build_sees_the_events_refreshed_in_the_same_run(
         session.flush()  # written, not committed: the update loop must commit it
         return 1
 
-    def build_cache_through_own_connection(force_refresh: bool = False):
+    def build_cache_through_own_connection(**kwargs):
         with engine.connect() as other_connection:
             events_seen_by_cache.append(other_connection.scalar(select(func.count(AdjFactor.id))))
         return pd.DataFrame({"symbol": ["SPLITCO"]}), pd.DataFrame(), True, "built"
@@ -565,7 +566,7 @@ def test_cache_step_fails_when_the_build_gives_no_rows(
     empty = pd.DataFrame()
     monkeypatch.setattr(
         "src.db.data_service.load_indicator_snapshot",
-        lambda force_refresh=False: (empty, empty, False, "MySQL offline"),
+        lambda **kwargs: (empty, empty, False, "MySQL offline"),
     )
 
     with pytest.raises(DailyUpdateError) as stopped:

@@ -102,10 +102,12 @@ def test_cache_invalidation_reasons(tmp_path: Path):
         patch("src.db.data_service.check_connection", return_value=True),
         patch("src.db.data_service.get_db_cache_metadata", return_value=base_meta),
         patch(
-            "src.db.data_service.load_raw_market_data", return_value=(pd.DataFrame(), True, "empty")
-        ),
+            "src.db.data_service._build_cache_in_batches",
+            return_value=(pd.DataFrame(), 0, "empty"),
+        ) as rebuild,
     ):
         _, _, _, msg = load_indicator_snapshot(cache_path=cache_file)
+        rebuild.assert_called_once()  # the stale cache really is rebuilt
         # Should not hit cache because schema version is old
         assert "Parquet Cache" not in msg
 
@@ -115,10 +117,12 @@ def test_cache_invalidation_reasons(tmp_path: Path):
         patch("src.db.data_service.check_connection", return_value=True),
         patch("src.db.data_service.get_db_cache_metadata", return_value=base_meta),
         patch(
-            "src.db.data_service.load_raw_market_data", return_value=(pd.DataFrame(), True, "empty")
-        ),
+            "src.db.data_service._build_cache_in_batches",
+            return_value=(pd.DataFrame(), 0, "empty"),
+        ) as rebuild,
     ):
         _, _, _, msg = load_indicator_snapshot(cache_path=cache_file)
+        rebuild.assert_called_once()  # the stale cache really is rebuilt
         assert "Parquet Cache" not in msg
 
     # 3. Benchmark max date changed
@@ -127,10 +131,12 @@ def test_cache_invalidation_reasons(tmp_path: Path):
         patch("src.db.data_service.check_connection", return_value=True),
         patch("src.db.data_service.get_db_cache_metadata", return_value=base_meta),
         patch(
-            "src.db.data_service.load_raw_market_data", return_value=(pd.DataFrame(), True, "empty")
-        ),
+            "src.db.data_service._build_cache_in_batches",
+            return_value=(pd.DataFrame(), 0, "empty"),
+        ) as rebuild,
     ):
         _, _, _, msg = load_indicator_snapshot(cache_path=cache_file)
+        rebuild.assert_called_once()  # the stale cache really is rebuilt
         assert "Parquet Cache" not in msg
 
     # 4. DB max date changed
@@ -139,10 +145,12 @@ def test_cache_invalidation_reasons(tmp_path: Path):
         patch("src.db.data_service.check_connection", return_value=True),
         patch("src.db.data_service.get_db_cache_metadata", return_value=base_meta),
         patch(
-            "src.db.data_service.load_raw_market_data", return_value=(pd.DataFrame(), True, "empty")
-        ),
+            "src.db.data_service._build_cache_in_batches",
+            return_value=(pd.DataFrame(), 0, "empty"),
+        ) as rebuild,
     ):
         _, _, _, msg = load_indicator_snapshot(cache_path=cache_file)
+        rebuild.assert_called_once()  # the stale cache really is rebuilt
         assert "Parquet Cache" not in msg
 
     # 5. Perfect match -> Cache hit!
@@ -256,19 +264,20 @@ def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> No
 
 
 def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> None:
-    """Schema version is 7; cache with version 4 triggers automatic invalidation and rebuild."""
+    """Schema version is 7; a cache with version 4 is rebuilt (for real, from a small SQLite
+    database) and its metadata then carries the new version."""
     assert INDICATORS_SCHEMA_VERSION == 7
 
-    cache_file = tmp_path / "indicators.parquet"
-    meta_file = tmp_path / "indicators.meta.json"
-
-    # Create dummy parquet cache with schema version 4
-    df_old = pd.DataFrame([{"symbol": "TCS", "date": date(2024, 1, 1), "close": 3800.0}])
-    df_old.to_parquet(cache_file)
+    cache_file = tmp_path / "cache" / "indicators.parquet"
+    meta_file = cache_file.with_suffix(".meta.json")
+    cache_file.parent.mkdir()
+    pd.DataFrame([{"symbol": "TCS", "date": date(2024, 1, 1), "close": 3800.0}]).to_parquet(
+        cache_file
+    )
     meta_file.write_text(
         json.dumps(
             {
-                "indicators_schema_version": 4,  # Old version
+                "indicators_schema_version": 4,
                 "db_max_date": "2024-01-01",
                 "indicator_history_years": 2,
             }
@@ -276,26 +285,19 @@ def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> N
         encoding="utf-8",
     )
 
-    # Call load_indicator_snapshot without force_refresh. check_connection is patched so the
-    # test never reaches a real MySQL: when one was running it read the real daily_prices and
-    # the cache was not rebuilt here (issue #149, "fails on Python 3.14" locally, green in CI).
+    # check_connection is patched so the test never reaches a real MySQL (issue #149).
+    db = _batch_world(tmp_path)
     with (
-        patch("src.db.data_service.check_connection", return_value=False),
-        patch("src.db.data_service.load_raw_market_data", return_value=(df_old, True, "live")),
-        patch("src.db.data_service.compute_market_indicators", return_value=df_old),
-        patch(
-            "src.db.data_service.get_db_cache_metadata",
-            return_value={"db_max_date": "2024-01-01"},
-        ),
+        patch("src.db.data_service.engine", db),
+        patch("src.db.data_service.check_connection", return_value=True),
     ):
         _snapshot, _full, _is_live, _msg = load_indicator_snapshot(
-            cache_path=cache_file,
-            force_refresh=False,
+            cache_path=cache_file, force_refresh=False
         )
 
-    # Read the updated metadata file
     updated_meta = json.loads(meta_file.read_text(encoding="utf-8"))
     assert updated_meta["indicators_schema_version"] == 7
+    assert "AAA" in set(pd.read_parquet(cache_file)["symbol"])  # really rebuilt
 
 
 def test_cache_keeps_market_cap_and_leaves_it_empty_before_2024_02_01(tmp_path: Path) -> None:
@@ -425,3 +427,121 @@ def test_a_database_error_while_reading_prices_stops_the_build(tmp_path: Path) -
         pytest.raises(CacheBuildError, match="daily_prices"),
     ):
         load_raw_market_data()
+
+
+def _batch_world(tmp_path: Path):
+    """A small database with the cases batching must get right (see the test docstrings)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from src.db.models import AdjFactor, Base, DailyPrice, SymbolChange
+
+    db = create_engine(f"sqlite:///{tmp_path / 'batches.db'}")
+    Base.metadata.create_all(db)
+    days = [date(2024, 3, 1) + pd.Timedelta(days=i) for i in range(40)]
+    with sessionmaker(bind=db)() as session:
+
+        def add(symbol: str, part: list, isin: str, base: float, volume: int | None = 1000):
+            for i, day in enumerate(part):
+                close = base + i
+                session.add(
+                    DailyPrice(
+                        symbol=symbol, date=day, isin=isin, open=close, high=close + 1,
+                        low=close - 1, close=close, prev_close=close, volume=volume,
+                        market_cap=1_000_000 + i,
+                    )
+                )  # fmt: skip
+
+        add("OLDNAME", days[:20], "INE123A01011", 200.0)  # renamed to NEWNAME on day 20
+        add("NEWNAME", days[20:], "INE123A01029", 100.0)  # new ISIN suffix, same issuer
+        session.add(
+            SymbolChange(old_symbol="OLDNAME", new_symbol="NEWNAME", effective_date=days[20])
+        )
+        session.add(AdjFactor(symbol="NEWNAME", date=days[30], factor=0.5))  # split after rename
+        add("MERGED", days[:15], "INE111B01011", 50.0)  # 'rename' to another issuer: not joined
+        add("ACQUIRER", days[15:], "INE999C01011", 70.0)
+        session.add(
+            SymbolChange(old_symbol="MERGED", new_symbol="ACQUIRER", effective_date=days[15])
+        )
+        add("NOVOL", days, "INE555D01011", 30.0, volume=None)  # missing volume: double column
+        add("AAA", days, "INE000E01011", 10.0)
+        session.commit()
+    return db
+
+
+def _build(db, cache_file: Path, batch: int, monkeypatch) -> tuple[pd.DataFrame, pd.DataFrame]:
+    from config import settings
+
+    monkeypatch.setattr(settings, "CACHE_BUILD_BATCH_SYMBOLS", batch)
+    with (
+        patch("src.db.data_service.engine", db),
+        patch("src.db.data_service.check_connection", return_value=True),
+    ):
+        snapshot, _full, _live, _msg = load_indicator_snapshot(
+            cache_path=cache_file, force_refresh=True, snapshot_only=True
+        )
+    built = pd.read_parquet(cache_file).sort_values(["symbol", "date"]).reset_index(drop=True)
+    return built, snapshot
+
+
+def test_a_cache_built_in_batches_equals_one_built_in_one_go(tmp_path: Path, monkeypatch) -> None:
+    """#166: batching (to save memory) must not change one value of the cache: renames joined,
+    an event under the new name adjusting old rows, an unjoined 'rename', a missing volume."""
+    db = _batch_world(tmp_path)
+    one_go, snap_one = _build(db, tmp_path / "one" / "indicators.parquet", 1000, monkeypatch)
+    batched, snap_batched = _build(db, tmp_path / "batched" / "indicators.parquet", 1, monkeypatch)
+
+    pd.testing.assert_frame_equal(batched, one_go)
+    pd.testing.assert_frame_equal(
+        snap_batched.sort_values("symbol").reset_index(drop=True),
+        snap_one.sort_values("symbol").reset_index(drop=True),
+    )
+    assert set(one_go["symbol"]) == {"AAA", "ACQUIRER", "MERGED", "NEWNAME", "NOVOL"}
+    new = one_go[one_go["symbol"] == "NEWNAME"]
+    assert len(new) == 40 and new["close"].iloc[0] == 100.0  # 200 x the later 0.5 split
+    assert one_go["volume"].dtype == "float64"  # NOVOL's missing volume, like a one-go build
+
+
+def test_the_cache_build_reads_the_database_in_small_groups(tmp_path: Path, monkeypatch) -> None:
+    """#166: never one query for every stock; a renamed stock's names always come together."""
+    import src.db.data_service as dsv
+
+    db = _batch_world(tmp_path)
+    groups: list[list[str]] = []
+    real_read = dsv._read_prices
+
+    def spy(conn, names, start, end):
+        groups.append(sorted(names))
+        return real_read(conn, names, start, end)
+
+    monkeypatch.setattr(dsv, "_read_prices", spy)
+    _build(db, tmp_path / "c" / "indicators.parquet", 2, monkeypatch)
+
+    assert max(len(g) for g in groups) <= 3  # 2 stocks; a renamed one brings its old name
+    assert any({"NEWNAME", "OLDNAME"} <= set(group) for group in groups)
+    every_name = sorted(name for group in groups for name in group)
+    assert every_name == ["AAA", "ACQUIRER", "MERGED", "NEWNAME", "NOVOL", "OLDNAME"]
+
+
+def test_a_failed_window_lookup_stops_the_build(tmp_path: Path) -> None:
+    """#171: the build used to fall back to every date (10 years in one DataFrame)."""
+    import pytest
+    from sqlalchemy import create_engine
+
+    from src.db.data_service import CacheBuildError
+
+    no_tables = create_engine(f"sqlite:///{tmp_path / 'empty.db'}")
+    with (
+        patch("src.db.data_service.engine", no_tables),
+        patch("src.db.data_service.check_connection", return_value=True),
+        pytest.raises(CacheBuildError, match="window"),
+    ):
+        load_indicator_snapshot(
+            cache_path=tmp_path / "x" / "indicators.parquet", force_refresh=True
+        )
+
+
+def test_the_cache_build_batch_size_setting() -> None:
+    from config import settings
+
+    assert settings.CACHE_BUILD_BATCH_SYMBOLS == 50

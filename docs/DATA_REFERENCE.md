@@ -324,6 +324,7 @@ INDICATOR_WARMUP_BARS = 300
 
 * **Target Window:** Indicator calculation maintains a rolling 2-year window of indicator snapshots, keeping the cache small: only the price columns and the 15 approved indicators are saved (see the before/after numbers in the CL-25 pull request).
 * **Warm-up Calculation Guarantee:** Moving averages like `sma_200` or `ema_200` require at least 200 previous trading sessions to produce valid numbers. To prevent empty (`NaN`) values on day 1 of the 2-year window, the calculator loads at least **300 warm-up bars** of historical data prior to the cutoff date, computes the saved indicators, and then filters to the 2-year window. Every single row in the cached window is 100% mathematically valid and complete!
+* **Built in batches:** the cache is built `CACHE_BUILD_BATCH_SYMBOLS` (50) stocks at a time: each batch is read, joined for renames, adjusted and computed on its own (every cached indicator looks at one stock only), saved as a temporary part, and the parts are streamed into one file that replaces the old one in a single step. All names of a renamed stock are in the same batch. Measured on the real data (1 Dec 2026): peak memory 347 MB instead of 3.3 GB in one go, about 46 s, and a cache identical to the one-go build. A failed build stops the command (exit code 1) and leaves the old cache as it was.
 
 ### 2. Sidecar Metadata & Automatic Invalidation
 

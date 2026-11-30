@@ -69,7 +69,7 @@ def refresh_indicator_cache() -> None:
     from src.etl.adjust import refresh_adjustment_events
 
     refresh_adjustment_events()
-    snapshot, _full, is_live, msg = load_indicator_snapshot(force_refresh=True)
+    snapshot, _full, is_live, msg = load_indicator_snapshot(force_refresh=True, snapshot_only=True)
     if snapshot.empty:
         raise CacheBuildError(f"The indicator cache has no rows ({msg}).")
     logger.info("Indicator cache rebuilt: %d symbols, live=%s (%s)", len(snapshot), is_live, msg)
