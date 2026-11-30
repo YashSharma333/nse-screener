@@ -106,8 +106,9 @@ alembic downgrade -1
 | `008` | `a3c5e1b7d902` | `corporate_actions`, `symbol_changes` | Official NSE corporate actions (one row per action part, with exact `price_factor` for splits, bonuses and consolidations) and official symbol changes. See [docs/corporate_actions.md](docs/corporate_actions.md). |
 | `009` | `094ee0ad95bf` | `daily_prices`, `securities` | Clean raw-first schema: recreates `daily_prices` with `series`, `isin`, `market_cap` and unique `(symbol, date)` key (no `index_name`); creates `securities` master table; drops legacy `index_membership`, `stock_master`, and `symbol_alias`; empties `adj_factors`. |
 | `010` | `5e2b8c4d7a10` | legacy tables, `daily_prices.index_name` | Drops `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `index_name` (re-created empty by the old `init_db()`); downgrade restores `technical_indicators`. |
-| `012` | `cb677f447f7b` | `daily_prices` | Drops the stored `adj_open`, `adj_high`, `adj_low`, `adj_close`, `adj_volume` columns: adjusted prices are computed from raw prices and `adj_factors` (`src/etl/adjusted_prices.py`). The downgrade adds the columns back empty. |
 | `011` | `37ede384599a` | `jump_flags` | Stocks whose open gapped 20% or more from the previous close and what NSE said when asked by symbol (section 12). Nothing existing is changed. |
+| `012` | `cb677f447f7b` | `daily_prices` | Drops the stored `adj_open`, `adj_high`, `adj_low`, `adj_close`, `adj_volume` columns: adjusted prices are computed from raw prices and `adj_factors` (`src/etl/adjusted_prices.py`). The downgrade adds the columns back empty. |
+| `013` | `e1f2a3b4c5d6` | `securities`, `adj_factors`, indexes | Drops the never-written `securities.first_seen` / `last_seen`, the constant `adj_factors.ratio_kind` and the indexes `ix_daily_prices_symbol` / `ix_adj_factors_symbol` (the `(symbol, date)` unique keys already serve lookups by symbol). No row changes; the downgrade restores all of it. |
 
 The tables used today are `daily_prices`, `securities`, `symbol_changes`, `corporate_actions`, `adj_factors`, `jump_flags` and `benchmark_prices`. Migration 010 removed `stock_master`, `symbol_alias`, `index_membership`, `technical_indicators` and `daily_prices.index_name`, which only the old ETL used.
 
@@ -182,7 +183,7 @@ python run_pipeline.py --update
 * **Why it exists:** One command for the whole daily routine. It runs 8 steps in sequence and stops at the first failure with a clear message naming the step:
   1. `load_prices`: day after the last loaded date up to **today** (all regular series; if NSE has not published today's file yet, the 404 is not remembered as a holiday and the next run tries again). First it retries every calendar day between the first and last stored date that has no prices and is not a confirmed non-trading day (a day that failed once, for example an HTML block page); days still missing are listed in `reports/price_gaps.csv` and counted in the summary
   2. `market_cap`: market cap for the new dates (from 2024-02-01; older dates stay NULL)
-  3. `refresh_reference_data`: `EQUITY_L.csv`, `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
+  3. `refresh_reference_data`: `EQUITY_L.csv` and `SME_EQUITY_L.csv` (the securities list, then each security's `active` / `inactive` status from its prices), `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
   4. `check_bogus_sessions`: checks only the dates loaded in this run and appends dates that look like copies of the previous day to `reports/bogus_sessions.csv`; **report only, nothing is ever deleted**
   5. `refresh_benchmarks`: NIFTY index closes for the new days (needed by the relative-strength indicators)
   6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see section 12); a failed lookup is retried next run and never stops the update
@@ -215,7 +216,7 @@ python run_pipeline.py --load-mcap --from 2024-02-01 --to 2024-06-30
 * **What it changes:** Updates `market_cap` column in `daily_prices`.
 
 ##### 4. Securities Master and Symbol Changes (part of `--update`)
-There is no separate flag: step 3 of `python run_pipeline.py --update` imports the official equity listing master (`EQUITY_L.csv`) into `securities` and the official ticker rename history (`symbolchange.csv`) into `symbol_changes`.
+There is no separate flag: step 3 of `python run_pipeline.py --update` imports NSE's two listing masters (`EQUITY_L.csv` for the main board, `SME_EQUITY_L.csv` for SME stocks) into `securities`, sets `status` from the data (`active` when the stock has a price in the last `SECURITY_ACTIVE_TRADING_DAYS` trading dates, else `inactive`; any other value set by hand is kept) and the official ticker rename history (`symbolchange.csv`) into `symbol_changes`.
 * **Why it exists:** Tracks all listed equities, ISINs, listing dates and active trading status, and resolves ticker rename chains across NSE's historical changes.
 * **What it changes:** Upserts into the `securities` and `symbol_changes` tables. A rename is stored only if its old or new symbol is a stock we hold (in `daily_prices` or `securities`): `symbolchange.csv` has no ISIN, so this is how ETF and bond renames stay out.
 
@@ -296,7 +297,7 @@ python run_pipeline.py --crosscheck-52w
 # Prove the stored data is sound: read-only checks, PASS / WARN / FAIL per check
 python run_pipeline.py --data-health
 ```
-* **Why it exists:** one re-runnable proof that the data is correct: no duplicate `(symbol, date)`, sane OHLC (positive, high >= low, open and close inside the range), no negative volume, no half-loaded dates (`DATA_HEALTH_MIN_DAY_SHARE` of the previous `DATA_HEALTH_DAY_WINDOW` dates), every price date has a close for all 5 indices, no unexplained calendar gaps, gaps inside one stock's history (WARN: suspensions happen), the indicator cache built from the database as it is now, cached prices equal raw prices times the later events' factors and cached indicators equal a fresh compute (`DATA_HEALTH_SAMPLE_SYMBOLS` seeded stocks), NULL market cap (WARN; FAIL only when NSE's cached PR bundle has the value), `active` securities without a price in the last `DATA_HEALTH_RECENT_TRADING_DAYS` trading dates, prices without a security row, and ISINs stored as the text `nan`. The ex-day continuity report, the gap flags and the 52-week cross-check are not repeated; their counts are shown as context.
+* **Why it exists:** one re-runnable proof that the data is correct: no duplicate `(symbol, date)`, sane OHLC (positive, high >= low, open and close inside the range), no negative volume, no half-loaded dates (`DATA_HEALTH_MIN_DAY_SHARE` of the previous `DATA_HEALTH_DAY_WINDOW` dates), every price date has a close for all 5 indices, no unexplained calendar gaps, gaps inside one stock's history (WARN: suspensions happen), the indicator cache built from the database as it is now, cached prices equal raw prices times the later events' factors and cached indicators equal a fresh compute (`DATA_HEALTH_SAMPLE_SYMBOLS` seeded stocks), NULL market cap (WARN; FAIL only when NSE's cached PR bundle has the value), `active` securities without a price in the last `SECURITY_ACTIVE_TRADING_DAYS` trading dates, prices without a security row, and ISINs stored as the text `nan`. The ex-day continuity report, the gap flags and the 52-week cross-check are not repeated; their counts are shown as context.
 * **What it changes:** Read-only (SELECT only). Prints the result with sample rows and writes `reports/data_health.csv`. Exit code 1 if any check FAILs.
 
 ##### 12. Gap flags and the symbol lookup (`--check-jump-flags`, also step 6 of `--update`)
@@ -432,7 +433,7 @@ Every stock NSE publishes in a regular series (`EQ`, `BE`, `BZ`, `SM`, `ST`) is 
 What you see is decided in the dashboard, not in the database:
 * **Series tabs / selector:** pick which NSE series to show (default `EQ`).
 * **Min market cap (default ₹500 Cr, EQ only):** a quality bar for normal equities; SME and other series are never filtered. Market cap comes from NSE's official PR bundles and exists from 2024-02-01; older dates and brand-new listings show blank (never guessed).
-* **Renamed stocks:** official renames are stored in `symbol_changes`; `src/ingestion/renames.py` joins a stock's old and new names when reading prices (`prices_for`), so raw rows are never relabelled.
+* **Renamed stocks:** official renames are stored in `symbol_changes`. When the indicator cache is built, every former name of a renamed stock is given its current name (`join_renamed_stocks` in `src/ingestion/renames.py`, only when the ISIN issuer code matches), so the stock is one continuous series and SMA-200 or the 52-week window do not restart on the rename. Raw rows in `daily_prices` keep their own names.
 
 ---
 
@@ -642,8 +643,8 @@ nse-screener/
 │   │   ├── bhavcopy_parser.py    # Parsers for both Bhavcopy formats
 │   │   ├── price_loader.py       # --load-prices
 │   │   ├── mcap_loader.py        # --load-mcap (PR bundles)
-│   │   ├── securities.py         # EQUITY_L.csv import (--update step 3)
-│   │   ├── renames.py            # symbolchange.csv import (--update step 3) and prices_for (read-time rename join)
+│   │   ├── securities.py         # EQUITY_L + SME_EQUITY_L import, status from data (--update step 3)
+│   │   ├── renames.py            # symbolchange.csv import (--update step 3), rename chains and the join for the cache
 │   │   ├── benchmark.py          # NIFTY index closes (relative-strength indicators)
 │   │   ├── corporate_actions.py  # Official NSE reports downloader (actions, symbol changes, listing)
 │   │   ├── corporate_actions_parser.py # Reads NSE action text into exact price factors

@@ -27,9 +27,7 @@ def prices(symbol: str, closes: list[float], start: date = date(2024, 5, 1)) -> 
 
 
 def events(rows: list[tuple[str, date, float]]) -> pd.DataFrame:
-    return pd.DataFrame(
-        [{"symbol": s, "date": d, "factor": f, "ratio_kind": "material"} for s, d, f in rows]
-    )
+    return pd.DataFrame([{"symbol": s, "date": d, "factor": f} for s, d, f in rows])
 
 
 def test_a_clean_split_leaves_the_adjusted_price_flat() -> None:
@@ -94,8 +92,8 @@ def test_the_report_is_written_from_the_database_and_lists_only_the_odd_events()
     with Session(engine) as session:
         good = add_prices(session, "GOOD", [200.0, 200.0, 100.0], start=date(2024, 5, 1))
         bad = add_prices(session, "BAD", [200.0, 200.0, 100.0], start=date(2024, 5, 1))
-        session.add(AdjFactor(symbol="GOOD", date=good[2], factor=0.5, ratio_kind="material"))
-        session.add(AdjFactor(symbol="BAD", date=bad[2], factor=0.9, ratio_kind="material"))
+        session.add(AdjFactor(symbol="GOOD", date=good[2], factor=0.5))
+        session.add(AdjFactor(symbol="BAD", date=bad[2], factor=0.9))
         session.flush()
 
         count = write_continuity_report(session)

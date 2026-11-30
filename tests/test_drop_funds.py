@@ -32,8 +32,8 @@ def price(symbol: str, isin: str) -> DailyPrice:
 def mixed(session):
     """One company (TCS) and one ETF (GOLDBEES) with rows in every table, plus both caches."""
     session.add_all([price("TCS", "INE467B01029"), price("GOLDBEES", "INF204KB14I2")])
-    session.add_all([AdjFactor(symbol="TCS", date=DAY, factor=0.5, ratio_kind="x")])
-    session.add_all([AdjFactor(symbol="GOLDBEES", date=DAY, factor=0.1, ratio_kind="x")])
+    session.add_all([AdjFactor(symbol="TCS", date=DAY, factor=0.5)])
+    session.add_all([AdjFactor(symbol="GOLDBEES", date=DAY, factor=0.1)])
     session.add(SymbolChange(old_symbol="OLDETF", new_symbol="GOLDBEES", effective_date=DAY))
     session.add(SymbolChange(old_symbol="OLDTCS", new_symbol="TCS", effective_date=DAY))
     session.add(Security(symbol="GOLDBEES", isin="INF204KB14I2"))

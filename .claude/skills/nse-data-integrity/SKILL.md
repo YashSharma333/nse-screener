@@ -39,9 +39,9 @@ do not bring it back.
 7. **Market cap** comes from the official PR bundles and exists from 2024-02-01. Earlier
    dates stay NULL. Never estimate it.
 8. **Renames are resolved at read time.** Official renames are stored in `symbol_changes`
-   (from `symbolchange.csv`) and joined by `prices_for` in `src/ingestion/renames.py`
-   (chains `A -> B -> C`, cycle detection, ISIN check). A rename is evidence, never a
-   reason to rewrite raw rows.
+   (from `symbolchange.csv`) and joined by `join_renamed_stocks` in `src/ingestion/renames.py`
+   when the indicator cache is built (chains `A -> B -> C`, cycle detection, ISIN issuer-code
+   check). A rename is evidence, never a reason to rewrite raw rows.
 9. **Benchmarks feed relative strength.** `--update` step 6 refreshes `benchmark_prices`;
    the indicator cache treats a changed benchmark date as stale.
 

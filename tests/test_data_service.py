@@ -240,9 +240,7 @@ def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> No
                         close=close, prev_close=close, volume=1000,
                     )
                 )  # fmt: skip
-        session.add(
-            AdjFactor(symbol="SPLITCO", date=date(2024, 5, 2), factor=0.5, ratio_kind="material")
-        )
+        session.add(AdjFactor(symbol="SPLITCO", date=date(2024, 5, 2), factor=0.5))
         session.commit()
 
     with (
@@ -258,8 +256,8 @@ def test_load_raw_market_data_adjusts_from_raw_prices_and_events(tmp_path) -> No
 
 
 def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> None:
-    """Schema version is 6; cache with version 4 triggers automatic invalidation and rebuild."""
-    assert INDICATORS_SCHEMA_VERSION == 6
+    """Schema version is 7; cache with version 4 triggers automatic invalidation and rebuild."""
+    assert INDICATORS_SCHEMA_VERSION == 7
 
     cache_file = tmp_path / "indicators.parquet"
     meta_file = tmp_path / "indicators.meta.json"
@@ -297,7 +295,7 @@ def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> N
 
     # Read the updated metadata file
     updated_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-    assert updated_meta["indicators_schema_version"] == 6
+    assert updated_meta["indicators_schema_version"] == 7
 
 
 def test_cache_keeps_market_cap_and_leaves_it_empty_before_2024_02_01(tmp_path: Path) -> None:
@@ -342,3 +340,50 @@ def test_cache_keeps_market_cap_and_leaves_it_empty_before_2024_02_01(tmp_path: 
     after = cached[pd.to_datetime(cached["date"]) >= pd.Timestamp("2024-02-01")]
     assert len(before) == 10 and before["market_cap"].isna().all()  # never guessed
     assert len(after) == 10 and after["market_cap"].notna().all()
+
+
+def test_a_renamed_stock_is_one_series_in_the_indicator_input(tmp_path) -> None:
+    """OLDNAME -> NEWNAME (same issuer): the cache input has only NEWNAME with every date, and
+    a split filed under the new name also adjusts the old name's rows. Raw rows never change."""
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import sessionmaker
+
+    from src.db.models import AdjFactor, Base, DailyPrice, SymbolChange
+
+    test_engine = create_engine(f"sqlite:///{tmp_path / 'renamed.db'}")
+    Base.metadata.create_all(test_engine)
+    rows = [
+        ("OLDNAME", date(2024, 5, 1), 200.0, "INE123A01011"),
+        ("OLDNAME", date(2024, 5, 2), 200.0, "INE123A01011"),
+        ("NEWNAME", date(2024, 5, 3), 200.0, "INE123A01029"),  # new ISIN suffix, same issuer
+        ("NEWNAME", date(2024, 5, 6), 100.0, "INE123A01029"),  # 2:1 split on 6 May
+    ]
+    with sessionmaker(bind=test_engine)() as session:
+        for symbol, day, close, isin in rows:
+            session.add(
+                DailyPrice(
+                    symbol=symbol, date=day, isin=isin, open=close, high=close, low=close,
+                    close=close, prev_close=close, volume=1000,
+                )
+            )  # fmt: skip
+        session.add(
+            SymbolChange(
+                old_symbol="OLDNAME", new_symbol="NEWNAME", effective_date=date(2024, 5, 3)
+            )
+        )
+        session.add(AdjFactor(symbol="NEWNAME", date=date(2024, 5, 6), factor=0.5))
+        session.commit()
+
+    with (
+        patch("src.db.data_service.engine", test_engine),
+        patch("src.db.data_service.check_connection", return_value=True),
+    ):
+        df, _live, _msg = load_raw_market_data()
+
+    assert list(df["symbol"]) == ["NEWNAME"] * 4
+    assert list(df["date"]) == [r[1] for r in rows]
+    assert df["close"].tolist() == [100.0, 100.0, 100.0, 100.0]  # the split reaches OLDNAME rows
+    with sessionmaker(bind=test_engine)() as session:  # raw rows keep their own names
+        stored = session.execute(select(DailyPrice.symbol, DailyPrice.close)).all()
+    assert [s for s, _ in stored] == ["OLDNAME", "OLDNAME", "NEWNAME", "NEWNAME"]
+    assert [float(c) for _, c in stored] == [200.0, 200.0, 200.0, 100.0]

@@ -1,25 +1,14 @@
 """
-Securities Listing Master Importer (Task D8)
-============================================
-Imports the official equity listing master (EQUITY_L.csv) from NSE into the
-``securities`` table.
+Securities list: NSE's two listing masters and a status that follows the data.
 
-Columns in securities table:
-- symbol (VARCHAR(20), PRIMARY KEY)
-- isin (VARCHAR(12), NULL)
-- name (VARCHAR(200), NULL)
-- series (VARCHAR(4), NULL)
-- listing_date (DATE, NULL)
-- first_seen (DATE, NULL)   -- populated in D9
-- last_seen (DATE, NULL)    -- populated in D9
-- status (VARCHAR(10), NOT NULL, default 'active')
-
-Key rules:
-- Reads CSV header first to verify columns.
-- Uses official NSE file helper (fetch) from src/ingestion/nse_files.py.
-- Upsert into securities with symbol as key; status stays "active" for new rows.
-- Never deletes a row here; symbols that left the file are handled in D9.
-- Idempotent: repeated runs produce identical table state.
+* ``EQUITY_L.csv`` lists the mainboard stocks (EQ, BE, BZ) and ``SME_EQUITY_L.csv`` the SME
+  stocks (SM, ST). Both are upserted into ``securities`` with ``symbol`` as the key.
+* The import never writes ``status``: a new row gets the default ``'active'`` and a stored value
+  (also one set by hand) is never overwritten.
+* ``refresh_security_status`` then derives ``active`` / ``inactive`` from the prices: active means
+  a price in the last ``settings.SECURITY_ACTIVE_TRADING_DAYS`` trading dates. Only those two
+  values are switched; any other value (for example ``'suspended'`` set by hand) is left alone.
+* Rows are never deleted. Idempotent: repeated runs give the same table.
 """
 
 from __future__ import annotations
@@ -27,26 +16,25 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import pandas as pd
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from config import settings
 from src.common.db import use_session
 from src.common.symbols import normalise_symbol
-from src.db.models import Security
+from src.common.trading_calendar import get_trading_dates
+from src.db.models import DailyPrice, Security
 from src.db.upsert import upsert_rows
 from src.ingestion import nse_files
-from src.ingestion.corporate_actions import parse_listing_master
-from src.ingestion.nse_files import EQUITY_L_URL
+from src.ingestion.corporate_actions import parse_listing_master, parse_sme_listing
+from src.ingestion.nse_files import EQUITY_L_URL, SME_EQUITY_L_URL
 
 logger = logging.getLogger(__name__)
 
 
-def listing_rows(content: bytes) -> list[dict[str, Any]]:
-    """Turn EQUITY_L.csv into rows for the ``securities`` table.
-
-    Reading the file is done by ``parse_listing_master`` (the one EQUITY_L parser: strict dates,
-    a changed format stops the run). Here we only pick the table columns and skip blank symbols.
-    """
-    frame = parse_listing_master(content)
+def _security_rows(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    """Table rows from a parsed listing file. Blank symbols are skipped; no ``status`` key."""
     rows: list[dict[str, Any]] = []
     for item in frame.itertuples(index=False):
         symbol = normalise_symbol(item.symbol)
@@ -59,42 +47,68 @@ def listing_rows(content: bytes) -> list[dict[str, Any]]:
                 "name": item.company or None,
                 "series": normalise_symbol(item.series) or None,
                 "listing_date": item.listing_date,
-                "status": "active",
             }
         )
     return rows
 
 
-def import_equity_l(session: Session | None = None) -> int:
-    """Download and upsert EQUITY_L.csv into the securities table.
+def listing_rows(content: bytes) -> list[dict[str, Any]]:
+    """Rows for ``securities`` from EQUITY_L.csv (read by the one strict parser)."""
+    return _security_rows(parse_listing_master(content))
 
-    Parameters
-    ----------
-    session : Session, optional
-        Database session. If None, opens its own (committed on success).
 
-    Returns
-    -------
-    int
-        Number of security rows upserted.
-    """
-    raw_data = nse_files.fetch(EQUITY_L_URL)
+def sme_listing_rows(content: bytes) -> list[dict[str, Any]]:
+    """Rows for ``securities`` from SME_EQUITY_L.csv."""
+    return _security_rows(parse_sme_listing(content))
 
-    records = listing_rows(raw_data)
-    if not records:
-        logger.warning("No valid securities parsed from EQUITY_L.csv")
+
+def _upsert_securities(session: Session | None, rows: list[dict[str, Any]], name: str) -> int:
+    if not rows:
+        logger.warning("No valid securities parsed from %s", name)
         return 0
-
-    def _execute_import(s: Session) -> int:
-        count = upsert_rows(
-            session=s,
-            model=Security,
-            rows=records,
-            index_elements=["symbol"],
-            coalesce_columns=["status"],
-        )
-        logger.info("Successfully imported/upserted %d securities into `securities`", count)
-        return count
-
     with use_session(session) as s:
-        return _execute_import(s)
+        count = upsert_rows(session=s, model=Security, rows=rows, index_elements=["symbol"])
+    logger.info("Upserted %d securities from %s", count, name)
+    return count
+
+
+def import_equity_l(session: Session | None = None) -> int:
+    """Download EQUITY_L.csv (mainboard stocks) and upsert it into ``securities``."""
+    return _upsert_securities(session, listing_rows(nse_files.fetch(EQUITY_L_URL)), "EQUITY_L.csv")
+
+
+def import_sme_listing(session: Session | None = None) -> int:
+    """Download SME_EQUITY_L.csv (SME stocks) and upsert it into ``securities``."""
+    rows = sme_listing_rows(nse_files.fetch(SME_EQUITY_L_URL))
+    return _upsert_securities(session, rows, "SME_EQUITY_L.csv")
+
+
+def import_listings(session: Session | None = None) -> dict[str, int]:
+    """Import both listing masters. Returns the rows upserted from each."""
+    with use_session(session) as s:
+        return {"mainboard": import_equity_l(session=s), "sme": import_sme_listing(session=s)}
+
+
+def refresh_security_status(session: Session | None = None) -> dict[str, int]:
+    """Set ``active`` / ``inactive`` from the prices; other (hand-set) values stay as they are.
+
+    Returns how many securities were switched each way.
+    """
+    with use_session(session) as s:
+        days = get_trading_dates(s)
+        if not days:
+            return {"activated": 0, "deactivated": 0}
+        cutoff = days[-min(settings.SECURITY_ACTIVE_TRADING_DAYS, len(days))]
+        trading = select(DailyPrice.symbol).where(DailyPrice.date >= cutoff).distinct()
+        activated = s.execute(
+            update(Security)
+            .where(Security.status == "inactive", Security.symbol.in_(trading))
+            .values(status="active")
+        ).rowcount
+        deactivated = s.execute(
+            update(Security)
+            .where(Security.status == "active", Security.symbol.not_in(trading))
+            .values(status="inactive")
+        ).rowcount
+    logger.info("Security status: %d activated, %d deactivated", activated, deactivated)
+    return {"activated": activated, "deactivated": deactivated}

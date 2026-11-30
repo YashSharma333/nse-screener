@@ -89,7 +89,7 @@ def test_migration_has_single_head():
     script = ScriptDirectory.from_config(config)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "cb677f447f7b"  # 012: drop stored adjusted price columns
+    assert heads[0] == "e1f2a3b4c5d6"  # 013: drop dead columns and duplicate symbol indexes
 
 
 def test_downgrade_exists():
@@ -104,3 +104,17 @@ def test_downgrade_exists():
         content = file_path.read_text(encoding="utf-8")
         assert "def upgrade()" in content, f"Missing upgrade() in {file_path.name}"
         assert "def downgrade()" in content, f"Missing downgrade() in {file_path.name}"
+
+
+def test_dead_columns_and_the_duplicate_symbol_indexes_are_gone():
+    """CL-38: never-written columns dropped; the (symbol, date) unique key already serves
+    lookups by symbol, so a separate symbol index only costs disk and insert time."""
+    from src.db.models import AdjFactor
+
+    security_cols = Security.__table__.columns
+    assert "first_seen" not in security_cols and "last_seen" not in security_cols
+    assert "ratio_kind" not in AdjFactor.__table__.columns
+    for table in (DailyPrice.__table__, AdjFactor.__table__):
+        indexed = {tuple(c.name for c in index.columns) for index in table.indexes}
+        assert ("symbol",) not in indexed, table.name
+        assert ("date",) in indexed, table.name  # the date index stays (no unique-key prefix)

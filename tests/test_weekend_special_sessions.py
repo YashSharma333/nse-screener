@@ -95,7 +95,7 @@ def test_fri_sun_mon_price_sequence_no_false_split_and_normal_bar_indicators():
     assert pa.types.is_date32(date_field.type), f"Expected date32, got {date_field.type}"
 
     # 1. No official corporate action: Fri -> Sun -> Mon is an ordinary run of bars
-    events = pd.DataFrame(columns=["symbol", "date", "factor", "ratio_kind"])
+    events = pd.DataFrame(columns=["symbol", "date", "factor"])
 
     # 2. Adjust series: prices must remain unchanged
     factors = cumulative_factors(df["date"], events)

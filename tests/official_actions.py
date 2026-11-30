@@ -108,10 +108,8 @@ def adjusted_frame(session: Session) -> pd.DataFrame:
         ["open", "high", "low", "close", "volume"]
     ].astype(float)
     events = pd.DataFrame(
-        session.execute(
-            select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor, AdjFactor.ratio_kind)
-        ).all(),
-        columns=["symbol", "date", "factor", "ratio_kind"],
+        session.execute(select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor)).all(),
+        columns=["symbol", "date", "factor"],
     )
     events["factor"] = events["factor"].astype(float)
     return adjusted_prices(raw, events).reset_index(drop=True)

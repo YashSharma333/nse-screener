@@ -139,3 +139,109 @@ def test_import_does_not_commit_a_given_session(sqlite_session: Session) -> None
     sqlite_session.rollback()
 
     assert sqlite_session.scalars(select(Security)).all() == []
+
+
+# --- SME listing, manual status kept, status from data (CL-38) ---------------------------------
+
+# NSE's SME list differs from EQUITY_L: underscores in the header, two-digit years and a
+# trailing comma.
+SAMPLE_SME_CSV = (
+    "SYMBOL,NAME_OF_COMPANY,SERIES,DATE_OF_LISTING,PAID_UP_VALUE,ISIN_NUMBER,FACE_VALUE,\n"
+    "WATRANA,Watrana Rentals Limited,ST,27-Nov-26,10,INE11NS01011,10,\n"
+    "VPFL,Vedant Poly Fabs Limited,SM,09-Nov-26,10,INE2RWX01016,10,\n"
+)
+
+
+def _serve_by_url(monkeypatch, files: dict[str, str]) -> None:
+    """Answer each NSE URL with its own file (the shared fixture serves one file for all)."""
+    from src.ingestion import nse_files
+
+    monkeypatch.setattr(nse_files, "fetch", lambda url, **kwargs: files[url].encode())
+
+
+def test_sme_listing_is_read_with_two_digit_years() -> None:
+    from src.ingestion.corporate_actions import parse_sme_listing
+
+    frame = parse_sme_listing(SAMPLE_SME_CSV.encode())
+
+    assert list(frame["symbol"]) == ["WATRANA", "VPFL"]
+    assert list(frame["series"]) == ["ST", "SM"]
+    assert list(frame["listing_date"]) == [date(2026, 11, 27), date(2026, 11, 9)]
+    assert list(frame["isin"]) == ["INE11NS01011", "INE2RWX01016"]
+
+
+def test_sme_listing_with_a_changed_header_stops_the_run() -> None:
+    from src.ingestion.corporate_actions import parse_sme_listing
+
+    with pytest.raises(NSEFormatChangedError, match=r"SME_EQUITY_L\.csv"):
+        parse_sme_listing(b"SYMBOL,COMPANY\nAAA,Aaa Ltd\n")
+
+
+def test_import_listings_loads_mainboard_and_sme_stocks(sqlite_session, monkeypatch) -> None:
+    from src.ingestion.nse_files import EQUITY_L_URL, SME_EQUITY_L_URL
+    from src.ingestion.securities import import_listings
+
+    _serve_by_url(
+        monkeypatch, {EQUITY_L_URL: SAMPLE_EQUITY_L_CSV, SME_EQUITY_L_URL: SAMPLE_SME_CSV}
+    )
+
+    counts = import_listings(session=sqlite_session)
+
+    assert counts == {"mainboard": 4, "sme": 2}
+    watrana = sqlite_session.get(Security, "WATRANA")
+    assert (watrana.series, watrana.status) == ("ST", "active")
+
+
+def test_reimport_keeps_a_status_set_by_hand(sqlite_session: Session) -> None:
+    """Regression: every import used to write status='active' over a stored value."""
+    import_equity_l(session=sqlite_session)
+    sqlite_session.get(Security, "INFY").status = "suspended"
+    sqlite_session.flush()
+
+    import_equity_l(session=sqlite_session)
+    sqlite_session.expire_all()
+
+    assert sqlite_session.get(Security, "INFY").status == "suspended"
+
+
+def _prices(session: Session, symbol: str, days: list[date]) -> None:
+    from src.db.models import DailyPrice
+
+    for day in days:
+        session.add(DailyPrice(symbol=symbol, date=day, open=1, high=1, low=1, close=1, volume=1))
+
+
+def test_status_follows_the_data_and_leaves_manual_values_alone(sqlite_session) -> None:
+    """'active' = a price in the last SECURITY_ACTIVE_TRADING_DAYS trading dates, else
+    'inactive'. A status set by hand (anything else) is never changed."""
+    from datetime import timedelta
+
+    from config import settings
+    from src.ingestion.securities import refresh_security_status
+
+    days = [date(2026, 11, 1) + timedelta(days=i) for i in range(20)]
+    sqlite_session.add_all(
+        [
+            Security(symbol="TRADES", status="inactive"),  # trades again: becomes active
+            Security(symbol="STOPPED", status="active"),  # last price long ago: inactive
+            Security(symbol="NEVER", status="active"),  # no price at all: inactive
+            Security(symbol="HELD", status="suspended"),  # set by hand: untouched
+        ]
+    )
+    _prices(sqlite_session, "TRADES", days)
+    _prices(sqlite_session, "STOPPED", days[:5])
+    _prices(sqlite_session, "HELD", days[:5])
+    sqlite_session.flush()
+
+    changed = refresh_security_status(session=sqlite_session)
+
+    status = {s.symbol: s.status for s in sqlite_session.scalars(select(Security))}
+    assert status == {
+        "TRADES": "active",
+        "STOPPED": "inactive",
+        "NEVER": "inactive",
+        "HELD": "suspended",
+    }
+    assert changed == {"activated": 1, "deactivated": 2}
+    assert refresh_security_status(session=sqlite_session) == {"activated": 0, "deactivated": 0}
+    assert settings.SECURITY_ACTIVE_TRADING_DAYS == 10

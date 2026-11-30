@@ -46,7 +46,9 @@ class DailyPrice(Base):
     __tablename__ = "daily_prices"
 
     id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    symbol = Column(String(20), nullable=False, index=True)
+    # No separate index on symbol: the (symbol, date) unique key below starts with symbol and
+    # already serves lookups by symbol (migration 013 dropped the duplicate index).
+    symbol = Column(String(20), nullable=False)
     date = Column(Date, nullable=False, index=True)
     series = Column(String(4), nullable=False, default="EQ", server_default=text("'EQ'"))
     isin = Column(String(12), nullable=True)
@@ -74,8 +76,8 @@ class Security(Base):
     name = Column(String(200), nullable=True)
     series = Column(String(4), nullable=True)
     listing_date = Column(Date, nullable=True)
-    first_seen = Column(Date, nullable=True)
-    last_seen = Column(Date, nullable=True)
+    # 'active' / 'inactive' follow the prices (securities.refresh_security_status); any other
+    # value is set by hand and kept.
     status = Column(
         String(10),
         nullable=False,
@@ -93,10 +95,9 @@ class AdjFactor(Base):
     __tablename__ = "adj_factors"
 
     id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
-    symbol = Column(String(20), nullable=False, index=True)
+    symbol = Column(String(20), nullable=False)  # the unique key below serves symbol lookups
     date = Column(Date, nullable=False, index=True)
     factor = Column(Numeric(18, 8), nullable=False)
-    ratio_kind = Column(String(20), nullable=False)
     detected_at = Column(
         DateTime,
         nullable=False,
@@ -201,7 +202,8 @@ class SymbolChange(Base):
     """Official NSE symbol change (``symbolchange.csv``), e.g. ICICIPRULI -> ICICILIFE.
 
     This is evidence only. Raw prices are never relabelled: a renamed stock's history is
-    joined at read time by ``src.ingestion.renames.prices_for``.
+    joined into one series when the indicator cache is built
+    (``src.ingestion.renames.join_renamed_stocks``).
     """
 
     __tablename__ = "symbol_changes"

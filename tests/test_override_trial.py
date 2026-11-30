@@ -36,7 +36,7 @@ def real_split(session: Session, symbol: str = "SPLITX", with_event: bool = True
     """Raw 100 for ten days, then 50: a real 1:2 split on ``EX_DAY``. The event is stored or not."""
     add_prices(session, symbol, [100.0] * 10 + [50.0] * 10, start=START)
     if with_event:
-        session.add(AdjFactor(symbol=symbol, date=EX_DAY, factor=0.5, ratio_kind="material"))
+        session.add(AdjFactor(symbol=symbol, date=EX_DAY, factor=0.5))
     session.flush()
 
 
@@ -102,7 +102,7 @@ def test_no_event_on_a_real_split_fails(session: Session) -> None:
 def test_no_event_passes_when_the_price_never_jumped(session: Session) -> None:
     """A wrongly detected event: the price is flat, NSE shows the raw price, so 'no event' fits."""
     add_prices(session, "FLAT", [100.0] * 20, start=START)
-    session.add(AdjFactor(symbol="FLAT", date=EX_DAY, factor=0.5, ratio_kind="material"))
+    session.add(AdjFactor(symbol="FLAT", date=EX_DAY, factor=0.5))
     session.flush()
 
     result = run(session, "ignore", official=nse_file("FLAT", 100.0), symbol="FLAT")

@@ -54,7 +54,8 @@ OUTPUT_CHOICES = {
 }
 
 # Bumped schema version whenever columns or formulas change
-INDICATORS_SCHEMA_VERSION = 6
+# 7: renamed stocks are one series under their current name (CL-39)
+INDICATORS_SCHEMA_VERSION = 7
 
 
 # ===========================================================================

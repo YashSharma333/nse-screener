@@ -91,7 +91,7 @@ def test_our_levels_window_reaches_back_366_days(session: Session) -> None:
 
 def _add_factor(session: Session, symbol: str, ex_date: date, factor: float) -> None:
     """Insert one adj_factors row (a split/bonus that applies to every row before ``ex_date``)."""
-    session.add(AdjFactor(symbol=symbol, date=ex_date, factor=factor, ratio_kind="test"))
+    session.add(AdjFactor(symbol=symbol, date=ex_date, factor=factor))
     session.flush()
 
 

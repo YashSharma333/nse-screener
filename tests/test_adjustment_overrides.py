@@ -95,7 +95,6 @@ def test_apply_override_replaces_the_official_factor_and_names_its_source(tmp_pa
     row = events.iloc[0]
     assert row["factor"] == 0.5
     assert row["source"] == "override"
-    assert row["ratio_kind"] == "material"
 
 
 def test_apply_override_adds_an_event_the_official_list_lacks(tmp_path):

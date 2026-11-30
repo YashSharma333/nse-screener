@@ -215,16 +215,17 @@ def _count_review_events(s: Session) -> int:
 
 
 def step_refresh_reference_data(s: Session, ctx: UpdateContext) -> dict[str, Any]:
-    """Refresh the securities list, symbol renames and corporate actions from NSE."""
+    """Refresh the securities list (mainboard and SME), its status, symbol renames and
+    corporate actions from NSE."""
     from src.ingestion.corporate_actions_store import run_corporate_actions_download
     from src.ingestion.renames import load_renames
-    from src.ingestion.securities import import_equity_l
+    from src.ingestion.securities import import_listings, refresh_security_status
 
     active_before = _active_symbols(s)
     renames_before = set(s.execute(select(SymbolChange.old_symbol, SymbolChange.new_symbol)).all())
     review_before = _count_review_events(s)
 
-    equity_rows = import_equity_l(session=s)
+    listing_rows = import_listings(session=s)
     rename_rows = load_renames(session=s)
     actions = run_corporate_actions_download(session=s, today=ctx.today)
     # The download may re-parse old rows, so flush before counting what is stored now.
@@ -233,10 +234,12 @@ def step_refresh_reference_data(s: Session, ctx: UpdateContext) -> dict[str, Any
     # Renames are counted as rows that are new in the table, not by comparing parser counts.
     renames_after = set(s.execute(select(SymbolChange.old_symbol, SymbolChange.new_symbol)).all())
     ctx.summary.renamed_symbols = sorted(renames_after - renames_before)
-    ctx.summary.new_symbols = sorted(_active_symbols(s) - active_before)
-    ctx.summary.dropped_symbols = sorted(
-        s.scalars(select(Security.symbol).where(Security.status != "active")).all()
-    )
+    # Status follows the prices (step 1 already loaded today's), so it is set after the import.
+    refresh_security_status(session=s)
+    active_after = _active_symbols(s)
+    ctx.summary.new_symbols = sorted(active_after - active_before)
+    # Only the symbols that stopped trading in this run, not every inactive one in history.
+    ctx.summary.dropped_symbols = sorted(active_before - active_after)
 
     # Warn only when the review list grew in this run: the total covers ten years and
     # would otherwise raise the same warning every day.
@@ -249,7 +252,7 @@ def step_refresh_reference_data(s: Session, ctx: UpdateContext) -> dict[str, Any
     logger.info(
         "Refreshed securities (%d rows), renames (%d rows) and corporate actions (%d stored). "
         "New active: %d, dropped: %d, new renames: %d, new reviews: %d.",
-        equity_rows,
+        sum(listing_rows.values()),
         rename_rows,
         actions.get("rows_stored", 0),
         len(ctx.summary.new_symbols),
@@ -258,7 +261,7 @@ def step_refresh_reference_data(s: Session, ctx: UpdateContext) -> dict[str, Any
         max(new_reviews, 0),
     )
     return {
-        "equity_l_rows": equity_rows,
+        "listing_rows": listing_rows,
         "renames_rows": rename_rows,
         "new_active": len(ctx.summary.new_symbols),
         **actions,

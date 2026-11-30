@@ -13,7 +13,6 @@ import json
 import logging
 import os
 import tempfile
-from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -28,6 +27,7 @@ from src.computation.indicators import INDICATORS_SCHEMA_VERSION
 from src.computation.indicators.resolver import ensure_columns
 from src.db.session import check_connection, engine
 from src.etl.adjusted_prices import adjusted_prices
+from src.ingestion.renames import build_rename_chains, join_renamed_stocks
 
 logger = logging.getLogger(__name__)
 
@@ -35,14 +35,15 @@ logger = logging.getLogger(__name__)
 def load_raw_market_data(
     start_date: date | None = None,
     end_date: date | None = None,
-    symbols: Sequence[str] | None = None,
 ) -> tuple[pd.DataFrame, bool, str]:
-    """Fetch daily prices from MySQL with optional date range and symbol filtering.
+    """Fetch daily prices of every stock from MySQL with an optional date range.
+
+    Always all stocks: a renamed stock's rows sit under several names, and the rename join
+    below needs all of them.
 
     Args:
         start_date: Optional inclusive start date.
         end_date: Optional inclusive end date.
-        symbols: Optional collection of ticker symbols to filter.
 
     Returns:
         tuple of (DataFrame, is_live_boolean, status_message)
@@ -63,9 +64,6 @@ def load_raw_market_data(
     if end_date is not None:
         where_clauses.append("date <= :end_date")
         params["end_date"] = end_date
-    if symbols is not None and len(symbols) > 0:
-        where_clauses.append("symbol IN :symbols")
-        params["symbols"] = tuple(symbols)
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     query = text(f"""
@@ -92,8 +90,9 @@ def load_raw_market_data(
             df = pd.read_sql(query, conn, params=params if params else None)
             # All applied events, whatever dates were asked for: an event after the window
             # still changes the prices inside it.
-            events = pd.read_sql(
-                text("SELECT symbol, date, factor, ratio_kind FROM adj_factors"), conn
+            events = pd.read_sql(text("SELECT symbol, date, factor FROM adj_factors"), conn)
+            renames = pd.read_sql(
+                text("SELECT old_symbol, new_symbol, effective_date FROM symbol_changes"), conn
             )
 
         if df.empty:
@@ -117,9 +116,15 @@ def load_raw_market_data(
             if col in df.columns:
                 df[col] = pd.to_numeric(df[col], errors="coerce")
 
+        # A renamed stock becomes ONE series under its current name (raw rows keep their names;
+        # this copy is relabelled), so long windows such as SMA-200 do not restart on the rename.
+        events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
+        events["date"] = pd.to_datetime(events["date"]).dt.date
+        df, events = join_renamed_stocks(
+            df, events, build_rename_chains(renames.to_dict("records"))
+        )
         # Adjusted prices are computed here from raw prices and the applied events (adj_factors);
         # the stored adj_* columns are no longer read.
-        events["factor"] = pd.to_numeric(events["factor"], errors="coerce")
         df = adjusted_prices(df, events)
 
         symbols_count = df["symbol"].nunique()

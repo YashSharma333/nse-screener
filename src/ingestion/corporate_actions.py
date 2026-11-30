@@ -88,6 +88,16 @@ LISTING_MASTER_COLUMNS: tuple[str, ...] = (
     "ISIN NUMBER",
     "FACE VALUE",
 )
+# NSE's SME list (SME_EQUITY_L.csv) names the same columns with underscores, writes the year
+# with two digits (27-Nov-26) and ends every line with a comma.
+SME_LISTING_COLUMNS: tuple[str, ...] = (
+    "SYMBOL",
+    "NAME_OF_COMPANY",
+    "SERIES",
+    "DATE_OF_LISTING",
+    "ISIN_NUMBER",
+)
+SME_DATE_FORMAT = "%d-%b-%y"
 NSE_DATE_FORMAT = "%d-%b-%Y"  # 18-Nov-2026 (also accepts 18-NOV-2026)
 # A past window at least this long that comes back empty means something is wrong
 # (real data has about 2,000 actions per year).
@@ -333,6 +343,35 @@ def parse_listing_master(content: bytes) -> pd.DataFrame:
             "listing_date": _date_column(frame, "DATE OF LISTING", "EQUITY_L.csv"),
             "isin": frame["ISIN NUMBER"],
             "face_value": pd.to_numeric(frame["FACE VALUE"], errors="coerce"),
+        }
+    )
+
+
+def parse_sme_listing(content: bytes) -> pd.DataFrame:
+    """Parse ``SME_EQUITY_L.csv`` into the same table as ``parse_listing_master`` (no face value).
+
+    A changed header or an unreadable date stops the run, like the mainboard file.
+    """
+    name = "SME_EQUITY_L.csv"
+    frame = _read_report_csv(content, SME_LISTING_COLUMNS, name)
+    dates = [
+        parse_nse_date(
+            value,
+            (SME_DATE_FORMAT,),
+            strict=True,
+            error=NSEFormatChangedError,
+            label=f"{name} row {position + 2} DATE_OF_LISTING",
+            hint="NSE changed the date format.",
+        )
+        for position, value in enumerate(frame["DATE_OF_LISTING"])
+    ]
+    return pd.DataFrame(
+        {
+            "symbol": frame["SYMBOL"].str.upper(),
+            "company": frame["NAME_OF_COMPANY"],
+            "series": frame["SERIES"],
+            "listing_date": dates,
+            "isin": frame["ISIN_NUMBER"],
         }
     )
 

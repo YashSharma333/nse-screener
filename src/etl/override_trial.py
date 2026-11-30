@@ -119,7 +119,6 @@ def _nse_check(
     rows = session.execute(
         select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor).where(
             AdjFactor.symbol.in_(names),
-            AdjFactor.ratio_kind == "material",
             AdjFactor.date <= file_date,
         )
     ).all()
@@ -179,7 +178,6 @@ def trial_override(
         select(AdjFactor.factor).where(
             AdjFactor.symbol == stored,
             AdjFactor.date == event_date,
-            AdjFactor.ratio_kind == "material",
         )
     )
     now_factor = float(current) if current is not None else 1.0

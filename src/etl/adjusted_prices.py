@@ -37,9 +37,9 @@ def cumulative_factors(dates: Sequence[date], events_df: pd.DataFrame) -> np.nda
     if events_df.empty:
         return factors
 
-    material = events_df[events_df["ratio_kind"] == "material"].copy()
-    material["date"] = pd.to_datetime(material["date"])
-    for event in material.sort_values("date").itertuples():
+    events = events_df.copy()
+    events["date"] = pd.to_datetime(events["date"])
+    for event in events.sort_values("date").itertuples():
         factors[price_dates < event.date.to_datetime64()] *= float(event.factor)
     return factors
 
@@ -48,7 +48,7 @@ def adjusted_prices(prices: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
     """A copy of ``prices`` with open, high, low, close and volume adjusted for ``events``.
 
     ``prices`` needs ``symbol, date, open, high, low, close, volume`` (raw values, any extra
-    columns are kept). ``events`` needs ``symbol, date, factor, ratio_kind`` and may be empty.
+    columns are kept). ``events`` needs ``symbol, date, factor`` and may be empty.
     Prices are rounded to 4 decimals and volume to whole shares, as the stored columns were.
     A missing volume stays missing. Symbols without events are returned unchanged.
     """

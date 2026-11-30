@@ -179,7 +179,7 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
 | `src/etl/daily_update.py` | The 9-step daily routine (load prices, market cap, securities and renames, corporate actions, bogus-session check, benchmarks, adjust, indicator cache, summary). |
 | `src/etl/adjust.py` | Adjusted prices from the OFFICIAL corporate actions (`build_events`), owner overrides, and a report-only list of unexplained price jumps. No price-based guessing. |
 | `src/etl/bogus_sessions.py` | Read-only check for dates that copy the previous session. Never deletes. |
-| `src/ingestion/` | `nse_files.py` (download helper), `bhavcopy_parser.py`, `price_loader.py`, `mcap_loader.py`, `securities.py`, `renames.py` (`prices_for`), `benchmark.py` (index closes for RS), `corporate_actions*.py` (official reports, parser, store and the adjustment reader). |
+| `src/ingestion/` | `nse_files.py` (download helper), `bhavcopy_parser.py`, `price_loader.py`, `mcap_loader.py`, `securities.py`, `renames.py` (rename chains, `join_renamed_stocks`), `benchmark.py` (index closes for RS), `corporate_actions*.py` (official reports, parser, store and the adjustment reader). |
 | `src/db/` | `models.py`, `session.py`, `upsert.py` (MySQL-safe upsert), `data_service.py`. |
 | `src/computation/indicators/calculator.py` | All indicators, 2-year window plus 300 warm-up bars. |
 | `src/computation/cache_reader.py` | Read-only access to the indicator cache. The UI uses only this; it never builds the cache. |
@@ -213,8 +213,8 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
 | Table | What it holds |
 |---|---|
 | `daily_prices` | Raw OHLCV per symbol per date (`series`, `isin`, `prev_close`, `market_cap` from 2024-02-01) plus the adjusted `adj_*` columns. About 5.2 million rows, 4,661 symbols including delisted, 2016-11-21 onward. |
-| `securities` | The official listing master (`EQUITY_L.csv`): symbol, ISIN, name, series, listing date, status. |
-| `symbol_changes` | Official NSE renames (`symbolchange.csv`). Evidence only: raw rows are never relabelled; `prices_for` joins old and new names at read time. |
+| `securities` | NSE's listing masters (`EQUITY_L.csv`, `SME_EQUITY_L.csv`): symbol, ISIN, name, series, listing date, status (`active`/`inactive` from the prices). |
+| `symbol_changes` | Official NSE renames (`symbolchange.csv`). Raw rows are never relabelled; the indicator-cache build joins old and new names into one series (`join_renamed_stocks`). |
 | `corporate_actions` | Official NSE corporate actions, one row per action part, with exact `price_factor` for splits, bonuses and consolidations (`parse_status` exact / needs_review / info). See `docs/corporate_actions.md`. |
 | `adj_factors` | The events actually applied (refreshed by `--update` and `--refresh-cache`); adjusted prices are computed from them, not stored. |
 | `benchmark_prices` | NSE index closes (NIFTY 50, 100, 500, Midcap 150, Smallcap 250). |
@@ -233,8 +233,10 @@ There is no stored "universe". **Every backtest result must still carry a
 ### Symbol renames
 
 Raw `daily_prices.symbol` is never changed. Renames come from the official
-`symbolchange.csv` (`symbol_changes`) and are joined at read time by `prices_for` in
-`src/ingestion/renames.py` (chains `A -> B -> C`, cycle detection, `verify_rename_by_isin`).
+`symbolchange.csv` (`symbol_changes`). When the indicator cache is built,
+`join_renamed_stocks` in `src/ingestion/renames.py` gives every former name its current name
+(chains `A -> B -> C`, cycle detection, joined only when the ISIN issuer code matches), so a
+renamed stock is one continuous series.
 Mergers and demergers (TATAMOTORS to TMPV, SRTRANSFIN to SHRIRAMFIN) are a separate
 question when building a continuous series; the owner decides per case.
 

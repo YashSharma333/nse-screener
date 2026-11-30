@@ -44,10 +44,10 @@ def _empty() -> pd.DataFrame:
 
 
 def _events_up_to(session: Session, file_date: date) -> pd.DataFrame:
-    """Material events (``adj_factors``) up to ``file_date``: NSE's file knows no later ones."""
+    """Applied events (``adj_factors``) up to ``file_date``: NSE's file knows no later ones."""
     rows = session.execute(
         select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor).where(
-            AdjFactor.ratio_kind == "material", AdjFactor.date <= file_date
+            AdjFactor.date <= file_date
         )
     ).all()
     events = pd.DataFrame(rows, columns=["symbol", "event_date", "factor"])
