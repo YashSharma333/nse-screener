@@ -269,7 +269,7 @@ def with_current_symbols(
         return frame
     names = frame["symbol"]
     # How late a name is in its chain: A (no former names) 0, B 1, C 2.
-    lateness = names.map(lambda name: len(chains.get_former(name)))
+    lateness = names.map({name: len(chains.get_former(name)) for name in names.unique()})
     joined = frame.assign(symbol=names.map(mapping).fillna(names), _lateness=lateness)
     joined = joined.sort_values(["symbol", "date", "_lateness"], kind="stable")
     clash = joined.duplicated(["symbol", "date"], keep="last")

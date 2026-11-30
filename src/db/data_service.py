@@ -13,7 +13,6 @@ import json
 import logging
 import os
 import tempfile
-from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -36,14 +35,15 @@ logger = logging.getLogger(__name__)
 def load_raw_market_data(
     start_date: date | None = None,
     end_date: date | None = None,
-    symbols: Sequence[str] | None = None,
 ) -> tuple[pd.DataFrame, bool, str]:
-    """Fetch daily prices from MySQL with optional date range and symbol filtering.
+    """Fetch daily prices of every stock from MySQL with an optional date range.
+
+    Always all stocks: a renamed stock's rows sit under several names, and the rename join
+    below needs all of them.
 
     Args:
         start_date: Optional inclusive start date.
         end_date: Optional inclusive end date.
-        symbols: Optional collection of ticker symbols to filter.
 
     Returns:
         tuple of (DataFrame, is_live_boolean, status_message)
@@ -64,9 +64,6 @@ def load_raw_market_data(
     if end_date is not None:
         where_clauses.append("date <= :end_date")
         params["end_date"] = end_date
-    if symbols is not None and len(symbols) > 0:
-        where_clauses.append("symbol IN :symbols")
-        params["symbols"] = tuple(symbols)
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     query = text(f"""
