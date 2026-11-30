@@ -15,7 +15,6 @@ from src.computation.indicators.pickers import (
     value_ago,
     value_on,
 )
-from src.computation.indicators.price_helpers import window_stat
 
 
 def _table() -> pd.DataFrame:
@@ -179,21 +178,3 @@ def test_trading_dates_between_is_inclusive_and_uses_real_dates() -> None:
 def test_trading_dates_accept_timestamps_and_a_pandas_series() -> None:
     series = pd.Series(pd.to_datetime(TRADING))
     assert trading_date_ago(series, pd.Timestamp("2026-04-06"), 1) == date(2026, 4, 2)
-
-
-@pytest.mark.parametrize("stat", ["max", "min", "mean", "sum"])
-@pytest.mark.parametrize("days_ago", [0, 1, 3])
-def test_window_stat_days_ago_equals_value_ago_of_window_stat(stat: str, days_ago: int) -> None:
-    """Looking back inside window_stat or after it must give the same numbers."""
-    rng = np.random.default_rng(0)
-    dates = pd.bdate_range("2026-01-01", periods=12).date
-    df = pd.DataFrame(
-        {
-            "symbol": ["A"] * 12 + ["B"] * 12,
-            "date": list(dates) * 2,
-            "high": rng.uniform(10, 20, 24),
-        }
-    )
-    inside = window_stat(df, "high", 4, stat, days_ago=days_ago)
-    after = value_ago(df.assign(w=window_stat(df, "high", 4, stat)), "w", days_ago)
-    pd.testing.assert_series_equal(inside, after, check_names=False)

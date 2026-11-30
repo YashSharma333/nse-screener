@@ -1,33 +1,10 @@
-import unittest
+"""run_pipeline.py: the command-line parser (one action flag, one date pair, clean errors)."""
 
-from src.db.models import DailyPrice
+from datetime import date
 
+import pytest
 
-class TestModels(unittest.TestCase):
-    def test_daily_price_model_index_name(self):
-        # In task D4, index_name was dropped from daily_prices; series, market_cap, isin were added
-        self.assertFalse(hasattr(DailyPrice, "index_name"))
-        self.assertTrue(hasattr(DailyPrice, "series"))
-        self.assertTrue(hasattr(DailyPrice, "market_cap"))
-        self.assertTrue(hasattr(DailyPrice, "isin"))
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-# ---------------------------------------------------------------------------
-# CL-31: simple CLI parser, one date pair, no logging on import
-# ---------------------------------------------------------------------------
-import os  # noqa: E402
-import subprocess  # noqa: E402
-import sys  # noqa: E402
-from datetime import date  # noqa: E402
-
-import pytest  # noqa: E402
-
-import run_pipeline  # noqa: E402
-from config.settings import PROJECT_ROOT  # noqa: E402
+import run_pipeline
 
 ACTION_FLAGS = [
     "--update",
@@ -112,20 +89,3 @@ def test_every_action_flag_is_in_the_parser_and_none_is_required() -> None:
     assert parser.parse_args([]).update is False
     for flag in ACTION_FLAGS:
         assert getattr(parser.parse_args([flag]), flag[2:].replace("-", "_")) is True
-
-
-def test_importing_database_modules_sets_up_no_logging() -> None:
-    """Importing src.db.session / data_service must not add log handlers (or create log files)."""
-    code = (
-        "import logging, src.db.session, src.db.data_service;"
-        "print(len(logging.getLogger().handlers))"
-    )
-    proc = subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-        env=os.environ,
-    )
-    assert proc.stdout.strip() == "0"

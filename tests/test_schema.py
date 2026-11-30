@@ -1,6 +1,5 @@
-"""
-Unit tests for database schema changes in task D4.
-==================================================
+"""The database schema (src/db/models.py) and the Alembic migration chain.
+
 Tests run strictly offline with in-memory SQLite and tmp_path:
 no network, no live database dependency.
 """

@@ -1,7 +1,7 @@
-"""Tests for the price-jump REVIEW report (find_unexplained_jumps).
+"""Jump and gap finders in src/etl/adjust.py (find_unexplained_jumps, find_jumps, find_big_gaps).
 
-Prices are never adjusted from jumps any more (task CA2): a big overnight move that no
-applied official event explains is only listed for the owner. The numbers are real ones
+Prices are never adjusted from jumps: a big overnight move that no applied official event
+explains is only listed for review. The numbers are real ones
 from the database (RELIANCE 2017 bonus, PNB 2017 rally).
 """
 
@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from src.etl.adjust import find_unexplained_jumps
+from src.etl.adjust import find_big_gaps, find_unexplained_jumps
 
 NO_EVENTS = pd.DataFrame(columns=["symbol", "date", "factor", "ratio_kind", "source", "kinds"])
 
@@ -133,3 +133,63 @@ def test_find_jumps_compares_each_symbol_with_its_own_previous_close():
 
     assert jumps[["symbol", "day"]].to_dict("records") == [{"symbol": "BBB", "day": days[2]}]
     assert abs(float(jumps["ratio"].iloc[0]) - 2.5) < 1e-9
+
+
+def test_unexplained_jumps_original_behavior() -> None:
+    """find_unexplained_jumps identifies overnight price drops >= 20% without explanation."""
+    prices_df = pd.DataFrame(
+        {
+            "symbol": ["TMPV", "TMPV"],
+            "date": [date(2025, 10, 24), date(2025, 10, 27)],
+            "close": [400.0, 250.0],  # 37.5% drop overnight (ratio = 1.6)
+        }
+    )
+    events_df = pd.DataFrame(columns=["symbol", "date", "factor", "ratio_kind", "source", "kinds"])
+    official_review = pd.DataFrame(
+        [
+            {
+                "symbol": "TMPV",
+                "date": date(2025, 10, 27),
+                "action_type": "DEMERGER",
+                "subject": "DEMERGER",
+            }
+        ]
+    )
+
+    jumps = find_unexplained_jumps(prices_df, events_df, official_review=official_review)
+    assert len(jumps) == 1
+    assert jumps.iloc[0]["symbol"] == "TMPV"
+    assert jumps.iloc[0]["ratio"] == 1.6
+    assert "DEMERGER" in jumps.iloc[0]["reason"]
+
+
+def test_big_gaps_classification() -> None:
+    """find_big_gaps tags GAP_DOWN for >= 20% drops and GAP_UP for >= 25% surges."""
+    prices_df = pd.DataFrame(
+        {
+            "symbol": ["STOCK_A", "STOCK_A", "STOCK_B", "STOCK_B"],
+            "date": [
+                date(2024, 5, 2),
+                date(2024, 5, 3),
+                date(2024, 5, 2),
+                date(2024, 5, 3),
+            ],
+            "close": [
+                100.0,
+                75.0,  # Drop of 25% -> GAP_DOWN
+                100.0,
+                130.0,  # Surge of 30% -> GAP_UP
+            ],
+        }
+    )
+
+    gaps = find_big_gaps(prices_df)
+    assert len(gaps) == 2
+
+    down = gaps[gaps["symbol"] == "STOCK_A"].iloc[0]
+    assert down["move_type"] == "GAP_DOWN"
+    assert down["pct_change"] == -25.0
+
+    up = gaps[gaps["symbol"] == "STOCK_B"].iloc[0]
+    assert up["move_type"] == "GAP_UP"
+    assert up["pct_change"] == 30.0

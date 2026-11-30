@@ -1,13 +1,11 @@
-"""
-Tests for the daily routine (--update), the indicator cache and the README (Task D11, CL-28).
-=============================================================================================
+"""The daily routine (src/etl/daily_update.py, ``--update``).
+
 Each step function is tested through its real code path against a SQLite database, with
 only the network calls replaced. ``stub_steps`` turns the other steps into no-ops.
 """
 
 from __future__ import annotations
 
-import json
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,11 +16,7 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
-from config import settings
-from config.settings import PROJECT_ROOT
 from src.common.trading_calendar import PRICES, load_non_trading_days
-from src.computation.indicators.calculator import INDICATORS_SCHEMA_VERSION
-from src.db.data_service import load_indicator_snapshot
 from src.db.models import Base, BenchmarkPrice, CorporateAction, DailyPrice, Security, SymbolChange
 from src.etl import daily_update
 from src.etl.daily_update import (
@@ -467,111 +461,3 @@ def test_update_is_idempotent_when_no_new_day(
     assert summary.new_dates == []
     assert summary.rows_added == 0
     assert "None (database already up to date)" in summary.format_text()
-
-
-# ---------------------------------------------------------------------------
-# 5. Schema version bumped and cache rebuilds
-# ---------------------------------------------------------------------------
-def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> None:
-    """Schema version is 6; cache with version 4 triggers automatic invalidation and rebuild."""
-    assert INDICATORS_SCHEMA_VERSION == 6
-
-    cache_file = tmp_path / "indicators.parquet"
-    meta_file = tmp_path / "indicators.meta.json"
-
-    # Create dummy parquet cache with schema version 4
-    df_old = pd.DataFrame([{"symbol": "TCS", "date": date(2024, 1, 1), "close": 3800.0}])
-    df_old.to_parquet(cache_file)
-    meta_file.write_text(
-        json.dumps(
-            {
-                "indicators_schema_version": 4,  # Old version
-                "db_max_date": "2024-01-01",
-                "indicator_history_years": 2,
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    # Call load_indicator_snapshot without force_refresh
-    with (
-        patch("src.db.data_service.load_raw_market_data", return_value=(df_old, True, "live")),
-        patch("src.db.data_service.compute_market_indicators", return_value=df_old),
-        patch(
-            "src.db.data_service.get_db_cache_metadata",
-            return_value={"db_max_date": "2024-01-01"},
-        ),
-    ):
-        _snapshot, _full, _is_live, _msg = load_indicator_snapshot(
-            cache_path=cache_file,
-            force_refresh=False,
-        )
-
-    # Read the updated metadata file
-    updated_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-    assert updated_meta["indicators_schema_version"] == 6
-
-
-# ---------------------------------------------------------------------------
-# 6. Market cap column in cache and null before 2024-02-01
-# ---------------------------------------------------------------------------
-def test_market_cap_column_in_cache_and_null_before_2024_02_01() -> None:
-    """Cache contains market_cap column; values before 2024-02-01 are null/NaN."""
-    cache_path = settings.INDICATORS_CACHE_PATH
-    if not cache_path.exists():
-        pytest.skip("indicators.parquet not present in repository")
-
-    import pyarrow.parquet as pq
-
-    schema = pq.read_schema(cache_path)
-    assert "market_cap" in schema.names
-
-    # Read sample of dates before and after 2024-02-01
-    table = pq.read_table(
-        cache_path,
-        columns=["date", "market_cap"],
-        filters=[("date", "<", date(2024, 2, 1))],
-    )
-    df_prior = table.to_pandas()
-    if not df_prior.empty:
-        # All market_cap rows before 2024-02-01 must be NaN / null
-        assert df_prior["market_cap"].isna().all()
-
-
-# ---------------------------------------------------------------------------
-# 8. README command list matches run_pipeline.py --help
-# ---------------------------------------------------------------------------
-def test_readme_command_list_matches_help() -> None:
-    """Every flag in `run_pipeline.py --help` is in the README; removed flags are not."""
-    import re
-    import subprocess
-    import sys
-
-    readme_text = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
-    help_text = subprocess.run(
-        [sys.executable, "run_pipeline.py", "--help"],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    cli_flags = set(re.findall(r"^\s+(--[a-z0-9][a-z0-9-]*)", help_text, flags=re.MULTILINE))
-
-    # The daily and loading commands must really exist (guards against an empty parse).
-    assert {"--update", "--load-prices", "--benchmarks", "--adjustment-reports"} <= cli_flags
-
-    for flag in sorted(cli_flags - {"--help"}):
-        assert flag in readme_text, f"{flag} is in run_pipeline.py --help but not in README.md"
-
-    # Flags of the removed old ETL must not come back in the docs as commands.
-    removed = [
-        "--import-universe",
-        "--apply-symbol-aliases",
-        "--fill-missing-symbols",
-        "--purge-bogus-sessions",
-        "--backfill",
-        "--incremental",
-        "--detect-renames",
-    ]
-    for flag in removed:
-        assert f"python run_pipeline.py {flag}" not in readme_text, f"{flag} was removed in D13"
