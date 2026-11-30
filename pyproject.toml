@@ -21,6 +21,7 @@ testpaths = ["tests"]
 addopts = "-q --cov=src --cov-report=term-missing --cov-fail-under=70"
 markers = [
     "mysql: tests that require a live MySQL server",
+    "perf: timing tests on small synthetic data (run by default; deselect with -m \"not perf\")",
 ]
 
 [tool.coverage.report]

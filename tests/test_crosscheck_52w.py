@@ -9,13 +9,20 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pandas as pd
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from config import settings
-from scripts.crosscheck_52w import our_levels, parse_52_wk_csv
-from src.db.models import Base
+from scripts.crosscheck_52w import (
+    our_levels,
+    parse_52_wk_csv,
+    print_summary,
+    run_crosscheck_for_date,
+)
+from src.db.models import AdjFactor, Base, DailyPrice
+from src.ingestion import nse_files
 from tests.official_actions import add_prices
 
 CHECK_DATE = date(2026, 11, 27)
@@ -80,3 +87,115 @@ def test_our_levels_window_reaches_back_366_days(session: Session) -> None:
 
     assert levels["EDGE"][0] == 300.0
     assert levels["OLDER"][0] == 100.0
+
+
+def _add_factor(session: Session, symbol: str, ex_date: date, factor: float) -> None:
+    """Insert one adj_factors row (a split/bonus that applies to every row before ``ex_date``)."""
+    session.add(AdjFactor(symbol=symbol, date=ex_date, factor=factor, ratio_kind="test"))
+    session.flush()
+
+
+def test_crosscheck_flags_difference_over_tolerance_and_does_not_modify_prices(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """52-week cross-check flags discrepancies and leaves database prices completely untouched."""
+    check_day = date(2024, 11, 18)
+    # Add prices for CHECK_SYM in DB
+    add_prices(session, "CHECK_SYM", [100.0, 150.0, 120.0], start=date(2024, 11, 1))
+
+    # Fake official 52-week CSV with official high = 200.0 (ours is 150.0 -> difference 25%)
+    fake_csv = (
+        b'"Disclaimer - The Data..."\n'
+        b'"Effective for 18-Nov-2024"\n'
+        b'"SYMBOL","SERIES","Adjusted 52_Week_High","52_Week_High_Date",'
+        b'"Adjusted 52_Week_Low","52_Week_Low_DT"\n'
+        b'"CHECK_SYM","EQ","200.00","01-AUG-2024","100.00","17-NOV-2023"\n'
+    )
+
+    monkeypatch.setattr(nse_files, "fetch", lambda _url: fake_csv)
+
+    # Record DB state before crosscheck
+    before_prices = [
+        (r.open, r.high, r.low, r.close, r.volume)
+        for r in session.scalars(select(DailyPrice)).all()
+    ]
+
+    recs = run_crosscheck_for_date(check_day, session)
+    assert len(recs) == 2  # 52W_HIGH and 52W_LOW
+
+    high_rec = next(r for r in recs if r["metric"] == "52W_HIGH")
+    assert high_rec["symbol"] == "CHECK_SYM"
+    assert high_rec["official"] == 200.0
+    assert high_rec["ours"] == 150.0
+    assert high_rec["difference_pct"] == 25.0
+
+    # Verify DB prices were not touched at all
+    after_prices = [
+        (r.open, r.high, r.low, r.close, r.volume)
+        for r in session.scalars(select(DailyPrice)).all()
+    ]
+    assert before_prices == after_prices
+
+
+def test_crosscheck_summary_states_the_definition_and_passes_or_fails(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The printed summary names the 366-day definition; above the tolerance it says FAIL."""
+    close = pd.DataFrame(
+        [
+            {
+                "date": "2024-11-18",
+                "symbol": "AAA",
+                "metric": "52W_HIGH",
+                "official": 100.0,
+                "ours": 100.5,
+                "difference_pct": 0.5,
+            }
+        ]
+    )
+    far = close.assign(difference_pct=25.0)
+
+    assert print_summary(close) is True
+    first = capsys.readouterr().out
+    assert "366 calendar days" in first and "not the 252-bar cache column" in first
+    assert "Result: PASS" in first
+
+    assert print_summary(far) is False
+    assert "Result: FAIL" in capsys.readouterr().out
+    assert print_summary(close.iloc[0:0]) is False  # nothing compared is not a pass
+
+
+def test_our_levels_ignore_events_after_the_check_date(session: Session) -> None:
+    """NSE's file is adjusted as of its own date: a later split must not change our level.
+
+    Raw high 100 on 1 Nov; a 1:2 split (factor 0.5) on 20 Nov is AFTER the check date 10 Nov,
+    so the as-of level stays 100 (adjusted to today it would be 50).
+    """
+    add_prices(session, "LATE", [100.0, 90.0], start=date(2024, 11, 1))
+    _add_factor(session, "LATE", date(2024, 11, 20), 0.5)
+
+    levels = our_levels(session, date(2024, 11, 10))
+
+    assert levels["LATE"] == (100.0, 90.0)
+
+
+def test_our_levels_apply_events_inside_the_window_to_earlier_rows_only(session: Session) -> None:
+    """A split on 5 Nov (before the check date) halves rows before it and not rows after it."""
+    add_prices(session, "SPLITTER", [100.0] * 8, start=date(2024, 11, 1))  # 1..8 Nov
+    _add_factor(session, "SPLITTER", date(2024, 11, 5), 0.5)
+
+    high, low = our_levels(session, date(2024, 11, 10))["SPLITTER"]
+
+    assert high == 100.0  # rows on or after the ex-date are untouched
+    assert low == 50.0  # rows before the ex-date are halved
+
+
+def test_our_levels_stack_several_events_in_the_window(session: Session) -> None:
+    """Two events after a row multiply: 0.5 on 5 Nov and 0.2 on 7 Nov take 1 Nov's 100 to 10."""
+    add_prices(session, "TWICE", [100.0] * 8, start=date(2024, 11, 1))
+    _add_factor(session, "TWICE", date(2024, 11, 5), 0.5)
+    _add_factor(session, "TWICE", date(2024, 11, 7), 0.2)
+
+    high, low = our_levels(session, date(2024, 11, 10))["TWICE"]
+
+    assert (high, low) == (100.0, 10.0)

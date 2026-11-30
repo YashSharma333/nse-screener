@@ -6,7 +6,7 @@ volume doubles), now a plain function of raw prices and the applied events.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -99,3 +99,48 @@ def test_cumulative_factors_is_still_exported_for_the_adjustment_code() -> None:
     days = [date(2024, 5, 1), date(2024, 5, 2)]
 
     assert cumulative_factors(days, events([("X", date(2024, 5, 2), 0.5)])).tolist() == [0.5, 1.0]
+
+
+def test_cumulative_factors_ignore_event_order_no_events_and_non_material_rows():
+    """Events given newest-first give the same answer; no events (or non-material) mean 1.0."""
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(30)]
+    shuffled = pd.DataFrame(
+        [
+            {"date": date(2024, 1, 21), "factor": 0.5, "ratio_kind": "material"},
+            {"date": date(2024, 1, 11), "factor": 0.2, "ratio_kind": "material"},
+        ]
+    )
+    result = cumulative_factors(dates, shuffled)
+    assert abs(result[0] - 0.1) < 1e-12  # before both events
+    assert abs(result[15] - 0.5) < 1e-12  # between them
+    assert result[25] == 1.0  # after both
+    # An event on the day itself does not apply to that day's price (it applies to older ones).
+    assert abs(result[10] - 0.5) < 1e-12
+
+    assert list(cumulative_factors(dates, pd.DataFrame())) == [1.0] * 30
+    other = pd.DataFrame([{"date": date(2024, 1, 11), "factor": 0.5, "ratio_kind": "review"}])
+    assert list(cumulative_factors(dates, other)) == [1.0] * 30
+
+
+def test_cumulative_factors_two_events():
+    """Two material splits: 1:2 on day 10 (factor 0.5) and 1:2 on day 20 (factor 0.5)."""
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(30)]
+    events_df = pd.DataFrame(
+        [
+            {"date": date(2024, 1, 11), "factor": 0.5, "ratio_kind": "material"},
+            {"date": date(2024, 1, 21), "factor": 0.5, "ratio_kind": "material"},
+        ]
+    )
+    cum_factors = cumulative_factors(dates, events_df)
+
+    # Before both events (days 0..9): factor = 0.5 * 0.5 = 0.25
+    assert abs(cum_factors[0] - 0.25) < 1e-4
+    assert abs(cum_factors[9] - 0.25) < 1e-4
+
+    # Between event 1 and event 2 (days 10..19): factor = 0.5
+    assert abs(cum_factors[10] - 0.5) < 1e-4
+    assert abs(cum_factors[19] - 0.5) < 1e-4
+
+    # On or after event 2 (day 20 onward): factor = 1.0
+    assert abs(cum_factors[20] - 1.0) < 1e-4
+    assert abs(cum_factors[29] - 1.0) < 1e-4

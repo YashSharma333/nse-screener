@@ -1,60 +1,118 @@
-"""Unit tests for the corporate actions adjustment engine (src/etl/adjust.py)."""
+"""refresh_adjustment_events and build_events (src/etl/adjust.py): NSE's official actions become
+the stored ``adj_factors`` events.
+
+The official ``corporate_actions`` table gives exact factors. ``build_events`` keeps the ones that
+fall inside the stored price history, ``refresh_adjustment_events`` stores them (and only changes
+the table when the events change, because a change makes the indicator cache rebuild) and
+``adjusted_prices`` turns them into adjusted prices. Real cases: COCHINSHIP 2:1 (the price jump
+said 0.6), PREMEXPLN 5:1 (the price jump missed it), IDEA 2020 (a real crash, no official action).
+"""
+
+from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
+import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from src.db.models import AdjFactor, Base, DailyPrice
-from src.etl.adjust import refresh_adjustment_events
-from src.etl.adjusted_prices import cumulative_factors
-from tests.official_actions import add_official_action, adjusted_frame
+from config import settings
+from src.db.models import AdjFactor, Base, CorporateAction, DailyPrice, SymbolChange
+from src.etl.adjust import (
+    CorporateActionsMissingError,
+    build_events,
+    read_official_events,
+    refresh_adjustment_events,
+    write_adjustment_reports,
+)
+from tests.official_actions import (
+    add_official_action,
+    add_placeholder_action,
+    add_prices,
+    add_rights_action,
+    adjusted_closes,
+    adjusted_frame,
+)
 
 
-def test_cumulative_factors_ignore_event_order_no_events_and_non_material_rows():
-    """Events given newest-first give the same answer; no events (or non-material) mean 1.0."""
-    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(30)]
-    shuffled = pd.DataFrame(
-        [
-            {"date": date(2024, 1, 21), "factor": 0.5, "ratio_kind": "material"},
-            {"date": date(2024, 1, 11), "factor": 0.2, "ratio_kind": "material"},
-        ]
+@pytest.fixture
+def session():
+    """Isolated in-memory SQLite database."""
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        yield db
+
+
+def _official(rows: list[tuple[str, date, float]]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [{"symbol": s, "date": d, "factor": f, "kinds": "SPLIT", "n_parts": 1} for s, d, f in rows]
     )
-    result = cumulative_factors(dates, shuffled)
-    assert abs(result[0] - 0.1) < 1e-12  # before both events
-    assert abs(result[15] - 0.5) < 1e-12  # between them
-    assert result[25] == 1.0  # after both
-    # An event on the day itself does not apply to that day's price (it applies to older ones).
-    assert abs(result[10] - 0.5) < 1e-12
-
-    assert list(cumulative_factors(dates, pd.DataFrame())) == [1.0] * 30
-    other = pd.DataFrame([{"date": date(2024, 1, 11), "factor": 0.5, "ratio_kind": "review"}])
-    assert list(cumulative_factors(dates, other)) == [1.0] * 30
 
 
-def test_cumulative_factors_two_events():
-    """Two material splits: 1:2 on day 10 (factor 0.5) and 1:2 on day 20 (factor 0.5)."""
-    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(30)]
-    events_df = pd.DataFrame(
-        [
-            {"date": date(2024, 1, 11), "factor": 0.5, "ratio_kind": "material"},
-            {"date": date(2024, 1, 21), "factor": 0.5, "ratio_kind": "material"},
-        ]
-    )
-    cum_factors = cumulative_factors(dates, events_df)
+def _prices(symbol: str, days: list[date]) -> pd.DataFrame:
+    return pd.DataFrame({"symbol": symbol, "date": days, "close": 100.0})
 
-    # Before both events (days 0..9): factor = 0.5 * 0.5 = 0.25
-    assert abs(cum_factors[0] - 0.25) < 1e-4
-    assert abs(cum_factors[9] - 0.25) < 1e-4
 
-    # Between event 1 and event 2 (days 10..19): factor = 0.5
-    assert abs(cum_factors[10] - 0.5) < 1e-4
-    assert abs(cum_factors[19] - 0.5) < 1e-4
+def stored(session: Session) -> list[tuple[str, date, float]]:
+    rows = session.scalars(select(AdjFactor).order_by(AdjFactor.symbol, AdjFactor.date)).all()
+    return [(r.symbol, r.date, float(r.factor)) for r in rows]
 
-    # On or after event 2 (day 20 onward): factor = 1.0
-    assert abs(cum_factors[20] - 1.0) < 1e-4
-    assert abs(cum_factors[29] - 1.0) < 1e-4
+
+def seed_split(session: Session, factor: float = 0.5) -> date:
+    days = add_prices(session, "SPLITCO", [200.0, 200.0, 100.0], start=date(2024, 5, 1))
+    add_official_action(session, "SPLITCO", days[2], factor=factor)
+    return days[2]
+
+
+# --- build_events: which official events fall inside the price history ---
+
+
+def test_official_event_inside_history_is_kept_with_its_exact_factor():
+    prices = _prices("COCHINSHIP", [date(2024, 1, 9), date(2024, 1, 10), date(2024, 1, 11)])
+    events = build_events(_official([("COCHINSHIP", date(2024, 1, 10), 0.5)]), prices)
+    assert len(events) == 1
+    row = events.iloc[0]
+    assert (row["factor"], row["source"], row["ratio_kind"]) == (0.5, "official", "material")
+
+
+def test_future_ex_date_is_not_applied_yet():
+    """The table runs into the future; adjusting for an event that has not happened is wrong."""
+    prices = _prices("ABC", [date(2024, 1, 9), date(2024, 1, 10)])
+    assert build_events(_official([("ABC", date(2024, 2, 1), 0.5)]), prices).empty
+
+
+def test_event_before_the_first_stored_price_is_skipped():
+    prices = _prices("ABC", [date(2024, 1, 9), date(2024, 1, 10)])
+    assert build_events(_official([("ABC", date(2024, 1, 9), 0.5)]), prices).empty
+    assert build_events(_official([("ABC", date(2023, 5, 1), 0.5)]), prices).empty
+
+
+def test_event_on_a_day_without_a_price_row_still_applies():
+    """A halted stock has no row on the ex-date, but later prices are at the new level."""
+    prices = _prices("ABC", [date(2024, 1, 9), date(2024, 1, 12)])
+    assert len(build_events(_official([("ABC", date(2024, 1, 10), 0.5)]), prices)) == 1
+
+
+def test_symbol_without_prices_is_skipped():
+    prices = _prices("ABC", [date(2024, 1, 9), date(2024, 1, 10)])
+    assert build_events(_official([("OTHER", date(2024, 1, 10), 0.5)]), prices).empty
+
+
+def test_an_empty_corporate_actions_table_stops_with_a_clear_message(session):
+    """Without NSE's list nothing can be adjusted: stop, say why and name the command to run."""
+    with pytest.raises(CorporateActionsMissingError, match="corporate_actions table is empty"):
+        read_official_events(session)
+    with pytest.raises(CorporateActionsMissingError, match="--download-corporate-actions"):
+        read_official_events(session)
+    add_prices(session, "ABC", [100.0, 100.0])
+    with pytest.raises(CorporateActionsMissingError):
+        refresh_adjustment_events(session=session)
+
+
+# --- refresh_adjustment_events: the stored events and the adjusted prices they give ---
 
 
 def test_sqlite_events_refresh_and_stale_removal():
@@ -106,3 +164,240 @@ def test_sqlite_events_refresh_and_stale_removal():
 
         # Idempotency: a second refresh changes nothing
         assert refresh_adjustment_events(session=session) == 0
+
+
+def test_rebuild_uses_the_official_factor_not_the_price_jump(session):
+    """COCHINSHIP: official 2:1 (0.5) while the price only fell to 0.6 of the day before."""
+    add_official_action(session, "COCHINSHIP", date(2024, 1, 3), factor=0.5)
+    add_prices(session, "COCHINSHIP", [1000.0, 1000.0, 600.0, 610.0])
+    session.commit()
+
+    refresh_adjustment_events(session=session)
+    session.commit()
+
+    assert adjusted_closes(session) == [500.0, 500.0, 600.0, 610.0]
+    assert float(session.scalars(select(AdjFactor)).one().factor) == 0.5
+
+
+def test_rebuild_applies_a_split_that_prices_alone_would_miss(session):
+    """PREMEXPLN: 5:1 split on a day when the price also rose, so no clean ratio shows."""
+    add_official_action(session, "PREMEXPLN", date(2024, 1, 3), factor=0.2)
+    add_prices(session, "PREMEXPLN", [500.0, 510.0, 130.0, 132.0])
+    session.commit()
+
+    refresh_adjustment_events(session=session)
+    session.commit()
+
+    assert adjusted_closes(session) == [100.0, 102.0, 130.0, 132.0]
+
+
+def test_same_day_split_and_bonus_are_multiplied_once(session):
+    """AHCL: bonus 1:1 (0.5) and split 5:1 (0.2) on one ex-date make a single factor of 0.1."""
+    add_official_action(session, "AHCL", date(2024, 1, 3), factor=0.5, action_type="BONUS")
+    add_official_action(session, "AHCL", date(2024, 1, 3), 0.2, action_type="SPLIT", part_no=1)
+    add_prices(session, "AHCL", [1000.0, 1000.0, 100.0, 101.0])
+    session.commit()
+
+    refresh_adjustment_events(session=session)
+    session.commit()
+
+    assert float(session.scalars(select(AdjFactor)).one().factor) == pytest.approx(0.1)
+    assert adjusted_closes(session)[0] == pytest.approx(100.0)
+
+
+def test_a_crash_without_an_official_action_is_not_adjusted(session):
+    """IDEA 2020: the price fell by half, but it was a real crash. No event, no adjustment."""
+    add_placeholder_action(session)
+    add_prices(session, "IDEA", [10.0, 10.0, 5.0, 5.1])
+    session.commit()
+
+    refresh_adjustment_events(session=session)
+    session.commit()
+
+    assert session.scalars(select(AdjFactor)).all() == []
+    assert adjusted_closes(session) == [10.0, 10.0, 5.0, 5.1]
+
+
+def test_rebuild_does_not_store_future_events(session):
+    """The official table runs into the future; an event that has not happened changes nothing."""
+    add_official_action(session, "ABC", date(2030, 1, 1), factor=0.5)
+    add_prices(session, "ABC", [100.0, 101.0, 102.0])
+    session.commit()
+
+    assert refresh_adjustment_events(session=session) == 0
+    session.commit()
+
+    assert session.scalars(select(AdjFactor)).all() == []
+    assert adjusted_closes(session)[0] == 100.0
+
+
+def test_an_official_event_inside_the_price_history_is_stored(session: Session) -> None:
+    ex_date = seed_split(session)
+
+    changed = refresh_adjustment_events(session=session)
+
+    assert changed == 1
+    assert stored(session) == [("SPLITCO", ex_date, 0.5)]
+
+
+def test_a_second_refresh_changes_nothing_and_keeps_detected_at(session: Session) -> None:
+    seed_split(session)
+    refresh_adjustment_events(session=session)
+    first = session.scalars(select(AdjFactor)).one().detected_at
+
+    changed = refresh_adjustment_events(session=session)
+
+    assert changed == 0
+    assert session.scalars(select(AdjFactor)).one().detected_at == first
+
+
+def test_a_changed_factor_is_updated_and_a_vanished_event_is_removed(session: Session) -> None:
+    ex_date = seed_split(session)
+    refresh_adjustment_events(session=session)
+
+    session.scalars(select(CorporateAction)).one().price_factor = 0.25
+    session.flush()
+    assert refresh_adjustment_events(session=session) == 1
+    assert stored(session) == [("SPLITCO", ex_date, 0.25)]
+
+    add_placeholder_action(session)  # the table must not be empty (that is an error by design)
+    session.delete(
+        session.scalars(select(CorporateAction).where(CorporateAction.symbol == "SPLITCO")).one()
+    )
+    session.flush()
+    assert refresh_adjustment_events(session=session) == 1
+    assert stored(session) == []
+
+
+def test_the_review_reports_are_written_on_request(session: Session) -> None:
+    seed_split(session)
+
+    write_adjustment_reports(session=session)
+
+    assert (settings.REPORTS_DIR / "adj_events_review.csv").exists()
+
+
+def test_events_filtered_to_active_symbols(session: Session) -> None:
+    """An event for a symbol that has no price history produces no factor in adj_factors."""
+    # Stored prices exist only for RELIANCE
+    add_prices(session, "RELIANCE", [100.0, 100.0, 50.0], start=date(2024, 1, 1))
+    add_official_action(session, "RELIANCE", date(2024, 1, 3), factor=0.5)
+
+    # Inactive/delisted symbol with no stored prices
+    add_official_action(session, "DELISTED_XYZ", date(2024, 1, 2), factor=0.5)
+
+    refresh_adjustment_events(session=session)
+
+    # Only RELIANCE should have an entry in adj_factors
+    factors = session.scalars(select(AdjFactor)).all()
+    assert len(factors) == 1
+    assert factors[0].symbol == "RELIANCE"
+    assert factors[0].factor == 0.5
+
+
+def test_event_under_former_name_applies_to_renamed_stock(session: Session) -> None:
+    """An event filed under a former name (OLD) applies backwards across the renamed stock."""
+    # Register rename in symbol_changes: OLD -> NEW on 2024-03-01
+    session.add(
+        SymbolChange(
+            old_symbol="OLD",
+            new_symbol="NEW",
+            effective_date=date(2024, 3, 1),
+            company="Test Company",
+        )
+    )
+    session.flush()
+
+    # Prices under OLD before rename: 2024-01-01 to 2024-01-03
+    add_prices(session, "OLD", [200.0, 200.0, 100.0], start=date(2024, 1, 1))
+    # Prices under NEW after rename: 2024-03-01 to 2024-03-03
+    add_prices(session, "NEW", [100.0, 100.0, 100.0], start=date(2024, 3, 1))
+
+    # Corporate action filed under OLD on 2024-01-03 (split 2:1 -> factor 0.5)
+    add_official_action(session, "OLD", date(2024, 1, 3), factor=0.5)
+
+    refresh_adjustment_events(session=session)
+
+    # Rows before 2024-01-03 were 200.0 -> adjusted by 0.5 to 100.0; the row on 2024-01-03 was
+    # 100.0 -> unadjusted (100.0)
+    assert adjusted_closes(session, "OLD") == [100.0, 100.0, 100.0]
+
+
+def test_split_factor_exact(session: Session) -> None:
+    """10:2 split (factor 0.2) adjusts prices exactly without rounding distortion."""
+    days = [date(2024, 5, 1) + timedelta(days=i) for i in range(3)]
+    # Closes: 500, 500, 100 (split on day 3)
+    for d, c in zip(days, [500.0, 500.0, 100.0], strict=True):
+        session.add(
+            DailyPrice(symbol="SPLITCO", date=d, open=c, high=c, low=c, close=c, volume=1000)
+        )
+    session.flush()
+
+    add_official_action(session, "SPLITCO", days[2], factor=0.2)
+
+    refresh_adjustment_events(session=session)
+
+    assert adjusted_closes(session, "SPLITCO") == [100.0, 100.0, 100.0]
+
+
+def test_raw_close_unchanged_after_rebuild(session: Session) -> None:
+    """Raw OHLCV columns in daily_prices are strictly identical before and after rebuild."""
+    add_prices(session, "SAFECO", [120.0, 125.0, 60.0], start=date(2024, 2, 1))
+    add_official_action(session, "SAFECO", date(2024, 2, 3), factor=0.5)
+
+    before = [
+        (r.open, r.high, r.low, r.close, r.volume)
+        for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
+    ]
+
+    refresh_adjustment_events(session=session)
+
+    after = [
+        (r.open, r.high, r.low, r.close, r.volume)
+        for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date)).all()
+    ]
+
+    assert before == after
+    # But the adjusted close is not the raw close
+    assert adjusted_closes(session) == [60.0, 62.5, 60.0]
+
+
+def test_override_apply_and_ignore_still_win(session: Session, tmp_path: Path) -> None:
+    """Owner overrides in adjustment_overrides.csv take final precedence."""
+    add_prices(session, "OV_TEST", [100.0, 100.0, 50.0], start=date(2024, 1, 1))
+    add_official_action(session, "OV_TEST", date(2024, 1, 3), factor=0.5)
+
+    # 1. 'ignore' override cancels the official event
+    overrides_file = tmp_path / "adjustment_overrides.csv"
+    overrides_file.write_text(
+        "symbol,date,action,factor,reason\nOV_TEST,2024-01-03,ignore,,owner canceled\n",
+        encoding="utf-8",
+    )
+    refresh_adjustment_events(session=session, overrides_path=overrides_file)
+    session.expire_all()
+
+    # Unadjusted because ignored
+    assert adjusted_closes(session)[0] == 100.0
+
+    # 2. 'apply' override forces a specific factor (e.g. 0.2 instead of 0.5)
+    overrides_file.write_text(
+        "symbol,date,action,factor,reason\nOV_TEST,2024-01-03,apply,0.2,owner custom factor\n",
+        encoding="utf-8",
+    )
+    refresh_adjustment_events(session=session, overrides_path=overrides_file)
+    session.expire_all()
+    assert adjusted_closes(session)[0] == 20.0
+    assert stored(session) == [("OV_TEST", date(2024, 1, 3), 0.2)]
+
+
+def test_rights_issue_lowers_earlier_adjusted_prices_like_nse(session: Session) -> None:
+    """Rebuild applies the rights factor (0.92) to rows before the ex-date, not to the rest."""
+    days = add_prices(session, "RIGHTCO", [100.0, 100.0, 90.0], start=date(2024, 5, 1))
+    add_rights_action(session, "RIGHTCO", days[2], "Rights 1:4 @ Premium Rs 50/-")
+
+    refresh_adjustment_events(session=session)
+
+    closes = adjusted_closes(session)
+    assert closes == pytest.approx([92.0, 92.0, 90.0])
+    raw = [float(r.close) for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date))]
+    assert raw == [100.0, 100.0, 90.0]  # raw prices are never touched
