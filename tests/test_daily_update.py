@@ -505,3 +505,21 @@ def test_cache_build_sees_the_events_refreshed_in_the_same_run(
         run_daily_update(session=session, today=TODAY)
 
     assert events_seen_by_cache == [1]
+
+
+def test_cache_step_fails_when_the_build_gives_no_rows(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (#164): an empty build was recorded as success (snapshot_len 0)."""
+    stub_steps(monkeypatch, keep=("step_rebuild_indicator_cache",))
+    empty = pd.DataFrame()
+    monkeypatch.setattr(
+        "src.db.data_service.load_indicator_snapshot",
+        lambda force_refresh=False: (empty, empty, False, "MySQL offline"),
+    )
+
+    with pytest.raises(DailyUpdateError) as stopped:
+        run_daily_update(session=sqlite_session, today=TODAY)
+
+    assert stopped.value.step_name == "rebuild_indicator_cache"
+    assert "no rows" in str(stopped.value)

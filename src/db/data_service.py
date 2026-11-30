@@ -19,6 +19,7 @@ from typing import Any
 
 import pandas as pd
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from config import settings
 from config.settings import INDICATOR_HISTORY_YEARS, INDICATOR_WARMUP_BARS
@@ -30,6 +31,14 @@ from src.etl.adjusted_prices import adjusted_prices
 from src.ingestion.renames import build_rename_chains, join_renamed_stocks
 
 logger = logging.getLogger(__name__)
+
+
+class CacheBuildError(RuntimeError):
+    """The indicator cache could not be built or written; the old cache file is left as it was.
+
+    Raised instead of returning an empty table or logging and carrying on, so ``--update`` and
+    ``--refresh-cache`` stop with a non-zero exit code (issue #164).
+    """
 
 
 def load_raw_market_data(
@@ -134,13 +143,8 @@ def load_raw_market_data(
         )
         return df, True, status_msg
 
-    except Exception as exc:
-        logger.error("MySQL query failed: %s", exc, exc_info=True)
-        return (
-            pd.DataFrame(),
-            False,
-            f"Database query error: {exc}. Verify database schema.",
-        )
+    except (SQLAlchemyError, pd.errors.DatabaseError) as exc:  # pandas wraps SQL errors
+        raise CacheBuildError(f"Reading prices for the indicator cache failed: {exc}") from exc
 
 
 def get_db_cache_metadata(connection: Any = None) -> dict[str, Any]:
@@ -232,11 +236,12 @@ def save_indicator_parquet_cache(
             len(df),
             cache_path,
         )
-    except Exception as exc:
-        logger.error("Failed to write indicators Parquet cache or metadata: %s", exc)
+    except (OSError, ValueError, TypeError) as exc:
+        # Remove the half-written temp file; the real cache file was not replaced.
         tmp_file = Path(tmp_path)
         if tmp_file.exists():
             tmp_file.unlink()
+        raise CacheBuildError(f"Writing the indicator cache failed: {exc}") from exc
 
 
 def compute_market_indicators(raw_df: pd.DataFrame) -> pd.DataFrame:

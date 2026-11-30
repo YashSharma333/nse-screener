@@ -387,3 +387,41 @@ def test_a_renamed_stock_is_one_series_in_the_indicator_input(tmp_path) -> None:
         stored = session.execute(select(DailyPrice.symbol, DailyPrice.close)).all()
     assert [s for s, _ in stored] == ["OLDNAME", "OLDNAME", "NEWNAME", "NEWNAME"]
     assert [float(c) for _, c in stored] == [200.0, 200.0, 200.0, 100.0]
+
+
+def test_a_failed_cache_write_raises_and_keeps_the_old_cache(tmp_path: Path, monkeypatch) -> None:
+    """Regression (#164): a write error (full disk) used to be logged and swallowed."""
+    import pytest
+
+    from src.db.data_service import CacheBuildError
+
+    cache_file = tmp_path / "indicators.parquet"
+    save_indicator_parquet_cache(_sample_df(), cache_path=cache_file, meta_dict={"v": "old"})
+    old = pd.read_parquet(cache_file)
+
+    def disk_full(*args, **kwargs):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", disk_full)
+    with pytest.raises(CacheBuildError, match="No space left"):
+        save_indicator_parquet_cache(_sample_df(), cache_path=cache_file, meta_dict={})
+
+    monkeypatch.undo()
+    pd.testing.assert_frame_equal(pd.read_parquet(cache_file), old)  # old cache untouched
+    assert not list(tmp_path.glob("*.tmp"))  # no half-written file left behind
+
+
+def test_a_database_error_while_reading_prices_stops_the_build(tmp_path: Path) -> None:
+    """Regression (#164): a SQL error used to become an empty table and a 'successful' build."""
+    import pytest
+    from sqlalchemy import create_engine
+
+    from src.db.data_service import CacheBuildError
+
+    no_tables = create_engine(f"sqlite:///{tmp_path / 'empty.db'}")  # daily_prices missing
+    with (
+        patch("src.db.data_service.engine", no_tables),
+        patch("src.db.data_service.check_connection", return_value=True),
+        pytest.raises(CacheBuildError, match="daily_prices"),
+    ):
+        load_raw_market_data()

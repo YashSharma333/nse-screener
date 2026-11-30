@@ -2,6 +2,7 @@
 
 from datetime import date
 
+import pandas as pd
 import pytest
 
 import run_pipeline
@@ -90,3 +91,20 @@ def test_every_action_flag_is_in_the_parser_and_none_is_required() -> None:
     assert parser.parse_args([]).update is False
     for flag in ACTION_FLAGS:
         assert getattr(parser.parse_args([flag]), flag[2:].replace("-", "_")) is True
+
+
+def test_refresh_cache_exits_1_when_the_build_gives_no_rows(monkeypatch, caplog) -> None:
+    """Regression (#164): --refresh-cache logged '0 symbols' and exited 0."""
+    empty = pd.DataFrame()
+    monkeypatch.setattr("src.etl.adjust.refresh_adjustment_events", lambda **kwargs: 0)
+    monkeypatch.setattr(
+        "src.db.data_service.load_indicator_snapshot",
+        lambda force_refresh=False: (empty, empty, False, "MySQL offline"),
+    )
+    monkeypatch.setattr(run_pipeline, "setup_logging", lambda: None)
+
+    with pytest.raises(SystemExit) as stopped:
+        run_pipeline.main(["--refresh-cache"])
+
+    assert stopped.value.code == 1
+    assert "no rows" in caplog.text

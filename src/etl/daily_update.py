@@ -355,10 +355,13 @@ def step_refresh_adjustment_events(s: Session, ctx: UpdateContext) -> dict[str, 
 
 def step_rebuild_indicator_cache(s: Session, ctx: UpdateContext) -> dict[str, Any]:  # noqa: ARG001
     """Rebuild the indicator cache if it is stale (new prices, events, benchmarks or schema)."""
-    from src.db.data_service import load_indicator_snapshot
+    from src.db.data_service import CacheBuildError, load_indicator_snapshot
 
     logger.info("Checking indicator cache freshness / rebuilding if stale...")
     snapshot, _full, is_live, message = load_indicator_snapshot(force_refresh=False)
+    if snapshot.empty:
+        # An empty build used to be recorded as success (issue #164).
+        raise CacheBuildError(f"The indicator cache has no rows ({message}).")
     logger.info("Indicator cache check complete: %d snapshot rows (%s).", len(snapshot), message)
     return {"snapshot_len": len(snapshot), "is_live": is_live, "message": message}
 
