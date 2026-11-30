@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from src.computation.indicators.calculator import sma
+from src.computation.indicators.pickers import value_ago
 from src.computation.indicators.price_helpers import absolute, pct_diff, ratio, window_stat
 
 
@@ -224,3 +225,21 @@ def test_the_volume_multiple_is_a_ratio_of_two_columns() -> None:
     average = window_stat(df, "volume", 3, "mean")
     multiple = ratio(df["volume"], average)
     assert _stock(multiple, df, "A")[2] == pytest.approx(300 / 200)
+
+
+@pytest.mark.parametrize("stat", ["max", "min", "mean", "sum"])
+@pytest.mark.parametrize("days_ago", [0, 1, 3])
+def test_window_stat_days_ago_equals_value_ago_of_window_stat(stat: str, days_ago: int) -> None:
+    """Looking back inside window_stat or after it must give the same numbers."""
+    rng = np.random.default_rng(0)
+    dates = pd.bdate_range("2026-01-01", periods=12).date
+    df = pd.DataFrame(
+        {
+            "symbol": ["A"] * 12 + ["B"] * 12,
+            "date": list(dates) * 2,
+            "high": rng.uniform(10, 20, 24),
+        }
+    )
+    inside = window_stat(df, "high", 4, stat, days_ago=days_ago)
+    after = value_ago(df.assign(w=window_stat(df, "high", 4, stat)), "w", days_ago)
+    pd.testing.assert_series_equal(inside, after, check_names=False)

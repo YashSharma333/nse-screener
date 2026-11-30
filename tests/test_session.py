@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
+from config.settings import PROJECT_ROOT
 from src.db import session
 
 
@@ -21,3 +26,20 @@ def test_password_with_special_characters_survives_in_the_url(monkeypatch) -> No
 def test_init_db_is_gone() -> None:
     """Schema changes go through Alembic only: no create_all helper may exist."""
     assert not hasattr(session, "init_db")
+
+
+def test_importing_database_modules_sets_up_no_logging() -> None:
+    """Importing src.db.session / data_service must not add log handlers (or create log files)."""
+    code = (
+        "import logging, src.db.session, src.db.data_service;"
+        "print(len(logging.getLogger().handlers))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        env=os.environ,
+    )
+    assert proc.stdout.strip() == "0"
