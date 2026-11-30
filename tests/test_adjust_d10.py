@@ -264,7 +264,7 @@ def test_big_gaps_classification() -> None:
 def test_crosscheck_summary_states_the_definition_and_passes_or_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The printed summary names the 365-day definition; above the tolerance it says FAIL."""
+    """The printed summary names the 366-day definition; above the tolerance it says FAIL."""
     close = pd.DataFrame(
         [
             {
@@ -281,7 +281,7 @@ def test_crosscheck_summary_states_the_definition_and_passes_or_fails(
 
     assert print_summary(close) is True
     first = capsys.readouterr().out
-    assert "365 calendar days" in first and "not the 252-bar cache column" in first
+    assert "366 calendar days" in first and "not the 252-bar cache column" in first
     assert "Result: PASS" in first
 
     assert print_summary(far) is False
