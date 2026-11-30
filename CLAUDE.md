@@ -79,4 +79,4 @@ Data flows one way:
 - Stop and report instead of pushing on when the same command fails after three attempts, a change needs a decision, or you would touch files outside the task.
 - Say what you did not verify.
 
-Skills (`.claude/skills/`): `branch-guard`, `code-standards`, `deep-cleanup`, `nse-data-integrity`, `db-migration`, `github-issue`. Command: `/pr-ready`.
+Skills (`.claude/skills/`): `branch-guard`, `code-standards`, `deep-cleanup`, `nse-data-integrity`, `db-migration`, `github-issue`, `suggest-enhancements`. Command: `/pr-ready`.
