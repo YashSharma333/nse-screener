@@ -77,6 +77,11 @@ class BadFile(Exception):  # noqa: N818
     """HTTP 200 but content is unusable: HTML block page, bad zip, wrong date."""
 
 
+class WrongDateFile(BadFile):
+    """The file is fine but belongs to another day: NSE serves the last trading day's file on a
+    holiday, so the requested day is a non-trading day, not a broken download."""
+
+
 class FetchFailed(Exception):  # noqa: N818
     """Download failed after exhausting all retry attempts."""
 
@@ -133,7 +138,7 @@ def check_date(found: str | date, expected: str | date) -> None:
     found_str = found.isoformat() if isinstance(found, date) else str(found)
     expected_str = expected.isoformat() if isinstance(expected, date) else str(expected)
     if found_str != expected_str:
-        raise BadFile(
+        raise WrongDateFile(
             f"Date inside file ({found_str}) does not match expected date ({expected_str})"
         )
 

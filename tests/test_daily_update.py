@@ -197,6 +197,56 @@ def test_load_prices_skips_download_when_today_already_stored(
     assert asked == []
 
 
+def test_a_block_page_for_a_new_day_fails_the_update(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression (#165): an HTML block page (HTTP 200) used to be only a warning, so a server
+    that NSE blocks would go stale with --update exiting 0."""
+    from src.ingestion.price_loader import NseBlockedError
+
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 19)))
+    sqlite_session.flush()
+    monkeypatch.setattr(nse_files, "fetch", lambda url: b"<html>Access Denied</html>")
+
+    with pytest.raises(NseBlockedError, match="2026-11-20"):
+        daily_update.step_load_prices(sqlite_session, _ctx())
+    assert TODAY not in load_non_trading_days(PRICES)  # nothing cached: the next run retries
+
+
+def test_a_block_page_for_an_old_gap_day_is_only_a_warning(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An old hole that keeps failing must not stop every daily run; it stays listed."""
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 2)))
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 4)))  # 3 Nov is a gap
+    sqlite_session.add(_price_row("TESTCO", TODAY))  # nothing new to load
+    sqlite_session.flush()
+    monkeypatch.setattr(nse_files, "fetch", lambda url: b"<html>Access Denied</html>")
+    ctx = _ctx()
+
+    daily_update.step_load_prices(sqlite_session, ctx)
+
+    assert date(2026, 11, 3) in ctx.summary.price_gaps
+
+
+def test_a_file_with_another_days_date_counts_as_a_holiday(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NSE serves the previous day's file on a holiday: that day is a non-trading day (skill
+    nse-data-integrity, fact 2), not a bad file, so it never fails the update."""
+    from tests.test_load_prices import make_day_udiff_zip
+
+    holiday = date(2026, 11, 10)
+    sqlite_session.add(_price_row("TESTCO", date(2026, 11, 9)))
+    sqlite_session.add(_price_row("TESTCO", TODAY))
+    sqlite_session.flush()
+    monkeypatch.setattr(nse_files, "fetch", lambda url: make_day_udiff_zip(date(2026, 11, 9)))
+
+    daily_update.step_load_prices(sqlite_session, _ctx())
+
+    assert holiday in load_non_trading_days(PRICES)
+
+
 # ---------------------------------------------------------------------------
 # Step 2: market cap
 # ---------------------------------------------------------------------------

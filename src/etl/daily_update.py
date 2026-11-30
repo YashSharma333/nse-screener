@@ -121,6 +121,7 @@ class UpdateContext:
 def step_load_prices(s: Session, ctx: UpdateContext) -> dict[str, Any]:
     """Retry old gap days, then load every new day up to today, then report what is missing."""
     from src.ingestion.price_loader import (
+        NseBlockedError,
         find_price_gaps,
         load_raw_prices,
         write_price_gaps_report,
@@ -147,9 +148,11 @@ def step_load_prices(s: Session, ctx: UpdateContext) -> dict[str, Any]:
         )
         ctx.summary.new_dates = get_trading_dates(s, start_date, ctx.today)
         ctx.summary.rows_added = load_summary.rows_inserted
-        if load_summary.bad_file > 0:
-            ctx.summary.warnings.append(
-                f"{load_summary.bad_file} corrupt or empty Bhavcopy files encountered."
+        if load_summary.bad_days:
+            days = ", ".join(str(day) for day in load_summary.bad_days)
+            raise NseBlockedError(
+                f"NSE gave an unusable file (block page or broken zip) for new day(s) {days}; "
+                "nothing was cached, the next run tries again."
             )
         result = {"new_dates": ctx.summary.new_dates, "rows_added": load_summary.rows_inserted}
 
