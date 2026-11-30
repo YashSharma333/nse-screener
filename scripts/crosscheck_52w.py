@@ -5,12 +5,14 @@ Downloads official adjusted 52-week High/Low files (CM_52_wk_High_low_DDMMYYYY.c
 for ~10 dates, compares them against our stored prices across stock rename lineages, and
 writes reports/adj_crosscheck.csv.
 
-52-week definition (NSE's own, on purpose): the highest high and lowest low over the
-last CROSSCHECK_WINDOW_DAYS (365) CALENDAR days up to and including the checked date,
-adjusted AS OF the checked date (only events up to that date, like NSE's file). It is
-NOT the indicator cache's 252-bar column: the cache window is trading rows, ends the day
-before, and a rarely-trading stock spans years in 252 rows. Using NSE's definition keeps this
-an independent check of our data. A comparison FAILS above CROSSCHECK_TOLERANCE_PCT.
+52-week definition (NSE's own, on purpose): the highest high and lowest low from
+CROSSCHECK_WINDOW_DAYS (366) CALENDAR days before the checked date up to the DAY BEFORE it,
+adjusted AS OF the checked date (only events up to that date, like NSE's file). NSE's file for
+day D leaves D itself out; measured on 14 real files (2020-2026) this window matches 98.5% of
+equity highs and lows, against 93.5% for "365 days including D". It is NOT the indicator
+cache's 252-bar column: the cache window is trading rows and a rarely-trading stock spans years
+in 252 rows. Using NSE's definition keeps this an independent check of our data. A comparison
+FAILS above CROSSCHECK_TOLERANCE_PCT.
 
 Differences are LISTED, never auto-fixed.
 """
@@ -41,11 +43,19 @@ logger = logging.getLogger(__name__)
 CROSSCHECK_COLUMNS = ["date", "symbol", "metric", "official", "ours", "difference_pct"]
 
 
+def _parse_day(df: pd.DataFrame, column: str) -> pd.Series:
+    """The day of an extreme (``10-Mar-2026``) as a date; ``-`` or a missing column is NaT."""
+    if column not in df.columns:
+        return pd.Series(pd.NaT, index=df.index)
+    return pd.to_datetime(df[column].str.strip(), format="%d-%b-%Y", errors="coerce").dt.date
+
+
 def parse_52_wk_csv(content: bytes | str) -> pd.DataFrame:
     """Parse CM_52_wk_High_low_DDMMYYYY.csv content into a standardized DataFrame.
 
-    Skips disclaimer and effective-date header lines, filters to regular series,
-    and returns numeric official high and low columns.
+    Skips disclaimer and effective-date header lines, filters to regular series, and returns
+    numeric official high and low columns plus the day each happened (``high_date``, ``low_date``).
+    Both header spellings NSE has used are accepted.
     """
     text = content.decode("utf-8", errors="replace") if isinstance(content, bytes) else content
     lines = text.strip().splitlines()
@@ -58,6 +68,9 @@ def parse_52_wk_csv(content: bytes | str) -> pd.DataFrame:
     data_stream = io.StringIO("\n".join(lines[2:]))
     df = pd.read_csv(data_stream, dtype=str)
     df.columns = [c.strip().replace('"', "") for c in df.columns]
+
+    # NSE renamed "Adjusted 52_Week_High" to "Adjusted_52_Week_High" (around Sep 2025): read both.
+    df.columns = [c.replace("Adjusted_52_Week", "Adjusted 52_Week") for c in df.columns]
 
     req_cols = ["SYMBOL", "SERIES", "Adjusted 52_Week_High", "Adjusted 52_Week_Low"]
     missing = [c for c in req_cols if c not in df.columns]
@@ -73,8 +86,8 @@ def parse_52_wk_csv(content: bytes | str) -> pd.DataFrame:
     df["official_low"] = pd.to_numeric(
         df["Adjusted 52_Week_Low"].str.strip().str.replace(",", ""), errors="coerce"
     )
-    df["high_date"] = df.get("52_Week_High_Date", pd.Series(dtype=str)).astype(str).str.strip()
-    df["low_date"] = df.get("52_Week_Low_DT", pd.Series(dtype=str)).astype(str).str.strip()
+    df["high_date"] = _parse_day(df, "52_Week_High_Date")
+    df["low_date"] = _parse_day(df, "52_Week_Low_DT")
 
     valid = df["symbol"].notna() & (df["symbol"] != "") & (df["official_high"] > 0)
     return df[valid][
@@ -129,11 +142,12 @@ def our_levels(session: Session, check_date: date) -> dict[str, tuple[float, flo
     ``adj_*`` columns are adjusted to today, so they also contain LATER events and would
     disagree with NSE for no real reason. So we start from the raw high/low and multiply each
     row by the factors of the events that happened after that row and up to the check date.
-    The 365-calendar-day window is unchanged.
+    The window is NSE's: ``CROSSCHECK_WINDOW_DAYS`` before the check date up to the day before it.
     """
     window_start = check_date - timedelta(days=settings.CROSSCHECK_WINDOW_DAYS)
+    window_end = check_date - timedelta(days=1)  # NSE's file for day D does not include D
     stmt = select(DailyPrice.symbol, DailyPrice.date, DailyPrice.high, DailyPrice.low).where(
-        DailyPrice.date >= window_start, DailyPrice.date <= check_date
+        DailyPrice.date >= window_start, DailyPrice.date <= window_end
     )
     rows = pd.DataFrame(session.execute(stmt).all(), columns=["symbol", "date", "high", "low"])
     if rows.empty:
@@ -218,8 +232,8 @@ def print_summary(report: pd.DataFrame) -> bool:
     print("OFFICIAL 52-WEEK HIGH/LOW CROSS-CHECK")
     print(
         f"Definition: highest high / lowest low over {settings.CROSSCHECK_WINDOW_DAYS} calendar "
-        "days up to the checked date, adjusted as of that date (NSE's definition, not the "
-        "252-bar cache column)."
+        "days up to the day before the checked date, adjusted as of that date (NSE's definition, "
+        "not the 252-bar cache column)."
     )
     print("=" * 80)
     print(f"Dates: {report['date'].nunique() if not report.empty else 0}")

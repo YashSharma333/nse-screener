@@ -186,8 +186,10 @@ NSE_ARCHIVES_HOST: str = "nsearchives.nseindia.com"
 NSE_REQUEST_TIMEOUT_SECONDS: int = 30
 PRICE_DOWNLOAD_PAUSE_SECONDS: float = 0.3
 BENCHMARK_DOWNLOAD_PAUSE_SECONDS: float = 0.5
-# The 52-week cross-check looks back this many calendar days (a year of history per date).
-CROSSCHECK_WINDOW_DAYS: int = 365
+# The 52-week cross-check looks back this many calendar days from the checked date and stops the
+# day before it, like NSE's own file. Measured on 14 real NSE files (2020-2026): 366 matches 98.5%
+# of equity highs and lows; 365 gives 97.2%, 367 gives 97.6%, 371 gives 94.3%.
+CROSSCHECK_WINDOW_DAYS: int = 366
 # A cross-check comparison fails when our 52-week high or low is more than this many percent
 # away from NSE's official number.
 CROSSCHECK_TOLERANCE_PCT: float = 1.0
