@@ -40,6 +40,7 @@ ACTION_FLAGS = [
     "--verify-prices",
     "--check-jump-flags",
     "--review-list",
+    "--apply-review",
     "--crosscheck-52w",
 ]
 

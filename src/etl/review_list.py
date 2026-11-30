@@ -30,23 +30,13 @@ from config import settings
 from src.db.models import AdjFactor, DailyPrice, JumpFlag
 from src.etl.continuity import continuity_suspects
 from src.ingestion.renames import RenameChains, family, load_chains_from_db
+from src.review.history import REVIEW_COLUMNS, update_history
 
 logger = logging.getLogger(__name__)
 
 REASON_WEEK52 = "week52_mismatch"
 REASON_GAP = "gap_no_nse_action"
 REASON_CONTINUITY = "continuity"
-
-REVIEW_COLUMNS = [
-    "symbol",
-    "event_date",
-    "reason",
-    "detail",
-    "nse_price",
-    "our_raw",
-    "our_adjusted",
-    "factor",
-]
 
 
 def _empty() -> pd.DataFrame:
@@ -255,5 +245,8 @@ def write_review_list(session: Session, official: pd.DataFrame, file_date: date)
     path = settings.REVIEW_DIR / "review_list.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     result.to_csv(path, index=False)
-    logger.info("Review list: %d item(s) written to %s", len(result), path)
+    kept = update_history(result, file_date)
+    logger.info(
+        "Review list: %d item(s) written to %s (%d in the history)", len(result), path, kept
+    )
     return len(result)

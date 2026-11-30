@@ -164,7 +164,7 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L, symbolcha
   src/strategies/ (StrategySpec JSON, signals, risk, costs)  ->  [backtest engine: NOT BUILT YET]
         |
         v
-  ui/ (Streamlit: Dashboard; stock inspector component; condition builder page later)
+  ui/ (Streamlit: Dashboard; Review page for adjustment decisions, saves proposals only; stock inspector component; condition builder page later)
 
   src/etl/daily_update.py runs the whole chain in order: `python run_pipeline.py --update`
   (8 steps, stops at the first failure; the 8th, the review list, only skips when NSE's 52-week file is missing). `scripts/run_app.sh` = update, then the dashboard.

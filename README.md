@@ -323,6 +323,18 @@ python -m scripts.trial_override SYMBOL 2026-06-01 ignore
 * **Two checks:** the adjusted ex-day move must stay within `CONTINUITY_MAX_MOVE` (22%), and on each NSE extreme day before the event our adjusted price must equal NSE's within 1%. `PASSED` means no check failed and at least one succeeded; a check with no data shows `n/a` and never counts as a pass. `--json` prints the result for the review screen.
 * **When the checks disagree** (the price really fell 88% but NSE did not adjust, for example) neither choice passes and the decision stays with you.
 
+###### The review screen (`ui/pages/Review.py`) and applying decisions (`--apply-review`)
+```bash
+# Open the dashboard, then the "Review" page in the sidebar
+streamlit run ui/Dashboard.py
+
+# After saving proposals on the screen: copy them into the override file and rebuild
+python run_pipeline.py --apply-review
+```
+* **The screen lists** every item the review list has ever shown that has no decision yet (`data/review/review_history.csv`, so an item does not vanish when NSE's file moves on). Pick a row, choose what the event was (no event, split, bonus, consolidation or a plain factor), enter the ratio in the pop-up, run the trial and save.
+* **Saving only writes `data/review/proposals.csv`.** The screen never writes prices, the database or `config/adjustment_overrides.csv`, and it cannot import the engine, so the trial runs as a separate read-only process (`scripts/trial_override.py --json`). A failed trial can be saved only after ticking "Record anyway".
+* **`--apply-review`** is the one command that turns pending proposals into overrides: it appends them to `config/adjustment_overrides.csv` (an existing row for the same stock and date is replaced), checks the file with the pipeline's own reader, marks the proposals applied, then refreshes the events and the indicator cache like `--refresh-cache`. Proposals whose trial failed and were not recorded anyway stay pending. The override file is tracked in git, so commit the change. Run `bash scripts/backup_db.sh` first: the refresh rewrites `adj_factors`.
+
 ##### 11. Remove ETFs / fund units (one-time, `scripts/drop_funds.py`)
 ```bash
 # Dry run: counts what would go (changes nothing)

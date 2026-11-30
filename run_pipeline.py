@@ -148,6 +148,15 @@ def run_review_list_command(args: argparse.Namespace) -> None:
     logger.info("Review list for %s: %d item(s) in %s", last_day, count, settings.REVIEW_DIR)
 
 
+def run_apply_review_command(args: argparse.Namespace) -> None:
+    from src.etl import apply_review
+
+    result = apply_review.apply_proposals()
+    logger.info("Review proposals: %s", result)
+    if result["applied"]:
+        refresh_indicator_cache()  # the new overrides change adj_factors, then the cache
+
+
 def run_crosscheck_command(args: argparse.Namespace) -> None:
     from scripts.crosscheck_52w import crosscheck_52w
 
@@ -230,6 +239,13 @@ COMMANDS: list[tuple[str, Callable[[argparse.Namespace], None], bool, str]] = [
         False,
         "Store NSE's latest 52-week file and write data/review/review_list.csv: where our "
         "adjusted prices disagree with NSE, unexplained gaps and odd adjustment events.",
+    ),
+    (
+        "--apply-review",
+        run_apply_review_command,
+        False,
+        "Copy the review screen's pending proposals (data/review/proposals.csv) into "
+        "config/adjustment_overrides.csv, then refresh the events and the indicator cache.",
     ),
     (
         "--crosscheck-52w",
