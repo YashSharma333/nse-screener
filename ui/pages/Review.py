@@ -34,7 +34,7 @@ NO_EVENT = "No event (leave as NSE)"
 FACTOR = "Factor directly (rights issue, other)"
 RATIO_CHOICES = {"Split": "split", "Bonus": "bonus", "Consolidation": "consolidation"}
 RATIO_HELP = {
-    "split": ("1 old share becomes", "new shares"),
+    "split": ("old share becomes", "new shares"),
     "bonus": ("for every", "shares held, free shares given"),
     "consolidation": ("old shares become", "new share(s)"),
 }
