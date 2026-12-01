@@ -47,11 +47,14 @@ def update_history(items: pd.DataFrame, today: date) -> int:
     An item already known keeps its ``first_seen`` and gets the new values and ``last_seen``;
     an item missing today stays as it was.
     """
-    old = load_history()
+    # An item must appear once: a file written before the one-row-per-event fix may hold one
+    # item twice, and ``reindex`` below cannot look up a key that is not unique.
+    old = load_history().drop_duplicates(ITEM_KEY, keep="first")
     new = items.copy()
     new["event_date"] = new["event_date"].astype(str)
     new["first_seen"] = today.isoformat()
     new["last_seen"] = today.isoformat()
+    new = new.drop_duplicates(ITEM_KEY, keep="last")
     if not old.empty and not new.empty:
         first_seen = old.set_index(ITEM_KEY)["first_seen"]
         keys = pd.MultiIndex.from_frame(new[ITEM_KEY])

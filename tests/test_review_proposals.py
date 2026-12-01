@@ -141,3 +141,25 @@ def test_run_trial_reports_an_error_in_plain_words(monkeypatch: pytest.MonkeyPat
 def test_review_files_live_in_the_review_folder() -> None:
     assert proposals.proposals_path().parent == settings.REVIEW_DIR
     assert history.history_path().parent == settings.REVIEW_DIR
+
+
+def test_history_with_a_duplicate_item_in_the_old_file_still_updates() -> None:
+    """Regression: an old history holding one item twice made ``reindex`` raise
+    'cannot handle a non-unique multi-index' and stopped --update at step 9."""
+    duplicate = pd.DataFrame([item("AAA"), item("AAA")])
+    duplicate["first_seen"] = "2026-11-26"
+    duplicate["last_seen"] = "2026-11-26"
+    history.history_path().parent.mkdir(parents=True, exist_ok=True)
+    duplicate.to_csv(history.history_path(), index=False)
+
+    kept = history.update_history(pd.DataFrame([item("AAA")]), TODAY)
+
+    saved = history.load_history()
+    assert kept == 1 and list(saved["symbol"]) == ["AAA"]
+    assert saved.loc[0, "first_seen"] == "2026-11-26"  # the first sighting is kept
+
+
+def test_history_keeps_one_row_when_todays_list_repeats_an_item() -> None:
+    history.update_history(pd.DataFrame([item("AAA"), item("AAA")]), TODAY)
+
+    assert len(history.load_history()) == 1

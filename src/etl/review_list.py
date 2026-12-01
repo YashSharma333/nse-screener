@@ -179,7 +179,22 @@ def week52_mismatches(
             "factor": merged["factor"],
         }
     )
-    return out[REVIEW_COLUMNS].sort_values(["symbol", "detail"]).reset_index(drop=True)
+    return _one_row_per_event(out[REVIEW_COLUMNS])
+
+
+def _one_row_per_event(rows: pd.DataFrame) -> pd.DataFrame:
+    """Merge a stock's high and low rows for the same event into one item.
+
+    Why: the owner decides once per event (proposals are keyed on symbol and date), and the
+    review history needs (symbol, event_date, reason) to be unique. Both details are kept,
+    joined with "; "; the prices shown are those of the first detail (the high when both are off).
+    """
+    rows = rows.sort_values(["symbol", "event_date", "detail"])
+    key = ["symbol", "event_date"]
+    details = rows.groupby(key, sort=False)["detail"].agg("; ".join)
+    merged = rows.drop_duplicates(key).set_index(key)
+    merged["detail"] = details
+    return merged.reset_index()[REVIEW_COLUMNS].reset_index(drop=True)
 
 
 def unexplained_gaps(session: Session) -> pd.DataFrame:
