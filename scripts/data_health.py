@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from src.common.db import use_session
-from src.common.trading_calendar import get_trading_dates
+from src.common.trading_calendar import get_trading_dates, is_recent_date
 from src.db.data_service import compute_market_indicators, get_db_cache_metadata
 from src.db.models import DailyPrice
 from src.etl.adjusted_prices import adjusted_prices
@@ -178,10 +178,23 @@ def check_benchmark_dates(session: Session) -> CheckResult:
 
 
 def check_calendar_gaps(session: Session) -> CheckResult:
-    """Calendar days inside the price history with no prices and no 'non-trading' record."""
+    """Calendar days inside the price history with no prices and no 'non-trading' record.
+
+    Why recent days are only a WARN: a missing NSE file from the last few days is never saved
+    as a holiday (NSE may publish late), so a weekend stays a gap until a later --update
+    rechecks it. Only older gaps are unexplained and FAIL.
+    """
     gaps = find_price_gaps(session)
-    table = pd.DataFrame({"date": gaps})
-    return _verdict("calendar_gaps", len(gaps), f"{len(gaps)} unexplained missing days", table)
+    waiting = [day for day in gaps if is_recent_date(day)]
+    unexplained = [day for day in gaps if not is_recent_date(day)]
+    table = pd.DataFrame({"date": gaps, "waiting_for_recheck": [day in waiting for day in gaps]})
+    if unexplained:
+        detail = f"{len(unexplained)} unexplained missing days"
+        if waiting:
+            detail += f" (+{len(waiting)} recent, waiting for --update to recheck)"
+        return _verdict("calendar_gaps", len(unexplained), detail, table)
+    detail = f"{len(waiting)} recent days without prices, waiting for --update to recheck"
+    return _verdict("calendar_gaps", len(waiting), detail, table, level="WARN")
 
 
 def check_symbol_gaps(session: Session) -> CheckResult:
