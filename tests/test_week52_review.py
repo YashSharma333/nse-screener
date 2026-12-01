@@ -116,10 +116,11 @@ def test_event_after_the_extreme_day_and_nse_did_not_adjust_is_listed(session: S
 
     found = find(session, [("NOADJ", 100.0, EXTREME_DAY, 100.0, EXTREME_DAY)])
 
-    high = found[found["detail"].str.contains("NSE did not adjust")]
-    assert set(found["symbol"]) == {"NOADJ"}
-    assert len(high) == 2  # the high and the low
+    # One item per event: the high and the low are both named in one detail.
+    assert list(found["symbol"]) == ["NOADJ"]
     row = found.iloc[0]
+    assert "52-week high" in row["detail"] and "52-week low" in row["detail"]
+    assert "NSE did not adjust" in row["detail"]
     assert (row["nse_price"], row["our_raw"], row["our_adjusted"]) == (100.0, 100.0, 50.0)
     assert row["event_date"] == SPLIT_DAY and row["factor"] == 0.5
     assert row["reason"] == review_list.REASON_WEEK52
@@ -219,7 +220,7 @@ def test_review_list_is_written_to_the_review_folder(session: Session) -> None:
     )
 
     saved = pd.read_csv(settings.REVIEW_DIR / "review_list.csv")
-    assert count == len(saved) == 2
+    assert count == len(saved) == 1  # high and low of one event are one item
     assert list(saved.columns) == review_list.REVIEW_COLUMNS
 
 
@@ -257,5 +258,5 @@ def test_step_stores_the_file_and_writes_the_list(
         session, daily_update.UpdateContext(today=FILE_DATE)
     )
 
-    assert result == {"file_date": "2026-11-27", "review_items": 2}
+    assert result == {"file_date": "2026-11-27", "review_items": 1}  # one item per event
     assert (settings.REVIEW_DIR / "review_list.csv").exists()

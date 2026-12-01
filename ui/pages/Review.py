@@ -84,6 +84,17 @@ def show_trial(result: dict) -> None:
     )
 
 
+def selected_item(view: pd.DataFrame, rows: list[int]) -> pd.Series | None:
+    """The chosen table row, or None when nothing is chosen or the choice is out of date.
+
+    Why: Streamlit remembers the row NUMBER, not the item. When the table gets shorter (a saved
+    proposal leaves the list, or the reason filter changes) that number can point past the end.
+    """
+    if not rows or rows[0] >= len(view):
+        return None
+    return view.iloc[rows[0]]
+
+
 def decide(row: pd.Series) -> None:
     """The decision form for one review item."""
     symbol, day = row["symbol"], date.fromisoformat(row["event_date"])
@@ -113,6 +124,9 @@ def decide(row: pd.Series) -> None:
     if st.button("Save proposal", type="primary", disabled=not (result["passed"] or force)):
         proposals.add_proposal(symbol, day, action, factor, reason, result["passed"], force)
         st.session_state["trial"] = None
+        # Forget the table choice: the saved item leaves the list, so the same row number
+        # would now open the NEXT item's form.
+        st.session_state.pop("review_table", None)
         st.success(
             "Saved. It is applied only when you run `python run_pipeline.py --apply-review`."
         )
@@ -144,9 +158,10 @@ def main() -> None:
                 selection_mode="single-row",
                 key="review_table",
             )
-            if event.selection.rows:
+            row = selected_item(view, event.selection.rows)
+            if row is not None:
                 st.divider()
-                decide(view.iloc[event.selection.rows[0]])
+                decide(row)
 
         saved = proposals.load_proposals()
         st.divider()
