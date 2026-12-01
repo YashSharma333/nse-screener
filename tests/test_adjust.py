@@ -323,6 +323,56 @@ def test_event_under_former_name_applies_to_renamed_stock(session: Session) -> N
     assert adjusted_closes(session, "OLD") == [100.0, 100.0, 100.0]
 
 
+def _register_rename(session: Session) -> None:
+    session.add(
+        SymbolChange(
+            old_symbol="OLD", new_symbol="NEW", effective_date=date(2024, 3, 1), company="Test"
+        )
+    )
+    session.flush()
+
+
+def test_event_between_two_names_of_a_renamed_stock_is_kept(session: Session) -> None:
+    """OLD stopped on 3 Jan, NEW started on 1 Mar and NSE's ex-date is 1 Feb, inside no single
+    name's history but inside the stock's. It was dropped as "before listing"; it must be kept,
+    once, under the current name."""
+    _register_rename(session)
+    add_prices(session, "OLD", [300.0, 300.0, 100.0], start=date(2024, 1, 1))
+    add_prices(session, "NEW", [100.0, 100.0], start=date(2024, 3, 1))
+    add_official_action(session, "NEW", date(2024, 2, 1), factor=0.5)
+
+    refresh_adjustment_events(session=session)
+
+    assert stored(session) == [("NEW", date(2024, 2, 1), pytest.approx(0.5))]
+
+
+def test_event_filed_under_the_new_name_is_stored_once_under_the_name_with_prices(
+    session: Session,
+) -> None:
+    """INTEGRA -> ESSENTIA: the split is filed under the new name but its ex-day row is stored
+    under the old one. One row, under the old name (the continuity check needs that row)."""
+    _register_rename(session)
+    days = add_prices(session, "OLD", [300.0, 300.0, 100.0], start=date(2024, 1, 1))
+    add_prices(session, "NEW", [100.0, 100.0], start=date(2024, 3, 1))
+    add_official_action(session, "NEW", days[2], factor=1 / 3)
+
+    refresh_adjustment_events(session=session)
+
+    assert stored(session) == [("OLD", days[2], pytest.approx(1 / 3))]
+
+
+def test_event_after_a_renamed_stocks_last_row_is_still_skipped(session: Session) -> None:
+    """Widening the history to the whole stock must not keep a future ex-date."""
+    _register_rename(session)
+    add_prices(session, "OLD", [100.0, 100.0], start=date(2024, 1, 1))
+    add_prices(session, "NEW", [100.0, 100.0], start=date(2024, 3, 1))
+    add_official_action(session, "NEW", date(2024, 6, 1), factor=0.5)
+
+    refresh_adjustment_events(session=session)
+
+    assert stored(session) == []
+
+
 def test_split_factor_exact(session: Session) -> None:
     """10:2 split (factor 0.2) adjusts prices exactly without rounding distortion."""
     days = [date(2024, 5, 1) + timedelta(days=i) for i in range(3)]
