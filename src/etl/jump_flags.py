@@ -39,6 +39,7 @@ from src.ingestion.corporate_actions import (
 )
 from src.ingestion.corporate_actions_parser import PRICE_ACTION_TYPES
 from src.ingestion.corporate_actions_store import store_corporate_actions
+from src.ingestion.renames import family, load_chains_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -184,16 +185,20 @@ def mark_explained_flags(
 
     Why: most gaps are the splits and bonuses we already have. Asking NSE about them would only
     repeat what is stored (and cost a call each), so only the unexplained gaps are looked up.
+    An action counts under ANY name the stock has had: NSE files it under the name of the day it
+    is published, so a gap on the old symbol is often explained by an action stored under the
+    new one (MOTHERSUMI's bonus sits under MOTHERSON).
     """
     before = timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_BEFORE)
     after = timedelta(days=settings.JUMP_FLAG_MATCH_DAYS_AFTER)
+    chains = load_chains_from_db(session)
     unexplained = []
     for flag in flags:
         known = session.scalar(
             select(func.count())
             .select_from(CorporateAction)
             .where(
-                CorporateAction.symbol == flag.symbol,
+                CorporateAction.symbol.in_(family(flag.symbol, chains)),
                 CorporateAction.action_type.in_(MOVES_PRICE),
                 CorporateAction.ex_date >= flag.date - before,
                 CorporateAction.ex_date <= flag.date + after,
