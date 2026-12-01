@@ -236,6 +236,38 @@ def test_a_suspended_stock_is_a_warning_not_a_failure(session: Session) -> None:
     assert list(gaps.sample["symbol"]) == ["BBB"]
 
 
+def test_a_recent_missing_day_is_a_warning_not_a_failure(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: a weekend just before a Monday load is not a FAIL (seen on 1 Dec 2026).
+
+    A missing file from the last 3 days is never saved as a holiday (NSE may publish late),
+    so such a day stays a gap until a later --update rechecks it. That is expected: WARN.
+    """
+    yesterday = date.today() - timedelta(days=1)
+    # The test world lives in 2024, so the gap list is given directly (a real today row would
+    # turn every day since 2024 into a gap).
+    monkeypatch.setattr(data_health, "find_price_gaps", lambda s: [yesterday])
+
+    gaps = data_health.check_calendar_gaps(session)
+
+    assert gaps.status == "WARN", gaps
+    assert list(gaps.sample["date"]) == [yesterday]
+
+
+def test_an_old_missing_day_still_fails_next_to_a_recent_one(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the recent days are excused: an old unexplained gap stays a FAIL."""
+    yesterday = date.today() - timedelta(days=1)
+    monkeypatch.setattr(data_health, "find_price_gaps", lambda s: [DAYS[15], yesterday])
+
+    gaps = data_health.check_calendar_gaps(session)
+
+    assert gaps.status == "FAIL", gaps
+    assert gaps.count == 1  # only the old day counts; the recent one is listed, not counted
+
+
 def test_null_market_cap_not_in_the_pr_bundle_is_only_a_warning(session: Session) -> None:
     """NSE simply had no value: market cap stays NULL and is never guessed."""
     session.execute(text("UPDATE daily_prices SET market_cap = NULL WHERE id = 7"))
