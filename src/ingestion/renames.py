@@ -22,9 +22,10 @@ from datetime import date
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from config import settings
 from src.common.dates import is_blank_date, parse_nse_date
 from src.common.db import use_session
 from src.common.symbols import normalise_symbol
@@ -94,24 +95,93 @@ def load_renames(session: Session | None = None) -> int:
     records = parse_symbol_changes(content).to_dict("records")
     if not records:
         logger.warning("No valid symbol change records to store.")
-        return 0
 
     def _execute_load(s: Session) -> int:
-        records_kept = keep_held_symbols(s, records)
-        if not records_kept:
+        records_kept = keep_held_symbols(s, records) if records else []
+        count = 0
+        if records_kept:
+            count = upsert_rows(
+                session=s,
+                model=SymbolChange,
+                rows=records_kept,
+                index_elements=["old_symbol", "new_symbol", "effective_date"],
+            )
+            logger.info("Upserted %d symbol changes into `symbol_changes` table", count)
+        else:
             logger.info("No symbol change belongs to a stock we hold.")
-            return 0
-        count = upsert_rows(
-            session=s,
-            model=SymbolChange,
-            rows=records_kept,
-            index_elements=["old_symbol", "new_symbol", "effective_date"],
-        )
-        logger.info("Upserted %d symbol changes into `symbol_changes` table", count)
-        return count
+        # Flush so the chains below see the rows just stored (the caller commits).
+        s.flush()
+        return count + _store_isin_implied_renames(s)
 
     with use_session(session) as s:
         return _execute_load(s)
+
+
+def isin_implied_renames(session: Session, chains: RenameChains) -> list[dict[str, Any]]:
+    """Renames that NSE's file does not list but the stored prices prove.
+
+    One ISIN (a company share, not a fund unit) that is stored under two symbols, where the old
+    symbol's last row is BEFORE the new symbol's first row and at most
+    ``ISIN_RENAME_MAX_GAP_DAYS`` earlier, is one share that changed its symbol. Names that
+    traded on the same days are two securities, a longer gap is not a rename, and a pair
+    ``chains`` already links is left out. The effective date is the new symbol's first row.
+    """
+    stmt = (
+        select(
+            DailyPrice.isin,
+            DailyPrice.symbol,
+            func.min(DailyPrice.date),
+            func.max(DailyPrice.date),
+        )
+        .where(DailyPrice.isin.is_not(None))
+        .group_by(DailyPrice.isin, DailyPrice.symbol)
+    )
+    runs = pd.DataFrame(session.execute(stmt).all(), columns=["isin", "symbol", "first", "last"])
+    if runs.empty:
+        return []
+    runs = runs[~runs["isin"].str.startswith(settings.EXCLUDED_ISIN_PREFIXES)]
+    runs = runs[runs.groupby("isin")["symbol"].transform("nunique") > 1]
+
+    links: list[dict[str, Any]] = []
+    for _isin, group in runs.sort_values(["isin", "first"]).groupby("isin"):
+        for old, new in zip(group.itertuples(), list(group.itertuples())[1:], strict=False):
+            gap_days = (new.first - old.last).days
+            if not 0 < gap_days <= settings.ISIN_RENAME_MAX_GAP_DAYS:
+                continue
+            if new.symbol in family(old.symbol, chains):
+                continue
+            links.append(
+                {
+                    "company": None,
+                    "old_symbol": old.symbol,
+                    "new_symbol": new.symbol,
+                    "effective_date": new.first,
+                }
+            )
+    return links
+
+
+def _store_isin_implied_renames(session: Session) -> int:
+    """Store the renames found by ``isin_implied_renames`` and return how many are new."""
+    links = isin_implied_renames(session, load_chains_from_db(session))
+    if not links:
+        return 0
+    names = dict(session.execute(select(Security.symbol, Security.name)).all())
+    for link in links:
+        # The company column says where the row came from, so it is not mistaken for NSE's file.
+        link["company"] = f"{names.get(link['new_symbol']) or link['new_symbol']} (matched by ISIN)"
+    count = upsert_rows(
+        session=session,
+        model=SymbolChange,
+        rows=links,
+        index_elements=["old_symbol", "new_symbol", "effective_date"],
+    )
+    logger.info(
+        "Stored %d rename(s) that symbolchange.csv does not list, matched by ISIN: %s",
+        count,
+        ", ".join(f"{r['old_symbol']}->{r['new_symbol']}" for r in links),
+    )
+    return count
 
 
 def family(symbol: str, chains: RenameChains) -> set[str]:

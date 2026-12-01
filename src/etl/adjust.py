@@ -42,6 +42,7 @@ from src.db.models import AdjFactor, CorporateAction, DailyPrice
 from src.db.upsert import upsert_rows
 from src.etl.continuity import write_continuity_report
 from src.ingestion.corporate_actions_store import get_price_adjustment_events
+from src.ingestion.renames import RenameChains, family, load_chains_from_db
 
 logger = logging.getLogger("src.etl.adjust")
 
@@ -181,13 +182,20 @@ def read_official_events(
         return get_price_adjustment_events(s, symbols=symbols)
 
 
-def _keep_events_inside_price_history(official: pd.DataFrame, df: pd.DataFrame) -> pd.DataFrame:
+def _keep_events_inside_price_history(
+    official: pd.DataFrame, df: pd.DataFrame, chains: RenameChains | None = None
+) -> pd.DataFrame:
     """Keep official events whose ex-date lies inside the symbol's stored price history.
 
     Why: the official table also holds FUTURE ex-dates (the downloader looks ahead) and
     actions from before a stock was listed here. ``cumulative_factors`` would apply a future
     event to every stored price, which is wrong until the ex-date has actually happened.
     An event needs prices before it (to adjust) and a price on or after it (it happened).
+
+    With ``chains`` the history is that of the whole renamed stock (all its names). Why: an
+    event can fall in the gap between two names (the old one stopped on 28 Feb, the new one
+    started on 7 Mar, ex-date 3 Mar), inside no single name's history but inside the stock's.
+    Such an event is kept once, under the stock's current name.
     """
     if official.empty:
         return official
@@ -196,10 +204,16 @@ def _keep_events_inside_price_history(official: pd.DataFrame, df: pd.DataFrame) 
     first = official["symbol"].map(span["first"])
     last = official["symbol"].map(span["last"])
     stored = first.notna()  # symbols with no stored prices at all are skipped
-    inside = pd.Series(False, index=official.index)
-    inside[stored] = (official.loc[stored, "date"] > first[stored]) & (
+    own_inside = pd.Series(False, index=official.index)
+    own_inside[stored] = (official.loc[stored, "date"] > first[stored]) & (
         official.loc[stored, "date"] <= last[stored]
     )
+    inside = own_inside.copy()
+    if chains is not None and stored.any():
+        stock_first, stock_last = _stock_spans(span, official.loc[stored, "symbol"], chains)
+        inside[stored] |= (official.loc[stored, "date"] > stock_first) & (
+            official.loc[stored, "date"] <= stock_last
+        )
     skipped = len(official) - int(inside.sum())
     if skipped:
         logger.info(
@@ -207,7 +221,47 @@ def _keep_events_inside_price_history(official: pd.DataFrame, df: pd.DataFrame) 
             "(future ex-dates, before listing, or symbol not stored).",
             skipped,
         )
-    return official[inside]
+    kept = official[inside]
+    if chains is None:
+        return kept
+    return _one_event_per_stock(kept, own_inside[inside], chains)
+
+
+def _stock_spans(
+    span: pd.DataFrame, symbols: pd.Series, chains: RenameChains
+) -> tuple[pd.Series, pd.Series]:
+    """For each symbol (aligned to its index), the first and last stored day of the whole stock."""
+    firsts: dict[str, Any] = {}
+    lasts: dict[str, Any] = {}
+    for symbol in symbols.unique():
+        names = [name for name in family(symbol, chains) if name in span.index]
+        firsts[symbol] = min(span.loc[name, "first"] for name in names)
+        lasts[symbol] = max(span.loc[name, "last"] for name in names)
+    return symbols.map(firsts), symbols.map(lasts)
+
+
+def _one_event_per_stock(
+    events: pd.DataFrame, has_prices_that_day: pd.Series, chains: RenameChains
+) -> pd.DataFrame:
+    """Keep every event whose own name has prices on its ex-date (as before), and add each
+    event found only through the whole stock's history once, under the stock's current name.
+
+    Why not de-duplicate everything: two companies the rename table wrongly ties together (DTIL
+    and DVL) can both have a real event on the same day; an event that is inside its own name's
+    history is never dropped. The downloader files an action under every name of a renamed
+    stock, so the extra copies of an event that is already kept are left out.
+    """
+    own = has_prices_that_day.reindex(events.index)
+    kept, rest = events[own], events[~own]
+    if rest.empty:
+        return kept
+    current = rest["symbol"].map(chains.get_current)
+    seen = set(zip(kept["symbol"].map(chains.get_current), kept["date"], strict=True))
+    new = rest.assign(_stock=current, _is_current=rest["symbol"] == current)
+    new = new[[(s, d) not in seen for s, d in zip(new["_stock"], new["date"], strict=True)]]
+    new = new.sort_values(["_stock", "date", "_is_current"], ascending=[True, True, False])
+    new = new.drop_duplicates(["_stock", "date"], keep="first")
+    return pd.concat([kept, new.drop(columns=["_stock", "_is_current"])]).sort_index()
 
 
 def _apply_overrides(
@@ -268,15 +322,19 @@ def _apply_overrides(
 
 
 def build_events(
-    official: pd.DataFrame, df: pd.DataFrame, overrides: pd.DataFrame | None = None
+    official: pd.DataFrame,
+    df: pd.DataFrame,
+    overrides: pd.DataFrame | None = None,
+    chains: RenameChains | None = None,
 ) -> pd.DataFrame:
     """Build the events that adjust prices: official factors, then the owner's overrides.
 
     ``official`` comes from ``read_official_events``; ``df`` holds the stored prices
     (``symbol`` and ``date`` columns). Returns one row per symbol and ex-date with
-    ``EVENT_COLUMNS``. ``factor`` is what older prices are multiplied by.
+    ``EVENT_COLUMNS``. ``factor`` is what older prices are multiplied by. ``chains`` (the rename
+    chains) makes an event count when it is inside the history of the renamed stock.
     """
-    events = _keep_events_inside_price_history(official, df)
+    events = _keep_events_inside_price_history(official, df, chains)
     events = events.assign(source="official")
     events = events.reindex(columns=EVENT_COLUMNS)
     events["factor"] = events["factor"].astype(float)
@@ -526,7 +584,11 @@ def load_events(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The events that adjust prices (official + owner overrides) and the actions to review."""
     official, official_review = read_official_events(session, symbols=symbols)
-    events = build_events(official, prices, overrides=load_adjustment_overrides(overrides_path))
+    with use_session(session) as s:
+        chains = load_chains_from_db(s)
+    events = build_events(
+        official, prices, overrides=load_adjustment_overrides(overrides_path), chains=chains
+    )
     return events, official_review
 
 
@@ -600,7 +662,7 @@ def refresh_adjustment_events(
     with use_session(session) as s:
         official, _review = read_official_events(s)
         span = price_span_frame(s, overrides["symbol"].unique().tolist())
-        events = build_events(official, span, overrides=overrides)
+        events = build_events(official, span, overrides=overrides, chains=load_chains_from_db(s))
         changed = sync_adj_factors(s, events)
     logger.info("Adjustment events refreshed: %d events, %d rows changed.", len(events), changed)
     return changed

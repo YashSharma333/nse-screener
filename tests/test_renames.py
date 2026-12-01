@@ -20,6 +20,7 @@ from src.ingestion.corporate_actions import parse_symbol_changes
 from src.ingestion.renames import (
     build_rename_chains,
     family,
+    load_chains_from_db,
     load_renames,
 )
 
@@ -279,3 +280,112 @@ def test_a_rename_with_no_rows_under_one_name_is_skipped_without_a_warning(caplo
     )
     assert canonical_symbol_map(chains, {"ZEEL": "INE256A01028"}) == {}
     assert "not joined" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Renames that NSE's symbolchange.csv does not list, found by the shared ISIN
+# ---------------------------------------------------------------------------
+HEADER_ONLY = "NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\n"
+
+
+def _add_run(
+    session: Session, symbol: str, isin: str | None, first: date, last: date, series: str = "EQ"
+) -> None:
+    """Two stored price rows (the first and last day of a symbol's run) under one ISIN."""
+    for day in (first, last):
+        session.add(
+            DailyPrice(
+                symbol=symbol,
+                date=day,
+                series=series,
+                isin=isin,
+                close=Decimal("10"),
+                volume=1,
+            )
+        )
+    session.flush()
+
+
+def _isin_links(session: Session) -> list[tuple[str, str, date]]:
+    rows = session.scalars(select(SymbolChange)).all()
+    return sorted((r.old_symbol, r.new_symbol, r.effective_date) for r in rows)
+
+
+def test_a_symbol_that_continues_under_the_same_isin_is_a_rename(
+    sqlite_session: Session, serve_nse_file
+) -> None:
+    """INTEGRA stopped on 2022-02-28 and ESSENTIA (same ISIN) began on 2022-03-07, but NSE's
+    rename file lists nothing: the link must be stored, dated by the new name's first row."""
+    serve_nse_file(HEADER_ONLY)
+    _add_run(sqlite_session, "INTEGRA", "INE418N01035", date(2020, 1, 1), date(2022, 2, 28))
+    _add_run(sqlite_session, "ESSENTIA", "INE418N01035", date(2022, 3, 7), date(2024, 1, 1))
+
+    load_renames(session=sqlite_session)
+
+    assert _isin_links(sqlite_session) == [("INTEGRA", "ESSENTIA", date(2022, 3, 7))]
+    chains = load_chains_from_db(sqlite_session)
+    assert chains.get_current("INTEGRA") == "ESSENTIA"
+
+
+def test_a_rename_that_nse_already_lists_is_not_added_twice(
+    sqlite_session: Session, serve_nse_file
+) -> None:
+    serve_nse_file(
+        HEADER_ONLY + "Tata Global Beverages Limited,TATAGLOBAL,TATACONSUM,07-FEB-2020\n"
+    )
+    _add_run(sqlite_session, "TATAGLOBAL", "INE192A01025", date(2018, 1, 1), date(2020, 2, 6))
+    _add_run(sqlite_session, "TATACONSUM", "INE192A01025", date(2020, 2, 7), date(2024, 1, 1))
+
+    load_renames(session=sqlite_session)
+
+    assert _isin_links(sqlite_session) == [("TATAGLOBAL", "TATACONSUM", date(2020, 2, 7))]
+
+
+@pytest.mark.parametrize(
+    ("old_last", "new_first", "isin"),
+    [
+        (date(2022, 3, 10), date(2022, 3, 7), "INE418N01035"),  # both names traded the same days
+        (date(2022, 2, 28), date(2022, 6, 30), "INE418N01035"),  # a gap of months: not a rename
+        (date(2022, 2, 28), date(2022, 3, 7), None),  # no ISIN to compare
+        (date(2022, 2, 28), date(2022, 3, 7), "INF204K01E00"),  # a fund unit, not a share
+    ],
+)
+def test_no_link_when_the_isin_evidence_is_not_clear(
+    sqlite_session: Session, serve_nse_file, old_last: date, new_first: date, isin: str | None
+) -> None:
+    serve_nse_file(HEADER_ONLY)
+    _add_run(sqlite_session, "OLDNAME", isin, date(2020, 1, 1), old_last)
+    _add_run(sqlite_session, "NEWNAME", isin, new_first, date(2024, 1, 1))
+
+    load_renames(session=sqlite_session)
+
+    assert _isin_links(sqlite_session) == []
+
+
+def test_a_chain_of_three_names_under_one_isin_links_each_step(
+    sqlite_session: Session, serve_nse_file
+) -> None:
+    serve_nse_file(HEADER_ONLY)
+    _add_run(sqlite_session, "AAA", "INE000A01010", date(2019, 1, 1), date(2020, 1, 31))
+    _add_run(sqlite_session, "BBB", "INE000A01010", date(2020, 2, 3), date(2021, 5, 31))
+    _add_run(sqlite_session, "CCC", "INE000A01010", date(2021, 6, 1), date(2024, 1, 1))
+
+    load_renames(session=sqlite_session)
+
+    assert _isin_links(sqlite_session) == [
+        ("AAA", "BBB", date(2020, 2, 3)),
+        ("BBB", "CCC", date(2021, 6, 1)),
+    ]
+
+
+def test_the_isin_links_are_stored_once_when_the_update_runs_again(
+    sqlite_session: Session, serve_nse_file
+) -> None:
+    serve_nse_file(HEADER_ONLY)
+    _add_run(sqlite_session, "INTEGRA", "INE418N01035", date(2020, 1, 1), date(2022, 2, 28))
+    _add_run(sqlite_session, "ESSENTIA", "INE418N01035", date(2022, 3, 7), date(2024, 1, 1))
+
+    load_renames(session=sqlite_session)
+    load_renames(session=sqlite_session)
+
+    assert len(_isin_links(sqlite_session)) == 1

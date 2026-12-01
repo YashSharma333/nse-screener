@@ -182,7 +182,7 @@ update and then the dashboard.
 |---|---|
 | `daily_prices` | Raw OHLCV per symbol per date (`series`, `isin`, `prev_close`, `market_cap` from 2024-02-01). 4,931,435 rows, 4,160 symbols including delisted, 2,485 dates from 2016-11-21. |
 | `securities` | NSE's two listing files: symbol, ISIN, name, series, listing date, status (`active` / `inactive` from the prices). 3,236 rows. |
-| `symbol_changes` | Official renames (562). Raw rows are never relabelled; the cache build joins them. |
+| `symbol_changes` | Official renames (562) plus renames matched by ISIN that NSE's file does not list (10 in 2022). Raw rows are never relabelled; the cache build joins them. |
 | `corporate_actions` | Official corporate actions, one row per action part, exact `price_factor` (24,627 rows). |
 | `adj_factors` | The applied events (1,191). |
 | `jump_flags` | 20% overnight gaps and what NSE said when asked by symbol. |

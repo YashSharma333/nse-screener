@@ -253,6 +253,11 @@ REGULAR_SERIES: tuple[str, ...] = ("EQ", "BE", "BZ", "SM", "ST")
 # delisted funds.
 EXCLUDED_ISIN_PREFIXES: tuple[str, ...] = ("INF",)
 
+# NSE's symbolchange.csv misses some renames (INTEGRA -> ESSENTIA, PHILIPCARB -> PCBL ...). One
+# ISIN that continues under a new symbol is the same share, so such a pair is stored as a rename
+# when the old name's last row and the new name's first row are at most this many days apart.
+ISIN_RENAME_MAX_GAP_DAYS: int = 30
+
 # Raw parsed Bhavcopy parquet cache (new full-universe folder; old EQ-only cache is deprecated)
 BHAVCOPY_ALL_DIR: Path = PROJECT_ROOT / "data" / "raw" / "nse" / "bhavcopy_all"
 
