@@ -15,7 +15,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from config import settings
-from src.db.models import Base, CorporateAction, DailyPrice, JumpFlag
+from src.db.models import Base, CorporateAction, DailyPrice, JumpFlag, SymbolChange
 from src.etl import daily_update
 from src.etl.jump_flags import (
     find_gap_flags,
@@ -374,6 +374,64 @@ def test_a_gap_already_explained_by_a_stored_action_is_not_sent_to_nse(session: 
     assert downloader.asked == []
     assert result["found_action"] == 1 and result["looked_up"] == 0
     assert session.scalars(select(JumpFlag)).one().status == "found_action"
+
+
+def test_a_gap_is_explained_by_an_action_filed_under_another_name_of_the_stock(
+    session: Session,
+) -> None:
+    """MOTHERSUMI gapped -33% on 5 Jul 2017 and NSE's bonus is stored under MOTHERSON, the name
+    the stock has today. The flag looked at the old symbol only, called it "no_action" and put
+    a real bonus on the owner's review list; the stock's other names must count."""
+    session.add(
+        SymbolChange(old_symbol="OLDNAME", new_symbol="NEWNAME", effective_date=date(2026, 6, 1))
+    )
+    session.add(
+        CorporateAction(
+            symbol="NEWNAME",
+            ex_date=date(2026, 3, 5),
+            series="EQ",
+            action_type="BONUS",
+            part_no=0,
+            subject="Bonus 1:2",
+            subject_hash="y",
+            price_factor=2 / 3,
+            parse_status="exact",
+        )
+    )
+    flag(session, "OLDNAME", date(2026, 3, 5))
+    downloader = FakeDownloader({})
+
+    result = lookup_flagged_symbols(session, downloader, TODAY)
+
+    assert downloader.asked == []
+    assert result["found_action"] == 1
+    assert session.scalars(select(JumpFlag)).one().status == "found_action"
+
+
+def test_an_action_of_an_unrelated_stock_does_not_explain_a_gap(session: Session) -> None:
+    session.add(
+        SymbolChange(old_symbol="OLDNAME", new_symbol="NEWNAME", effective_date=date(2026, 6, 1))
+    )
+    session.add(
+        CorporateAction(
+            symbol="OTHERCO",
+            ex_date=date(2026, 3, 5),
+            series="EQ",
+            action_type="BONUS",
+            part_no=0,
+            subject="Bonus 1:2",
+            subject_hash="z",
+            price_factor=2 / 3,
+            parse_status="exact",
+        )
+    )
+    flag(session, "OLDNAME", date(2026, 3, 5))
+    downloader = FakeDownloader({"OLDNAME": []})
+
+    lookup_flagged_symbols(session, downloader, TODAY)
+
+    assert downloader.asked == ["OLDNAME"]
+    assert session.scalars(select(JumpFlag)).one().status == "no_action"
 
 
 def test_a_gap_weeks_after_the_action_is_explained_when_the_stock_was_halted(
