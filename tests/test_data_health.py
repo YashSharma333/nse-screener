@@ -91,7 +91,7 @@ def test_clean_data_has_no_fail_and_exit_code_0(session: Session) -> None:
     assert set(results) >= {
         "duplicate_rows", "ohlc", "volume", "rows_per_date", "benchmark_dates", "calendar_gaps",
         "symbol_gaps", "cache_meta", "cache_prices", "cache_indicators", "market_cap",
-        "stale_securities", "orphan_prices", "isin_text",
+        "stale_securities", "orphan_prices", "isin_text", "adj_continuity",
     }  # fmt: skip
     assert data_health.main(session=session) == 0
     report = pd.read_csv(settings.REPORTS_DIR / "data_health.csv")
@@ -316,6 +316,8 @@ def test_settings_have_the_documented_defaults() -> None:
     assert settings.DATA_HEALTH_DAY_WINDOW == 20
     assert settings.DATA_HEALTH_SEED == 7
     assert settings.DATA_HEALTH_SAMPLE_ROWS == 5
+    assert settings.DATA_HEALTH_CONTINUITY_MIN_PASS_PCT == 97.0
+    assert settings.DATA_HEALTH_CONTINUITY_MIN_EVENTS == 10
 
 
 def test_samples_are_capped_and_the_sampled_stocks_repeat(session: Session, monkeypatch) -> None:
@@ -353,3 +355,33 @@ def test_a_renamed_stock_is_checked_through_its_old_name(session: Session) -> No
     assert (cached["symbol"] == "NEWX").sum() == 30 and "OLDX" not in set(cached["symbol"])
     results = statuses(session)
     assert results["cache_prices"] == "PASS" and results["cache_indicators"] == "PASS"
+
+
+def test_continuity_is_reported_per_series_and_a_clean_world_passes(session: Session) -> None:
+    result = next(r for r in data_health.run_checks(session) if r.name == "adj_continuity")
+    assert result.status == "PASS"
+    assert "EQ 1 events, 0 flagged (100.0% pass)" in result.detail
+
+
+def test_a_series_below_the_pass_rate_is_a_warning_not_a_failure(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BBB has smooth raw prices, so a made-up 0.5 factor leaves a +100% adjusted jump."""
+    monkeypatch.setattr(settings, "DATA_HEALTH_CONTINUITY_MIN_EVENTS", 2)
+    session.add(AdjFactor(symbol="BBB", date=SPLIT_DAY, factor=0.5))
+    session.commit()
+    build_cache(session)  # a new event makes the cache stale; rebuild so only continuity differs
+
+    result = next(r for r in data_health.run_checks(session) if r.name == "adj_continuity")
+
+    assert result.status == "WARN" and result.count == 1
+    assert "EQ 2 events, 1 flagged (50.0% pass)" in result.detail
+    assert data_health.main(session=session) == 0  # a WARN never fails the run
+
+
+def test_a_small_series_is_shown_but_not_judged(session: Session) -> None:
+    session.add(AdjFactor(symbol="BBB", date=SPLIT_DAY, factor=0.5))  # 1 of 2 events bad
+    session.commit()
+    result = next(r for r in data_health.run_checks(session) if r.name == "adj_continuity")
+    assert result.status == "PASS"  # only 2 events: below DATA_HEALTH_CONTINUITY_MIN_EVENTS
+    assert "1 flagged" in result.detail
