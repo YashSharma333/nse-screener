@@ -283,6 +283,11 @@ DATA_HEALTH_MIN_DAY_SHARE: float = 0.5
 DATA_HEALTH_DAY_WINDOW: int = 20
 # Example rows shown per check in the printed report.
 DATA_HEALTH_SAMPLE_ROWS: int = 5
+# Ex-day continuity per series: a series with at least DATA_HEALTH_CONTINUITY_MIN_EVENTS applied
+# events whose pass rate is below DATA_HEALTH_CONTINUITY_MIN_PASS_PCT is a WARN. Smaller series
+# are shown but never judged (one bad event in five would be 80%).
+DATA_HEALTH_CONTINUITY_MIN_PASS_PCT: float = 97.0
+DATA_HEALTH_CONTINUITY_MIN_EVENTS: int = 10
 
 # A security is 'active' when it has a price in the last N trading dates, else 'inactive'
 # (src/ingestion/securities.py refresh_security_status). The data health report uses the same

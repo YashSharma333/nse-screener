@@ -68,27 +68,53 @@ def find_discontinuities(moves: pd.DataFrame) -> pd.DataFrame:
     return moves[big].reset_index(drop=True)
 
 
-def continuity_suspects(session: Session) -> tuple[pd.DataFrame, int]:
-    """The applied events whose adjusted ex-day move is too big, and how many events were checked.
-
-    Reads only the stored closes of the stocks that have events. Nothing is changed.
-    """
+def _events_and_prices(session: Session) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The applied events and the stored closes (with series) of the stocks that have events."""
     event_rows = session.execute(select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor)).all()
     events = pd.DataFrame(event_rows, columns=["symbol", "date", "factor"])
     events["factor"] = events["factor"].astype(float)
     symbols = events["symbol"].unique().tolist()
     price_rows = (
         session.execute(
-            select(DailyPrice.symbol, DailyPrice.date, DailyPrice.close).where(
+            select(DailyPrice.symbol, DailyPrice.date, DailyPrice.close, DailyPrice.series).where(
                 DailyPrice.symbol.in_(symbols)
             )
         ).all()
         if symbols
         else []
     )
-    prices = pd.DataFrame(price_rows, columns=["symbol", "date", "close"])
+    prices = pd.DataFrame(price_rows, columns=["symbol", "date", "close", "series"])
     prices["close"] = prices["close"].astype(float)
+    return events, prices
+
+
+def continuity_suspects(session: Session) -> tuple[pd.DataFrame, int]:
+    """The applied events whose adjusted ex-day move is too big, and how many events were checked.
+
+    Reads only the stored closes of the stocks that have events. Nothing is changed.
+    """
+    events, prices = _events_and_prices(session)
     return find_discontinuities(ex_day_moves(prices, events)), len(events)
+
+
+def continuity_by_series(session: Session) -> pd.DataFrame:
+    """How many applied events pass the continuity check, per series (EQ, BE, SM ...).
+
+    Columns: ``series, events, flagged, pass_pct``. An event is flagged when its adjusted ex-day
+    move is above ``CONTINUITY_MAX_MOVE``. The series is the one stored on the ex-day row.
+    Read-only. Why by series: a bad factor can hide in a small series (SM, BE) that the
+    total hides.
+    """
+    events, prices = _events_and_prices(session)
+    moves = ex_day_moves(prices, events)
+    if moves.empty:
+        return pd.DataFrame(columns=["series", "events", "flagged", "pass_pct"])
+    ex_rows = prices[["symbol", "date", "series"]].rename(columns={"date": "ex_date"})
+    moves = moves.merge(ex_rows, left_on=["symbol", "date"], right_on=["symbol", "ex_date"])
+    moves["flagged"] = moves["adjusted_return"].abs() > settings.CONTINUITY_MAX_MOVE
+    table = moves.groupby("series").agg(events=("flagged", "size"), flagged=("flagged", "sum"))
+    table["pass_pct"] = (100 * (1 - table["flagged"] / table["events"])).round(1)
+    return table.reset_index()
 
 
 def write_continuity_report(session: Session | None = None, path: Path | None = None) -> int:

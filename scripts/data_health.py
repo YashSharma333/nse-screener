@@ -36,6 +36,7 @@ from src.common.trading_calendar import get_trading_dates, is_recent_date
 from src.db.data_service import compute_market_indicators, get_db_cache_metadata
 from src.db.models import DailyPrice
 from src.etl.adjusted_prices import adjusted_prices
+from src.etl.continuity import continuity_by_series
 from src.ingestion.benchmark import INDEX_NAME_NORMALIZATION, missing_benchmark_dates
 from src.ingestion.mcap_loader import read_cached_mcap
 from src.ingestion.price_loader import find_price_gaps
@@ -432,6 +433,23 @@ def check_isin_text(session: Session) -> CheckResult:
     return _verdict("isin_text", len(bad), f"ISINs stored as text placeholders: {per_table}", bad)
 
 
+def check_adj_continuity(session: Session) -> CheckResult:
+    """Ex-day continuity of the applied adjustment events, per series.
+
+    After an event's factor is applied, the adjusted price must be about flat across the ex-day.
+    WARN (never FAIL: each odd event is already listed in reports/adj_continuity.csv) when a
+    series with enough events falls below ``DATA_HEALTH_CONTINUITY_MIN_PASS_PCT``.
+    """
+    table = continuity_by_series(session)
+    detail = "; ".join(
+        f"{r.series} {r.events} events, {r.flagged} flagged ({r.pass_pct}% pass)"
+        for r in table.itertuples()
+    )
+    judged = table[table["events"] >= settings.DATA_HEALTH_CONTINUITY_MIN_EVENTS]
+    weak = judged[judged["pass_pct"] < settings.DATA_HEALTH_CONTINUITY_MIN_PASS_PCT]
+    return _verdict("adj_continuity", len(weak), detail or "no applied events", weak, level="WARN")
+
+
 def known_items(session: Session) -> CheckResult:
     """Counts from the checks that live elsewhere, shown as context (never a FAIL)."""
     flags = _read(session, "SELECT status, COUNT(*) AS n FROM jump_flags GROUP BY status")
@@ -461,6 +479,7 @@ CHECKS = [
     check_stale_securities,
     check_orphan_prices,
     check_isin_text,
+    check_adj_continuity,
     known_items,
 ]
 
