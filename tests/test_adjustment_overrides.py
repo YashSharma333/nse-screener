@@ -158,3 +158,12 @@ def test_shipped_overrides_file_cancels_the_bonus_nse_files_under_dvl():
     overrides = load_adjustment_overrides(Path("config/adjustment_overrides.csv"))
     dvl = overrides[(overrides["symbol"] == "DVL") & (overrides["date"] == date(2021, 8, 5))]
     assert list(dvl["action"]) == ["ignore"]
+
+
+def test_shipped_overrides_file_adds_the_jsll_split_missing_from_nse_list():
+    """Regression: JSLL's 5:1 split (ex-date 2025-06-12, ISIN changed that day) is not in NSE's
+    corporate-actions list, so without this row the adjusted price fell 5x overnight."""
+    overrides = load_adjustment_overrides(Path("config/adjustment_overrides.csv"))
+    jsll = overrides[(overrides["symbol"] == "JSLL") & (overrides["date"] == date(2025, 6, 12))]
+    assert list(jsll["action"]) == ["apply"]
+    assert jsll["factor"].iloc[0] == pytest.approx(0.2)

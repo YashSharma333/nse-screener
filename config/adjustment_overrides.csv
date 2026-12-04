@@ -3,3 +3,4 @@ CGCL,2016-11-23,apply,0.20000000,"CA2: missing from NSE official list (Nov 2016 
 OLAELEC,2026-10-13,ignore,,Rights 2:25: NSE's 52-week file shows the raw price (no adjustment); follow NSE. Trial passed both checks.
 TIL,2026-03-23,ignore,,Rights 11:64: NSE's 52-week file shows the raw price (no adjustment); follow NSE. Trial passed both checks.
 DVL,2021-08-05,ignore,,"NSE lists the 1:2 bonus under DVL, but it is DTIL's (DTIL fell 1.50x that day, DVL did not move)"
+JSLL,2025-06-12,apply,0.20000000,"Split Rs 10 to Rs 2 (5:1), record date 12 Jun 2025, new ISIN INE0J5801029 (NSE filing JEENASIKHO); missing from NSE corporate-actions list (SME board)"
