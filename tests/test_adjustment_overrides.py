@@ -138,3 +138,23 @@ def test_rebuild_uses_the_overrides_file(tmp_path):
 
         assert adjusted_closes(session) == [50.0, 50.0, 55.0, 56.0]
         assert float(session.scalars(select(AdjFactor)).one().factor) == 0.5
+
+
+def test_apply_override_equal_to_the_official_factor_is_reported_as_redundant(tmp_path, caplog):
+    """A copy of the official factor adds nothing and double-adjusts if NSE moves the date."""
+    df = _series("CRASHY", [100.0, 100.0, 55.0, 56.0])
+    official = _official("CRASHY", date(2024, 1, 3), 0.5)
+    overrides = load_adjustment_overrides(
+        _write(tmp_path, "CRASHY,2024-01-03,apply,0.5,copy of the official bonus\n")
+    )
+    with caplog.at_level("WARNING", logger="src.etl.adjust"):
+        events = build_events(official, df, overrides=overrides)
+    assert events.iloc[0]["factor"] == 0.5
+    assert "redundant" in caplog.text
+
+
+def test_shipped_overrides_file_cancels_the_bonus_nse_files_under_dvl():
+    """Regression: NSE lists DTIL's 1:2 bonus (2021-08-05) under DVL, whose price did not move."""
+    overrides = load_adjustment_overrides(Path("config/adjustment_overrides.csv"))
+    dvl = overrides[(overrides["symbol"] == "DVL") & (overrides["date"] == date(2021, 8, 5))]
+    assert list(dvl["action"]) == ["ignore"]

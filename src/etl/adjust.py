@@ -294,7 +294,15 @@ def _apply_overrides(
         handled.add(key)
         known = official_factor.get(key)
         if ov["action"] == "apply":
-            if known is not None and not np.isclose(known, ov["factor"], rtol=1e-6):
+            if known is not None and np.isclose(known, ov["factor"], rtol=1e-6):
+                # Why warn: the row adds nothing today, but if NSE later moves the ex-date the
+                # override would still apply on the old date and the stock is adjusted twice.
+                logger.warning(
+                    "Override for %s on %s is redundant: NSE's official factor is the same. "
+                    "Remove the row from the overrides file.",
+                    *key,
+                )
+            elif known is not None:
                 logger.warning(
                     "Override for %s on %s uses factor %s but the official factor is %s.",
                     *key,
