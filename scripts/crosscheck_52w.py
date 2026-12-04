@@ -34,7 +34,12 @@ from src.common.db import use_session
 from src.common.trading_calendar import get_trading_dates
 from src.db.models import AdjFactor, DailyPrice
 from src.ingestion import nse_files
-from src.ingestion.renames import RenameChains, family, load_chains_from_db
+from src.ingestion.renames import (
+    RenameChains,
+    family,
+    join_renamed_stocks,
+    load_chains_from_db,
+)
 from src.ingestion.week52 import file_date, parse_52_wk_csv
 
 logger = logging.getLogger(__name__)
@@ -92,7 +97,9 @@ def events_in_window(session: Session, window_start: date, check_date: date) -> 
     return events
 
 
-def our_levels(session: Session, check_date: date) -> dict[str, tuple[float, float]]:
+def our_levels(
+    session: Session, check_date: date, chains: RenameChains | None = None
+) -> dict[str, tuple[float, float]]:
     """Our 52-week (high, low) per stored symbol, adjusted AS OF ``check_date``.
 
     NSE's file for a past date only knows the splits and bonuses up to that date. Our stored
@@ -100,18 +107,29 @@ def our_levels(session: Session, check_date: date) -> dict[str, tuple[float, flo
     disagree with NSE for no real reason. So we start from the raw high/low and multiply each
     row by the factors of the events that happened after that row and up to the check date.
     The window is NSE's: ``CROSSCHECK_WINDOW_DAYS`` before the check date up to the day before it.
+
+    Renamed stocks are joined under their current name first (``join_renamed_stocks``, as the
+    indicator cache does). Why: a split filed under the new name must also scale the rows still
+    stored under the old name, or the old rows stay unadjusted and the level looks 10x off.
     """
     window_start = check_date - timedelta(days=settings.CROSSCHECK_WINDOW_DAYS)
     window_end = check_date - timedelta(days=1)  # NSE's file for day D does not include D
-    stmt = select(DailyPrice.symbol, DailyPrice.date, DailyPrice.high, DailyPrice.low).where(
-        DailyPrice.date >= window_start, DailyPrice.date <= window_end
+    stmt = select(
+        DailyPrice.symbol, DailyPrice.date, DailyPrice.isin, DailyPrice.high, DailyPrice.low
+    ).where(DailyPrice.date >= window_start, DailyPrice.date <= window_end)
+    rows = pd.DataFrame(
+        session.execute(stmt).all(), columns=["symbol", "date", "isin", "high", "low"]
     )
-    rows = pd.DataFrame(session.execute(stmt).all(), columns=["symbol", "date", "high", "low"])
     if rows.empty:
         return {}
     rows[["high", "low"]] = rows[["high", "low"]].astype(float)
 
     events = events_in_window(session, window_start, check_date)
+    chains = chains if chains is not None else load_chains_from_db(session)
+    # join_renamed_stocks expects a "date" column in both frames.
+    rows, joined = join_renamed_stocks(rows, events.rename(columns={"ex_date": "date"}), chains)
+    rows = rows.reset_index(drop=True)
+    events = joined.rename(columns={"date": "ex_date"})
     if not events.empty:
         # Every (row, later event) pair; a row's multiplier is the product of its events' factors.
         pairs = rows[["symbol", "date"]].reset_index().merge(events, on="symbol")
@@ -177,7 +195,7 @@ def run_crosscheck_for_date(
     if official.empty:
         return []
     chains = chains if chains is not None else load_chains_from_db(session)
-    return compare_levels(check_date, official, our_levels(session, check_date), chains)
+    return compare_levels(check_date, official, our_levels(session, check_date, chains), chains)
 
 
 def print_summary(report: pd.DataFrame) -> bool:
