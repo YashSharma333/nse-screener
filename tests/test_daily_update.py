@@ -68,7 +68,7 @@ def _price_row(symbol: str, day: date, close: float = 10.0) -> DailyPrice:
 def test_update_runs_steps_in_order(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The nine steps run in exactly this order and each result is kept in the summary."""
+    """The eight steps run in exactly this order and each result is kept in the summary."""
     call_order: list[str] = []
     for name in STEP_FUNCTIONS:
         monkeypatch.setattr(
@@ -79,7 +79,7 @@ def test_update_runs_steps_in_order(
 
     assert call_order == list(STEP_FUNCTIONS)
     assert isinstance(summary, DailyUpdateSummary)
-    assert len(summary.step_results) == 9
+    assert len(summary.step_results) == 8
 
 
 def test_update_stops_on_first_failure_and_reports_which_step(

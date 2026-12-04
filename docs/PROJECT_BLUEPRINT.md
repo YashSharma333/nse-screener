@@ -50,7 +50,8 @@ readable before new features. The prebuilt screeners were dropped in favour of u
 condition trees (CL-24B, CL-24C); the indicator cache was cut to the price columns plus 15
 approved indicators (CL-25); adjusted prices stopped being stored and are computed from raw
 prices and the applied events (PRs 151, 152); 20% gap flags with a per-symbol NSE lookup and a
-review screen for adjustment disagreements were added (PRs 150, 155 to 158); the tests were
+review screen for adjustment disagreements were added (PRs 150, 155 to 158; the review list and
+screen were removed again in December 2026); the tests were
 reorganised by module (CL-34 to CL-36); a re-runnable data-health report was added (CL-37);
 securities now come from both NSE listing files with a status that follows the data, and renamed
 stocks are one series in the cache (CL-38, CL-39); the docs were cut to three files (CL-40, CL-41)
@@ -131,12 +132,12 @@ NSE archives: Bhavcopy (2 formats), PR bundles (market cap), EQUITY_L and SME_EQ
   src/conditions/ (condition trees)  ->  src/strategies/ (StrategySpec, signals, risk, costs)
         |                                  -> [backtest engine: NOT BUILT YET]
         v
-  ui/ (Streamlit, read-only: Dashboard, Review page that saves proposals only)
+  ui/ (Streamlit, read-only: Dashboard)
 ```
 
-`src/etl/daily_update.py` runs the chain: `python run_pipeline.py --update`, 9 steps (load prices,
+`src/etl/daily_update.py` runs the chain: `python run_pipeline.py --update`, 8 steps (load prices,
 market cap, securities and renames and corporate actions, bogus-session check, benchmarks, gap
-flags, applied events, indicator cache, review list), stopping at the first failure. `scripts/run_app.sh` runs the
+flags, applied events, indicator cache), stopping at the first failure. `scripts/run_app.sh` runs the
 update and then the dashboard.
 
 ### Key files
@@ -146,10 +147,10 @@ update and then the dashboard.
 | `run_pipeline.py` | The CLI. Every data operation is a flag; no flag prints help. |
 | `scripts/run_app.sh` | `--update`, then the dashboard (on the last good data if the update fails). |
 | `scripts/data_health.py` | Read-only data proof (`--data-health`); exit 1 on any FAIL. |
-| `src/etl/daily_update.py` | The 9-step daily routine. |
+| `src/etl/daily_update.py` | The 8-step daily routine. |
 | `src/etl/adjust.py` | Applied events from the official corporate actions and the overrides; report-only lists of unexplained jumps and gaps. No price-based guessing. |
 | `src/etl/adjusted_prices.py` | Raw prices times the factors of later events. |
-| `src/etl/jump_flags.py`, `review_list.py`, `apply_review.py`, `src/review/` | Gap flags, the review list, and the review screen's proposals. |
+| `src/etl/jump_flags.py` | Gap flags. |
 | `src/ingestion/` | `nse_files.py`, `bhavcopy_parser.py`, `price_loader.py`, `mcap_loader.py`, `securities.py`, `renames.py` (rename chains, `join_renamed_stocks`), `benchmark.py`, `week52.py`, `corporate_actions*.py`. |
 | `src/db/` | `models.py`, `session.py`, `upsert.py` (MySQL-safe upsert), `data_service.py` (the cache build). |
 | `src/computation/` | `indicators/` (one function per indicator, `resolver.py`, `pickers.py`, `price_helpers.py`) and `cache_reader.py` (the UI's only way into the cache). |
@@ -157,7 +158,7 @@ update and then the dashboard.
 | `src/strategies/` | `spec.py`, `signals.py`, `risk.py`, `costs.py`, `cli.py`. |
 | `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
 | `migrations/versions/` | Alembic 001 to 013 (head `e1f2a3b4c5d6`). |
-| `ui/` | `Dashboard.py`, `data.py`, `pages/Review.py`, `components/`. |
+| `ui/` | `Dashboard.py`, `data.py`, `components/`. |
 | `tests/` | Offline tests only (SQLite and `tmp_path`); one test file per module. |
 
 ## 6. The data layer (hard-won rules, never undo)
@@ -207,7 +208,7 @@ renames and are decided case by case.
 
 One flag at a time, `--from` / `--to` for ranges: `--update`, `--load-prices`, `--load-mcap`,
 `--download-corporate-actions`, `--benchmarks`, `--refresh-cache`, `--adjustment-reports`,
-`--check-jump-flags`, `--review-list`, `--apply-review`, `--data-health`, `--verify-prices`,
+`--check-jump-flags`, `--data-health`, `--verify-prices`,
 `--crosscheck-52w`. `python run_pipeline.py --help` is the truth.
 
 ## 7. Indicators and cache design
@@ -271,8 +272,7 @@ Reconciliation against the user's Chartink history (T54) comes with the history 
 
 ## 11. UI
 
-Streamlit, kept minimal: the Dashboard and the Review page (saves proposals only, never real
-data). `ui/data.py` reads the cache through `src/computation/cache_reader.py` and never opens
+Streamlit, kept minimal: the Dashboard (read-only). `ui/data.py` reads the cache through `src/computation/cache_reader.py` and never opens
 MySQL (a test enforces it). The stock inspector component (`ui/components/stock_inspector.py`)
 stays for the future condition-builder page.
 
@@ -342,7 +342,7 @@ RS Rating and more benchmarks (section 9) fit into P4.
 
 ## 16. Open items and known risks
 
-1. The open data items in section 13 need a decision per case (review screen, overrides).
+1. The open data items in section 13 need a decision per case (edit `config/adjustment_overrides.csv` by hand).
 2. Survivorship bias: no per-date tradable universe yet; keep the `survivorship_biased` flag.
 3. NSE's corporate-actions API is undocumented and `robots.txt` disallows `/api/` (#54); server
    IPs may be blocked at deployment.

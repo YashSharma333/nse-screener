@@ -209,10 +209,6 @@ CORP_ACTIONS_INDEXES: tuple[str, ...] = ("equities", "sme")
 # looked up on NSE by symbol, because NSE's date-window download hides actions that have a
 # record date but no ex-date.
 JUMP_FLAG_GAP_PCT: float = 0.20
-# The review list leaves out UPWARD gaps up to this size. 20% is NSE's widest daily circuit limit
-# (a small allowance covers tick rounding), so such a gap is a real move; a split or bonus only
-# ever pushes the price DOWN, so an upward gap can never be a missing adjustment. Down gaps stay.
-REVIEW_CIRCUIT_UP_MAX_GAP: float = 0.206
 # Below this previous close the 0.05 price tick alone makes huge percentage gaps (0.05 to 0.03).
 JUMP_FLAG_MIN_PRICE: float = 2.0
 # Rights-entitlement and partly-paid tickers (OLIL-RE, BHANDA-RE2) are not shares; skip them.
@@ -267,12 +263,6 @@ BHAVCOPY_ALL_DIR: Path = PROJECT_ROOT / "data" / "raw" / "nse" / "bhavcopy_all"
 
 # Raw parsed Market Cap parquet cache (task D6)
 MCAP_DIR: Path = PROJECT_ROOT / "data" / "raw" / "nse" / "mcap"
-# NSE's daily adjusted 52-week High/Low file, kept as downloaded (one CSV per file date).
-WEEK52_DIR: Path = PROJECT_ROOT / "data" / "raw" / "nse" / "week52"
-# Where the review list and the owner's proposed overrides live. Never real price data: nothing
-# here changes a price until the apply command copies an approved proposal into
-# ``config/adjustment_overrides.csv``.
-REVIEW_DIR: Path = PROJECT_ROOT / "data" / "review"
 
 # ---------------------------------------------------------------------------
 # Data health report (scripts/data_health.py, ``--data-health``; read-only)

@@ -53,7 +53,7 @@ what it changes.
 # Run the entire daily routine in order with fail-fast error handling
 python run_pipeline.py --update
 ```
-* **Why it exists:** One command for the whole daily routine. It runs 9 steps in sequence and stops at the first failure with a clear message naming the step:
+* **Why it exists:** One command for the whole daily routine. It runs 8 steps in sequence and stops at the first failure with a clear message naming the step:
   1. `load_prices`: day after the last loaded date up to **today** (all regular series; if NSE has not published today's file yet, the 404 is not remembered as a holiday and the next run tries again). First it retries every calendar day between the first and last stored date that has no prices and is not a confirmed non-trading day (a day that failed once, for example an HTML block page); days still missing are listed in `reports/price_gaps.csv` and counted in the summary. If NSE answers a **new** day with an unusable file (an HTML block page or a broken zip), the step fails and names the days, so an unattended run never goes stale quietly; nothing is cached and the next run tries again. A file whose inside date is another day is NSE's holiday answer and counts as no file.
   2. `market_cap`: market cap for the new dates (from 2024-02-01; older dates stay NULL)
   3. `refresh_reference_data`: `EQUITY_L.csv` and `SME_EQUITY_L.csv` (the securities list, then each security's `active` / `inactive` status from its prices), `symbolchange.csv` and NSE's official corporate actions (splits, bonuses, dividends); warns only when new events need your review
@@ -62,7 +62,6 @@ python run_pipeline.py --update
   6. `check_jump_flags`: flags stocks whose open gapped 20% or more from the previous close and asks NSE about them by symbol (see command 12); a failed lookup is retried next run and never stops the update
   7. `refresh_adjustment_events`: refreshes the applied events (`adj_factors`: official corporate actions plus your overrides) and writes the continuity report; it is its own step so the events are committed before the cache is built
   8. `rebuild_indicator_cache`: rebuilds `data/processed/indicators.parquet` when the data changed
-  9. `build_review_list`: stores NSE's 52-week file for the last loaded day and writes the review list (see command 13); a missing NSE file only skips this step
 
   The summary (new dates, rows added, symbols, warnings) is printed at the end.
 * **What it changes:** the database tables and the Parquet indicator cache. Safe to run twice: when nothing is new it does nothing.
@@ -182,40 +181,6 @@ python run_pipeline.py --check-jump-flags
 * **Why it exists:** NSE's date-window corporate-actions download filters on ex-date, so an action that has only a **record date** (a consolidation such as CCAVENUE's, a capital reduction) never reaches us and the stock's adjusted history is wrong. Asking NSE by symbol returns it. The gap rule finds which stocks to ask about: a stock is flagged when its **open** is `JUMP_FLAG_GAP_PCT` (20%) or more away from its previous **close** (prices below `JUMP_FLAG_MIN_PRICE`, rights-entitlement tickers such as `OLIL-RE` and funds are skipped).
 * **What it changes:** adds rows to `jump_flags` (symbol, date, gap, status, times checked) and upserts any action NSE lists into `corporate_actions`; a missing ex-date is replaced by the record date. It changes no price. The first run scans the whole history (about 190 stocks to look up, a few minutes); later runs rescan the last 30 days. A flag is explained by a price-moving NSE action dated up to 45 days before the gap (stocks are often halted for weeks around a consolidation) or 10 days after it, stored under ANY name the stock has had (a gap on MOTHERSUMI is explained by the bonus stored under MOTHERSON). A flag where NSE lists nothing near the gap is `no_action` (news, a thin stock, or an action NSE does not list) and is asked again every 7 days for 60 days; each run also re-judges old flags against the actions stored by then. A failed NSE lookup is retried up to 5 times. The next `--update` (or `--refresh-cache`) applies what it found.
 * **Status:** `new` (not asked yet, or the ask failed), `found_action` (a price-moving action was stored), `no_action`.
-
-### 13. Review list (`--review-list`, also step 9 of `--update`)
-```bash
-# Store NSE's latest 52-week file and write the list of stocks that need a look
-python run_pipeline.py --review-list
-```
-* **Why it exists:** NSE adjusts only for splits, bonuses and rights, and we follow NSE. Where our adjusted price disagrees with NSE, or an adjustment still looks wrong, the stock is listed with the exact event date and the reason, so you decide. Nothing is changed.
-* **Source:** NSE's daily adjusted 52-week file (`CM_52_wk_High_low_DDMMYYYY.csv`) is stored once per date in `data/raw/nse/week52/`. It gives each stock's high and low **and the day each happened**; on that day NSE's adjusted price must equal ours. The date inside the file must equal the requested date.
-* **Output:** `data/review/review_list.csv` (columns `symbol, event_date, reason, detail, nse_price, our_raw, our_adjusted, factor`). Reasons: `week52_mismatch` (an event lies after NSE's extreme day and our adjusted price there is off by more than 1%; the detail says whether NSE equals our raw price, meaning NSE did not adjust, or neither; one item per stock and event, so when both the high and the low are off the detail names both), `gap_no_nse_action` (a 20% gap and NSE lists no action; upward gaps up to `REVIEW_CIRCUIT_UP_MAX_GAP` (20.6%) are left out because they are circuit-limit moves and a split can only push the price down), `continuity` (the adjusted ex-day move is still too big).
-* **What it changes:** only the two folders above. Decisions are made on the review screen and applied with `--apply-review` (command 14).
-
-#### Trying an override before recording it (`scripts/trial_override.py`)
-```bash
-# What if this event were a 1:5 split? (read-only, nothing is recorded)
-python -m scripts.trial_override SYMBOL 2026-06-01 apply --ratio split 1 5
-
-# What if there was no event at all?
-python -m scripts.trial_override SYMBOL 2026-06-01 ignore
-```
-* **Actions:** the same two as `config/adjustment_overrides.csv`: `apply` (a factor, or `--ratio split|bonus|consolidation A B`) and `ignore` (no event). Rights issues are not a plain ratio, so they take `--factor`.
-* **Two checks:** the adjusted ex-day move must stay within `CONTINUITY_MAX_MOVE` (22%), and on each NSE extreme day before the event our adjusted price must equal NSE's within 1%. `PASSED` means no check failed and at least one succeeded; a check with no data shows `n/a` and never counts as a pass. `--json` prints the result for the review screen.
-* **When the checks disagree** (the price really fell 88% but NSE did not adjust, for example) neither choice passes and the decision stays with you.
-
-### 14. The review screen (`ui/pages/Review.py`) and applying decisions (`--apply-review`)
-```bash
-# Open the dashboard, then the "Review" page in the sidebar
-streamlit run ui/Dashboard.py
-
-# After saving proposals on the screen: copy them into the override file and rebuild
-python run_pipeline.py --apply-review
-```
-* **The screen lists** every item the review list has ever shown that has no decision yet (`data/review/review_history.csv`, so an item does not vanish when NSE's file moves on). Pick a row, choose what the event was (no event, split, bonus, consolidation or a plain factor), enter the ratio in the pop-up, run the trial and save.
-* **Saving only writes `data/review/proposals.csv`.** The screen never writes prices, the database or `config/adjustment_overrides.csv`, and it cannot import the engine, so the trial runs as a separate read-only process (`scripts/trial_override.py --json`). A failed trial can be saved only after ticking "Record anyway".
-* **`--apply-review`** is the one command that turns pending proposals into overrides: it appends them to `config/adjustment_overrides.csv` (an existing row for the same stock and date is replaced), checks the file with the pipeline's own reader, marks the proposals applied, then refreshes the events and the indicator cache like `--refresh-cache`. Proposals whose trial failed and were not recorded anyway stay pending. The override file is tracked in git, so commit the change. Run `bash scripts/backup_db.sh` first: the refresh rewrites `adj_factors`.
 
 ### 15. Remove ETFs / fund units (one-time, `scripts/drop_funds.py`; already run, 0 fund rows left)
 ```bash

@@ -6,26 +6,20 @@ adjusted by NSE for splits, bonuses and rights issues (not dividends), AND the d
 happened. That makes it the one official answer key we have for adjusted prices: NSE publishes
 no adjusted daily prices, but on the day of an extreme its adjusted price must equal ours.
 
-This module reads the file and keeps one copy per date under ``settings.WEEK52_DIR``. It only
-reads and stores; comparing it with our prices is ``src/etl/review_list.py``.
+This module only parses the file; ``scripts/crosscheck_52w.py`` downloads it and compares it
+with our prices.
 """
 
 from __future__ import annotations
 
 import io
 import logging
-import re
-from datetime import date, datetime
 
 import pandas as pd
 
-from config import settings
 from config.settings import REGULAR_SERIES
-from src.ingestion import nse_files
 
 logger = logging.getLogger(__name__)
-
-EFFECTIVE_DATE_PATTERN = re.compile(r"(\d{2}-[A-Za-z]{3}-\d{4})")
 
 
 def _parse_day(df: pd.DataFrame, column: str) -> pd.Series:
@@ -78,36 +72,3 @@ def parse_52_wk_csv(content: bytes | str) -> pd.DataFrame:
     return df[valid][
         ["symbol", "series", "official_high", "official_low", "high_date", "low_date"]
     ].reset_index(drop=True)
-
-
-def effective_date(content: bytes | str) -> date | None:
-    """The date the file says it is for (line 2, ``Effective for 27-Nov-2026``); None if absent."""
-    text = content.decode("utf-8-sig", errors="replace") if isinstance(content, bytes) else content
-    lines = text.strip().splitlines()
-    match = EFFECTIVE_DATE_PATTERN.search(lines[1]) if len(lines) > 1 else None
-    if not match:
-        return None
-    return datetime.strptime(match.group(1), "%d-%b-%Y").date()
-
-
-def fetch_week52(day: date) -> pd.DataFrame:
-    """The parsed 52-week file for ``day``: the stored copy, else downloaded and stored.
-
-    The date inside the file must equal ``day`` (NSE can answer with another day's file); a file
-    that fails that check is not stored. Raises ``nse_files.FetchFailed`` or ``BadFile``.
-    """
-    path = settings.WEEK52_DIR / f"{day.isoformat()}.csv"
-    if path.exists():
-        return parse_52_wk_csv(path.read_bytes())
-    content = nse_files.fetch(nse_files.cm_52_wk_url(day))
-    found = effective_date(content)
-    if found is None:
-        raise nse_files.BadFile(f"52-week file for {day} has no 'Effective for' date")
-    nse_files.check_date(found, day)
-    frame = parse_52_wk_csv(content)  # a file we cannot read is not stored either
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_bytes(content)
-    temp.replace(path)
-    logger.info("Stored NSE 52-week file for %s (%d stocks).", day, len(frame))
-    return frame
