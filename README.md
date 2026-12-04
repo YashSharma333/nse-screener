@@ -20,11 +20,11 @@ NSE files -> src/ingestion -> MySQL -> adjusted prices (computed, never stored)
 | Folder | What it holds |
 |---|---|
 | `src/ingestion/` | NSE downloads: Bhavcopy prices, PR-bundle market cap, the two listing files, renames, index closes, corporate actions, the 52-week file. `nse_files.py` is the one polite download helper. |
-| `src/etl/` | The daily routine (`daily_update.py`), adjustment events and adjusted prices, gap flags, the review list. |
+| `src/etl/` | The daily routine (`daily_update.py`), adjustment events and adjusted prices, gap flags. |
 | `src/db/` | Tables (`models.py`), sessions, the dialect-agnostic upsert, the indicator-cache build (`data_service.py`). |
 | `src/computation/` | Indicators (one plain function each, any numbers) and the cache reader. |
 | `src/conditions/`, `src/strategies/` | Condition trees (true or false per stock per day) and trading plans built on them. |
-| `src/review/`, `ui/` | The review screen for adjustment disagreements and the Streamlit dashboard; the UI only reads the cache. |
+| `ui/` | The Streamlit dashboard; the UI only reads the cache. |
 | `scripts/` | Read-only checks (`data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`), the backup script and one-time tools. |
 | `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
 
@@ -61,7 +61,7 @@ python run_pipeline.py --update
 scripts/run_app.sh
 ```
 
-It runs the daily update (`python run_pipeline.py --update`: 9 steps, stops at the first failure)
+It runs the daily update (`python run_pipeline.py --update`: 8 steps, stops at the first failure)
 and then opens the dashboard at http://localhost:8501. `streamlit run ui/Dashboard.py` opens the
 dashboard without updating. The dashboard never writes data and never opens MySQL.
 
@@ -72,7 +72,7 @@ Details, what each one changes and the safety rules: [docs/DATA_REFERENCE.md](do
 
 | Flag | What it does |
 |---|---|
-| `--update` | The daily routine: prices, market cap, securities and renames, corporate actions, bogus-session check, benchmarks, gap flags, indicator cache, review list. |
+| `--update` | The daily routine: prices, market cap, securities and renames, corporate actions, bogus-session check, benchmarks, gap flags, indicator cache. |
 | `--load-prices` | Load official Bhavcopy prices (all regular series) for `--from` / `--to` (default 2016-11-21 to today). |
 | `--load-mcap` | Fill market cap from NSE's PR bundles (from 2024-02-01). |
 | `--download-corporate-actions` | Download NSE's corporate actions, symbol changes and listing master. |
@@ -80,8 +80,6 @@ Details, what each one changes and the safety rules: [docs/DATA_REFERENCE.md](do
 | `--refresh-cache` | Refresh the applied events and rebuild the indicator cache from MySQL. |
 | `--adjustment-reports` | Write the review reports (applied events, unexplained jumps, big gaps). |
 | `--check-jump-flags` | Flag 20% overnight gaps and ask NSE about them by symbol. |
-| `--review-list` | Store NSE's 52-week file and list where adjusted prices need a look. |
-| `--apply-review` | Copy the review screen's approved proposals into the overrides file and rebuild. |
 | `--data-health` | Read-only data checks; exit code 1 on any FAIL. |
 | `--verify-prices` | Re-download ~48 dates from NSE and compare them with the database. |
 | `--crosscheck-52w` | Compare adjusted prices with NSE's 52-week High/Low files. |

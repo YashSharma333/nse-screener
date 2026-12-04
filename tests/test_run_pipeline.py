@@ -17,8 +17,6 @@ ACTION_FLAGS = [
     "--refresh-cache",
     "--verify-prices",
     "--check-jump-flags",
-    "--review-list",
-    "--apply-review",
     "--crosscheck-52w",
     "--data-health",
 ]

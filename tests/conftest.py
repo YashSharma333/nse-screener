@@ -61,8 +61,6 @@ def _keep_real_files_untouched(tmp_path_factory, monkeypatch):
     )
     monkeypatch.setattr("config.settings.BHAVCOPY_ALL_DIR", sandbox / "bhavcopy_all")
     monkeypatch.setattr("config.settings.MCAP_DIR", sandbox / "mcap")
-    monkeypatch.setattr("config.settings.WEEK52_DIR", sandbox / "week52")
-    monkeypatch.setattr("config.settings.REVIEW_DIR", sandbox / "review")
     monkeypatch.setattr("config.settings.CORP_ACTIONS_DIR", sandbox / "corporate_actions")
 
 

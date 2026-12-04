@@ -15,7 +15,6 @@ STEP_FUNCTIONS = (
     "step_check_jump_flags",
     "step_refresh_adjustment_events",
     "step_rebuild_indicator_cache",
-    "step_build_review_list",
 )
 
 
