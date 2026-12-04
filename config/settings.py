@@ -209,6 +209,10 @@ CORP_ACTIONS_INDEXES: tuple[str, ...] = ("equities", "sme")
 # looked up on NSE by symbol, because NSE's date-window download hides actions that have a
 # record date but no ex-date.
 JUMP_FLAG_GAP_PCT: float = 0.20
+# The review list leaves out UPWARD gaps up to this size. 20% is NSE's widest daily circuit limit
+# (a small allowance covers tick rounding), so such a gap is a real move; a split or bonus only
+# ever pushes the price DOWN, so an upward gap can never be a missing adjustment. Down gaps stay.
+REVIEW_CIRCUIT_UP_MAX_GAP: float = 0.206
 # Below this previous close the 0.05 price tick alone makes huge percentage gaps (0.05 to 0.03).
 JUMP_FLAG_MIN_PRICE: float = 2.0
 # Rights-entitlement and partly-paid tickers (OLIL-RE, BHANDA-RE2) are not shares; skip them.

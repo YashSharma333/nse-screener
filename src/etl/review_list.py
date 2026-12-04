@@ -14,6 +14,7 @@ Three reasons, in one table:
   adjust) and our adjusted price is off by more than ``CROSSCHECK_TOLERANCE_PCT``. The detail
   says whether NSE's number equals our RAW price (NSE did not adjust, we did) or neither.
 * ``gap_no_nse_action``: the open gapped far from the previous close and NSE lists no action.
+  Upward gaps within the circuit limit (``REVIEW_CIRCUIT_UP_MAX_GAP``) are real moves and skipped.
 * ``continuity``: after applying an event, the adjusted ex-day move is still too big.
 """
 
@@ -198,8 +199,14 @@ def _one_row_per_event(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def unexplained_gaps(session: Session) -> pd.DataFrame:
-    """Gap flags where NSE was asked and lists no action near the gap."""
+    """Gap flags where NSE was asked and lists no action near the gap.
+
+    Upward gaps up to ``REVIEW_CIRCUIT_UP_MAX_GAP`` are left out: they are circuit-limit moves.
+    """
     flags = session.scalars(select(JumpFlag).where(JumpFlag.status == "no_action")).all()
+    # Why: an upward gap within the circuit limit is a real move; only a down gap can be a missing
+    # split or bonus (see REVIEW_CIRCUIT_UP_MAX_GAP).
+    flags = [f for f in flags if not 0 < float(f.gap) <= settings.REVIEW_CIRCUIT_UP_MAX_GAP]
     if not flags:
         return _empty()
     return pd.DataFrame(
