@@ -23,6 +23,7 @@ from src.db.models import AdjFactor, Base, CorporateAction, DailyPrice, SymbolCh
 from src.etl.adjust import (
     CorporateActionsMissingError,
     build_events,
+    propose_demerger_factors,
     read_official_events,
     refresh_adjustment_events,
     write_adjustment_reports,
@@ -275,6 +276,7 @@ def test_the_review_reports_are_written_on_request(session: Session) -> None:
     write_adjustment_reports(session=session)
 
     assert (settings.REPORTS_DIR / "adj_events_review.csv").exists()
+    assert (settings.REPORTS_DIR / "adj_demerger_proposals.csv").exists()
 
 
 def test_events_filtered_to_active_symbols(session: Session) -> None:
@@ -451,3 +453,44 @@ def test_rights_issue_lowers_earlier_adjusted_prices_like_nse(session: Session) 
     assert closes == pytest.approx([92.0, 92.0, 90.0])
     raw = [float(r.close) for r in session.scalars(select(DailyPrice).order_by(DailyPrice.date))]
     assert raw == [100.0, 100.0, 90.0]  # raw prices are never touched
+
+
+def test_demerger_proposal_is_ex_day_open_over_the_last_close_before_it() -> None:
+    """NSE gives no demerger ratio; the ex-day pre-open price shows what the parent kept.
+
+    PARENT closes 300 on 2 Jan; the demerger ex-date is 3 Jan (no trading), the first ex-day is
+    4 Jan, opening at 100: suggested factor 1/3. The 4 Jan close (90) and the later row are not
+    used (no look-ahead past the ex-day open). A demerger where the open did not fall is left out.
+    """
+    prices = pd.DataFrame(
+        {
+            "symbol": ["PARENT"] * 3 + ["FLAT"] * 2,
+            "date": [date(2024, 1, d) for d in (2, 4, 5, 2, 3)],
+            "open": [290.0, 100.0, 80.0, 50.0, 51.0],
+            "close": [300.0, 90.0, 85.0, 50.0, 52.0],
+        }
+    )
+    review = pd.DataFrame(
+        {
+            "symbol": ["PARENT", "FLAT", "PARENT"],
+            "date": [date(2024, 1, 3), date(2024, 1, 3), date(2024, 1, 3)],
+            "action_type": ["DEMERGER", "DEMERGER", "RIGHTS"],
+            "subject": ["Demerger", "Demerger", "Rights 1:5"],
+        }
+    )
+
+    proposals = propose_demerger_factors(prices, review)
+
+    assert proposals["symbol"].tolist() == ["PARENT"]
+    row = proposals.iloc[0]
+    assert row["ex_day"] == date(2024, 1, 4)
+    assert row["prior_close"] == 300.0
+    assert row["suggested_factor"] == pytest.approx(1 / 3)
+
+
+def test_demerger_proposals_are_empty_without_demergers() -> None:
+    prices = pd.DataFrame(
+        {"symbol": ["A"], "date": [date(2024, 1, 2)], "open": [1.0], "close": [1.0]}
+    )
+    review = pd.DataFrame(columns=["symbol", "date", "action_type", "subject"])
+    assert propose_demerger_factors(prices, review).empty

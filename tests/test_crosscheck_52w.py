@@ -263,3 +263,34 @@ def test_whole_run_skips_an_unreadable_date_writes_the_report_and_sorts_worst_fi
     assert list(report["symbol"]) == ["BBB", "AAA"]
     saved = pd.read_csv(settings.REPORTS_DIR / "adj_crosscheck.csv")
     assert list(saved["difference_pct"]) == [25.0, 0.5]
+
+
+def test_our_levels_apply_a_new_name_split_to_rows_under_the_old_name(session: Session) -> None:
+    """Regression (JSWDULUX, AQYLON): a 10:1 split filed under the new name must also scale the
+    rows still stored under the old name. Before the fix those rows stayed raw and the 52-week
+    high came out 10x NSE's.
+
+    OLDCO trades at 1000 on 1-4 Nov, is renamed NEWCO on 5 Nov (same ISIN), and NEWCO splits
+    10:1 on 7 Nov. Adjusted as of 10 Nov, every row is 100.
+    """
+    from src.db.models import SymbolChange
+
+    isin = "INE123A01010"
+    rows = [("OLDCO", day, 1000.0) for day in range(1, 5)]
+    rows += [("NEWCO", 5, 1000.0), ("NEWCO", 6, 1000.0), ("NEWCO", 7, 100.0), ("NEWCO", 8, 100.0)]
+    for symbol, day, price in rows:
+        session.add(
+            DailyPrice(
+                symbol=symbol, date=date(2024, 11, day), isin=isin, open=price, high=price,
+                low=price, close=price, prev_close=price, volume=1000,
+            )
+        )  # fmt: skip
+    session.add(
+        SymbolChange(old_symbol="OLDCO", new_symbol="NEWCO", effective_date=date(2024, 11, 5))
+    )
+    _add_factor(session, "NEWCO", date(2024, 11, 7), 0.1)
+
+    levels = our_levels(session, date(2024, 11, 10))
+
+    assert "OLDCO" not in levels  # joined into the current name
+    assert levels["NEWCO"] == (100.0, 100.0)

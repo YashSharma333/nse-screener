@@ -40,7 +40,7 @@ from src.common.db import use_session
 from src.common.symbols import normalise_symbol
 from src.db.models import AdjFactor, CorporateAction, DailyPrice
 from src.db.upsert import upsert_rows
-from src.etl.continuity import write_continuity_report
+from src.etl.continuity import MAX_DAYS_TO_EX_DAY, write_continuity_report
 from src.ingestion.corporate_actions_store import get_price_adjustment_events
 from src.ingestion.renames import RenameChains, family, load_chains_from_db
 
@@ -294,7 +294,15 @@ def _apply_overrides(
         handled.add(key)
         known = official_factor.get(key)
         if ov["action"] == "apply":
-            if known is not None and not np.isclose(known, ov["factor"], rtol=1e-6):
+            if known is not None and np.isclose(known, ov["factor"], rtol=1e-6):
+                # Why warn: the row adds nothing today, but if NSE later moves the ex-date the
+                # override would still apply on the old date and the stock is adjusted twice.
+                logger.warning(
+                    "Override for %s on %s is redundant: NSE's official factor is the same. "
+                    "Remove the row from the overrides file.",
+                    *key,
+                )
+            elif known is not None:
                 logger.warning(
                     "Override for %s on %s uses factor %s but the official factor is %s.",
                     *key,
@@ -513,6 +521,63 @@ def find_big_gaps(
     return gaps.sort_values(["date", "symbol"]).reset_index(drop=True)
 
 
+# Columns of the demerger proposal report (suggested factors, never applied by themselves).
+DEMERGER_COLUMNS = [
+    "symbol",
+    "date",
+    "ex_day",
+    "prior_close",
+    "ex_open",
+    "suggested_factor",
+    "subject",
+]
+
+
+def propose_demerger_factors(prices: pd.DataFrame, official_review: pd.DataFrame) -> pd.DataFrame:
+    """Suggest a price factor for every demerger NSE lists. Report only, nothing is applied.
+
+    NSE gives no ratio for a demerger, but on the ex-day it runs a special pre-open session
+    that discovers the price of the remaining company. So the suggestion is
+    ``ex-day open / last close before the ex-day``: the share of value the parent kept.
+    The owner checks it and, if it looks right, copies it into
+    ``config/adjustment_overrides.csv`` as an ``apply`` row. Why not automatic: the open also
+    contains that day's news, so a person must look at it.
+
+    ``prices`` needs ``symbol, date, open, close`` (raw); ``official_review`` is the review list
+    from ``read_official_events``. Only demergers whose open fell below the last close are listed.
+    """
+    if official_review is None or official_review.empty or prices.empty:
+        return pd.DataFrame(columns=DEMERGER_COLUMNS)
+    demergers = official_review[official_review["action_type"] == "DEMERGER"]
+    demergers = demergers.drop_duplicates(["symbol", "date"])
+    if demergers.empty:
+        return pd.DataFrame(columns=DEMERGER_COLUMNS)
+
+    frame = prices[["symbol", "date", "open", "close"]].copy()
+    frame["date"] = pd.to_datetime(frame["date"])
+    frame = frame.sort_values(["symbol", "date"]).reset_index(drop=True)
+    frame["prior_close"] = frame.groupby("symbol")["close"].shift(1)  # shift inside each symbol
+
+    wanted = demergers[["symbol", "date", "subject"]].copy()
+    wanted["event_date"] = pd.to_datetime(wanted["date"])
+    # The ex-day is the first stored trading day on or after NSE's ex-date.
+    merged = pd.merge_asof(
+        wanted.sort_values("event_date"),
+        frame.rename(columns={"date": "ex_day", "open": "ex_open"}).sort_values("ex_day"),
+        left_on="event_date",
+        right_on="ex_day",
+        by="symbol",
+        direction="forward",
+        tolerance=pd.Timedelta(days=MAX_DAYS_TO_EX_DAY),
+    ).dropna(subset=["ex_day", "prior_close", "ex_open"])
+    merged = merged[(merged["prior_close"] > 0) & (merged["ex_open"] > 0)]
+    merged["suggested_factor"] = (merged["ex_open"] / merged["prior_close"]).round(8)
+    merged = merged[merged["suggested_factor"] < 1]
+    merged["ex_day"] = merged["ex_day"].dt.date
+    result = merged[DEMERGER_COLUMNS]
+    return result.sort_values(["symbol", "date"]).reset_index(drop=True)
+
+
 def _write_report(df: pd.DataFrame, path: Path) -> None:
     """Write one report CSV (the whole file is replaced)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -671,7 +736,8 @@ def refresh_adjustment_events(
 def write_adjustment_reports(
     session: Session | None = None, overrides_path: Path | None = None
 ) -> None:
-    """Write the review reports: applied events, unexplained big jumps and big gaps.
+    """Write the review reports: applied events, unexplained big jumps, big gaps and demerger
+    factor proposals.
 
     Report only, nothing is changed. It reads every stored price, so it takes a few minutes;
     run it with ``--adjustment-reports`` when you want to look, not on every update.
@@ -690,5 +756,11 @@ def write_adjustment_reports(
             total_db_symbols=total_symbols,
         )
         gaps = find_big_gaps(prices, events, official_review, global_trading_days=trading_days)
+        demergers = propose_demerger_factors(prices, official_review)
     save_events_report(events, review_df=review, gaps_df=gaps)
+    demerger_path = settings.REPORTS_DIR / "adj_demerger_proposals.csv"
+    _write_report(demergers, demerger_path)
+    logger.info(
+        "Saved %d demerger factor proposals (NOT applied) to %s", len(demergers), demerger_path
+    )
     write_continuity_report(session)
