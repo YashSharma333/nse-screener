@@ -167,3 +167,17 @@ def test_shipped_overrides_file_adds_the_jsll_split_missing_from_nse_list():
     jsll = overrides[(overrides["symbol"] == "JSLL") & (overrides["date"] == date(2025, 6, 12))]
     assert list(jsll["action"]) == ["apply"]
     assert jsll["factor"].iloc[0] == pytest.approx(0.2)
+
+
+def test_shipped_overrides_file_has_one_row_per_stock_and_date():
+    """Two rows for one (symbol, date) would make the winner depend on file order."""
+    overrides = load_adjustment_overrides(Path("config/adjustment_overrides.csv"))
+    assert not overrides.duplicated(["symbol", "date"]).any()
+
+
+def test_shipped_demerger_factors_lower_older_prices():
+    """A demerger moves value out of the parent, so each approved factor is below 1."""
+    raw = pd.read_csv("config/adjustment_overrides.csv", dtype=str, keep_default_na=False)
+    demergers = raw[raw["reason"].str.contains("demerger", case=False)]
+    assert len(demergers) >= 54
+    assert demergers["factor"].astype(float).between(0, 1, inclusive="neither").all()

@@ -4,3 +4,57 @@ OLAELEC,2026-10-13,ignore,,Rights 2:25: NSE's 52-week file shows the raw price (
 TIL,2026-03-23,ignore,,Rights 11:64: NSE's 52-week file shows the raw price (no adjustment); follow NSE. Trial passed both checks.
 DVL,2021-08-05,ignore,,"NSE lists the 1:2 bonus under DVL, but it is DTIL's (DTIL fell 1.50x that day, DVL did not move)"
 JSLL,2025-06-12,apply,0.20000000,"Split Rs 10 to Rs 2 (5:1), record date 12 Jun 2025, new ISIN INE0J5801029 (NSE filing JEENASIKHO); missing from NSE corporate-actions list (SME board)"
+ARVIND,2018-11-28,apply,0.35187269,Demerger: ex-day open 109.45 / last close 311.05 (NSE special pre-open session); owner approved 2026-12-04
+DCM,2019-05-30,apply,0.53649407,Demerger: ex-day open 43 / last close 80.15 (NSE special pre-open session); owner approved 2026-12-04
+GFLLIMITED,2019-08-06,apply,0.11466197,Demerger: ex-day open 101 / last close 880.85 (NSE special pre-open session); owner approved 2026-12-04
+HSIL,2019-08-19,apply,0.27677241,Demerger: ex-day open 65 / last close 234.85 (NSE special pre-open session); owner approved 2026-12-04
+TATACOMM,2019-09-17,apply,0.62089972,Demerger: ex-day open 265 / last close 426.8 (NSE special pre-open session); owner approved 2026-12-04
+CENTURYTEX,2019-10-11,apply,0.44207663,Demerger: ex-day open 390 / last close 882.2 (NSE special pre-open session); owner approved 2026-12-04
+THOMASCOOK,2019-12-05,apply,0.46755853,Demerger: ex-day open 69.9 / last close 149.5 (NSE special pre-open session); owner approved 2026-12-04
+SUVEN,2020-01-21,apply,0.05042296,Demerger: ex-day open 15.2 / last close 301.45 (NSE special pre-open session); owner approved 2026-12-04
+ARCHIDPLY,2020-02-13,apply,0.76489533,Demerger: ex-day open 23.75 / last close 31.05 (NSE special pre-open session); owner approved 2026-12-04
+TATACHEM,2020-03-04,apply,0.43481262,Demerger: ex-day open 315 / last close 724.45 (NSE special pre-open session); owner approved 2026-12-04
+BORORENEW,2020-03-06,apply,0.25158898,Demerger: ex-day open 47.5 / last close 188.8 (NSE special pre-open session); owner approved 2026-12-04
+FAIRCHEM,2020-08-21,apply,0.76956776,Demerger: ex-day open 527 / last close 684.8 (NSE special pre-open session); owner approved 2026-12-04
+ANANTRAJ,2020-10-06,apply,0.53517241,Demerger: ex-day open 19.4 / last close 36.25 (NSE special pre-open session); owner approved 2026-12-04
+DEEPENR,2020-11-10,apply,0.64629763,Demerger: ex-day open 44.95 / last close 69.55 (NSE special pre-open session); owner approved 2026-12-04
+GFLLIMITED,2021-03-26,apply,0.78449469,Demerger: ex-day open 85 / last close 108.35 (NSE special pre-open session); owner approved 2026-12-04
+PEL,2022-08-30,apply,0.54765118,Demerger: ex-day open 1055.05 / last close 1926.5 (NSE special pre-open session); owner approved 2026-12-04
+KAMDHENU,2022-09-06,apply,0.50937500,Demerger: ex-day open 138.55 / last close 272 (NSE special pre-open session); owner approved 2026-12-04
+BEML,2022-09-08,apply,0.79610647,Demerger: ex-day open 1464 / last close 1838.95 (NSE special pre-open session); owner approved 2026-12-04
+AHLEAST,2022-10-06,apply,0.52804339,Bonus 1:2 + demerger on the same day: ex-day open 185 / last close 350.35 replaces the bonus-only 0.6667; owner approved 2026-12-04
+NMDC,2022-10-27,apply,0.70554493,Demerger: ex-day open 92.25 / last close 130.75 (NSE special pre-open session); owner approved 2026-12-04
+NXTDIGITAL,2022-11-22,apply,0.15031483,Demerger: ex-day open 65.65 / last close 436.75 (NSE special pre-open session); owner approved 2026-12-04
+MIRZAINT,2023-03-29,apply,0.13051216,Demerger: ex-day open 33 / last close 252.85 (NSE special pre-open session); owner approved 2026-12-04
+SCI,2023-03-31,apply,0.77579776,Demerger: ex-day open 93.6 / last close 120.65 (NSE special pre-open session); owner approved 2026-12-04
+ALLCARGO,2023-04-18,apply,0.75234928,Demerger: ex-day open 260.2 / last close 345.85 (NSE special pre-open session); owner approved 2026-12-04
+EDELWEISS,2023-06-02,apply,0.52631579,Demerger: ex-day open 35 / last close 66.5 (NSE special pre-open session); owner approved 2026-12-04
+NIITLTD,2023-06-08,apply,0.22730636,Demerger: ex-day open 92.15 / last close 405.4 (NSE special pre-open session); owner approved 2026-12-04
+MHLXMIRU,2024-04-19,apply,0.69073783,Demerger: ex-day open 220 / last close 318.5 (NSE special pre-open session); owner approved 2026-12-04
+SEMAC,2024-05-03,apply,0.68061986,Demerger: ex-day open 2330 / last close 3423.35 (NSE special pre-open session); owner approved 2026-12-04
+SANOFI,2024-06-13,apply,0.62545606,Demerger: ex-day open 6300 / last close 10072.6 (NSE special pre-open session); owner approved 2026-12-04
+OCCL,2024-07-01,apply,0.24573969,Demerger: ex-day open 199 / last close 809.8 (NSE special pre-open session); owner approved 2026-12-04
+RAYMOND,2024-07-11,apply,0.60390989,Demerger: ex-day open 1906 / last close 3156.1 (NSE special pre-open session); owner approved 2026-12-04
+ROSSELLIND,2024-09-20,apply,0.28923027,Demerger: ex-day open 179.8 / last close 621.65 (NSE special pre-open session); owner approved 2026-12-04
+HERCULES,2024-10-11,apply,0.27986449,Demerger: ex-day open 190 / last close 678.9 (NSE special pre-open session); owner approved 2026-12-04
+EMKAYTOOLS,2024-12-04,apply,0.40354011,Demerger: ex-day open 497 / last close 1231.6 (NSE special pre-open session); owner approved 2026-12-04
+STAR,2024-12-06,apply,0.43772937,Demerger: ex-day open 650.05 / last close 1485.05 (NSE special pre-open session); owner approved 2026-12-04
+KESORAMIND,2025-03-10,apply,0.04997069,Demerger: ex-day open 10.23 / last close 204.72 (NSE special pre-open session); owner approved 2026-12-04
+SIEMENS,2025-04-07,apply,0.49714396,Demerger: ex-day open 2450 / last close 4928.15 (NSE special pre-open session); owner approved 2026-12-04
+QUESS,2025-04-15,apply,0.46949909,Demerger: ex-day open 284 / last close 604.9 (NSE special pre-open session); owner approved 2026-12-04
+STLTECH,2025-04-24,apply,0.70265609,Demerger: ex-day open 61.11 / last close 86.97 (NSE special pre-open session); owner approved 2026-12-04
+CHEMBOND,2025-05-09,apply,0.52775749,Demerger: ex-day open 289 / last close 547.6 (NSE special pre-open session); owner approved 2026-12-04
+CPCAP,2025-05-09,apply,0.65777778,Demerger: ex-day open 259 / last close 393.75 (NSE special pre-open session); owner approved 2026-12-04
+RAYMOND,2025-05-14,apply,0.33561337,Demerger: ex-day open 525 / last close 1564.3 (NSE special pre-open session); owner approved 2026-12-04
+ABFRL,2025-05-22,apply,0.36438000,Demerger: ex-day open 98 / last close 268.95 (NSE special pre-open session); owner approved 2026-12-04
+SHANKARA,2025-09-24,apply,0.25744573,Demerger: ex-day open 255 / last close 990.5 (NSE special pre-open session); owner approved 2026-12-04
+TATAMOTORS,2025-10-14,apply,0.60537268,Demerger: ex-day open 400 / last close 660.75 (NSE special pre-open session); owner approved 2026-12-04
+SKFINDIA,2025-10-15,apply,0.45922850,Demerger: ex-day open 2300 / last close 5008.4 (NSE special pre-open session); owner approved 2026-12-04
+ALLCARGO,2025-11-12,apply,0.31296132,Demerger: ex-day open 10.6 / last close 33.87 (NSE special pre-open session); owner approved 2026-12-04
+DCMSRIND,2025-12-26,apply,0.29623606,Demerger: ex-day open 51 / last close 172.16 (NSE special pre-open session); owner approved 2026-12-04
+VEDL,2026-04-30,apply,0.37422441,Demerger: ex-day open 289.5 / last close 773.6 (NSE special pre-open session); owner approved 2026-12-04
+TRIVENI,2026-07-22,apply,0.61495228,Demerger: ex-day open 289.95 / last close 471.5 (NSE special pre-open session); owner approved 2026-12-04
+INDIAGLYCO,2026-09-02,apply,0.20239273,Demerger: ex-day open 225 / last close 1111.7 (NSE special pre-open session); owner approved 2026-12-04
+HEG,2026-09-07,apply,0.35702025,Demerger: ex-day open 260 / last close 728.25 (NSE special pre-open session); owner approved 2026-12-04
+VERANDA,2026-10-06,apply,0.13348374,Demerger: ex-day open 28.4 / last close 212.76 (NSE special pre-open session); owner approved 2026-12-04
+BHAGYANGR,2026-10-08,apply,0.08579914,Demerger: ex-day open 39 / last close 454.55 (NSE special pre-open session); owner approved 2026-12-04
