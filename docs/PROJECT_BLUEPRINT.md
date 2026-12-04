@@ -289,13 +289,17 @@ so downloads are tested from the server first. No static IP, no order placement.
 - **Data proof:** `python run_pipeline.py --data-health` passes on the live database (WARN only
   for gaps inside illiquid stocks, one market cap NSE never published, and old delisted names
   that the listing files no longer hold).
-- **Known open data items (listed, not changed):** 3 events whose adjusted ex-day still moves
-  more than 20% (AHLEAST, GISOLUTION, NARMADA in `reports/adj_continuity.csv`): each uses NSE's
-  official factor, but the market did not move to the theoretical price, so they are kept;
-  demergers are not adjusted until the owner approves a factor from
-  `reports/adj_demerger_proposals.csv`; 363 gap flags where NSE lists no action. Fixed:
-  DVL 2021-08-05 (DTIL's bonus, now `ignore`), JSLL 2025-06-12 (split added as an override);
-  HEG 2024-10-18 is covered by the official split filed under its new name HEGAM.
+- **Known open data items (listed, not changed):** GISOLUTION and NARMADA rights issues use
+  NSE's official factor although the market did not move to the theoretical price. Demergers
+  (and a few special cases) are owner-approved overrides with record dates checked on the web:
+  the factor is NSE's special pre-open price over the last close, or, where that price discovery
+  failed, the first close after a circuit-locked repricing (26 stocks) or the ex-day close (SINTEX).
+  The locked ones still show one large adjusted move on the ex-day in `reports/adj_continuity.csv`.
+  Not adjusted on purpose: MANINDS 2020 (the court stayed the demerger), YAARI 2022 (record date
+  and NSE ex-date disagree) and COX&KINGS 2018 (record date cancelled; the price did not fall).
+  363 gap flags where NSE lists no action. Fixed: DVL 2021-08-05 (DTIL's bonus, now `ignore`),
+  JSLL 2025-06-12 and GICL 2025-10-15 (splits and bonus missing from NSE's list), MAJESCO
+  2020-12-23 (Rs 974 special dividend); HEG 2024-10-18 is covered under its new name HEGAM.
 
 ## 13b. History: the D-series data rebuild (19 to 23 Nov 2026)
 
