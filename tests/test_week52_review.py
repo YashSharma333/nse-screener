@@ -212,6 +212,35 @@ def test_gap_flags_that_found_an_action_are_not_listed(session: Session) -> None
     assert result.empty
 
 
+@pytest.mark.parametrize(
+    ("gap", "listed"),
+    [
+        (0.20, False),  # up to the daily circuit limit: a real move, a split can never cause it
+        (0.205, False),  # tick rounding of a 20% limit
+        (0.30, True),  # above any circuit limit: needs a look
+        (-0.20, True),  # a down gap may be a missing 5:4 bonus, so it stays
+        (-0.05, True),
+    ],
+)
+def test_upward_circuit_limit_gaps_are_not_listed(
+    session: Session, gap: float, listed: bool
+) -> None:
+    session.add(
+        JumpFlag(
+            symbol="CIRCUIT",
+            date=date(2026, 5, 5),
+            prev_close=100,
+            open=100 * (1 + gap),
+            gap=gap,
+            status="no_action",
+        )
+    )
+
+    result = review_list.build_review_list(session, official([]), FILE_DATE)
+
+    assert (not result.empty) is listed
+
+
 def test_review_list_is_written_to_the_review_folder(session: Session) -> None:
     stock_with_split(session, "NOADJ")
 
