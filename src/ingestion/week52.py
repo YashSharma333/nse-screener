@@ -6,20 +6,39 @@ adjusted by NSE for splits, bonuses and rights issues (not dividends), AND the d
 happened. That makes it the one official answer key we have for adjusted prices: NSE publishes
 no adjusted daily prices, but on the day of an extreme its adjusted price must equal ours.
 
-This module only parses the file; ``scripts/crosscheck_52w.py`` downloads it and compares it
-with our prices.
+This module only parses the file and reads its own date; ``scripts/crosscheck_52w.py`` downloads
+it, checks that date against the requested day and compares the levels with our prices.
 """
 
 from __future__ import annotations
 
 import io
 import logging
+import re
+from datetime import date, datetime
 
 import pandas as pd
 
 from config.settings import REGULAR_SERIES
 
 logger = logging.getLogger(__name__)
+
+# The file's own date on line 2, e.g. "Effective for 27-Nov-2026" or "Effective Date : 27-Nov-2026".
+FILE_DATE_PATTERN = re.compile(r"(\d{2}-[A-Za-z]{3}-\d{4})")
+
+
+def file_date(content: bytes | str) -> date | None:
+    """The day the file says it is for (its second line); None when that line has no date.
+
+    Why: NSE can answer a request with another day's file, so the caller compares this date
+    with the day it asked for before trusting the numbers.
+    """
+    text = content.decode("utf-8-sig", errors="replace") if isinstance(content, bytes) else content
+    lines = text.strip().splitlines()
+    match = FILE_DATE_PATTERN.search(lines[1]) if len(lines) > 1 else None
+    if match is None:
+        return None
+    return datetime.strptime(match.group(1), "%d-%b-%Y").date()
 
 
 def _parse_day(df: pd.DataFrame, column: str) -> pd.Series:

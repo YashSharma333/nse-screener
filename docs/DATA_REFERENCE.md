@@ -163,6 +163,7 @@ python run_pipeline.py --crosscheck-52w
 ```
 * **Why it exists:** Audits split and bonus adjusted rolling 52-week High and Low against NSE's official `CM_52_wk_High_low_DDMMYYYY.csv`.
 * **What it changes:** Read-only operation. Writes discrepancies to `reports/adj_crosscheck.csv`. Differences are listed and never auto-fixed.
+* **File date:** the date on the file's second line (`Effective for 27-Nov-2026`) must equal the checked date. A file for another day, or one without a date, is logged and that date is skipped (the summary then counts fewer dates), because NSE can answer with another day's file.
 * **52-week definition:** NSE's own: highest high and lowest low from 366 calendar days before the checked date (`CROSSCHECK_WINDOW_DAYS`) up to the day **before** it (NSE's file for day D leaves D out; measured on 14 real files, this matches 98.5% of equity highs and lows), adjusted **as of the checked date** (only the splits and bonuses up to that date, like NSE's file, so a later split does not count), not the indicator cache's 252-bar column. The printed summary says PASS or FAIL: a comparison fails above `CROSSCHECK_TOLERANCE_PCT` (1%) and nothing compared is not a pass. The reader accepts both header spellings NSE has used (`Adjusted 52_Week_High` and, since about Sep 2025, `Adjusted_52_Week_High`).
 
 ### 11. Data health report (`--data-health`)
