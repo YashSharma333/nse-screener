@@ -289,10 +289,13 @@ so downloads are tested from the server first. No static IP, no order placement.
 - **Data proof:** `python run_pipeline.py --data-health` passes on the live database (WARN only
   for gaps inside illiquid stocks, one market cap NSE never published, and old delisted names
   that the listing files no longer hold).
-- **Known open data items (listed, not changed):** 4 events whose adjusted ex-day still moves
-  more than 20% (AHLEAST, DVL, GISOLUTION, NARMADA in `reports/adj_continuity.csv`); HEG
-  2024-10-18 and JSLL 2025-06-12 splits missing from both NSE lists, and 16 more clean-ratio gaps;
-  363 gap flags where NSE lists no action.
+- **Known open data items (listed, not changed):** 3 events whose adjusted ex-day still moves
+  more than 20% (AHLEAST, GISOLUTION, NARMADA in `reports/adj_continuity.csv`): each uses NSE's
+  official factor, but the market did not move to the theoretical price, so they are kept;
+  demergers are not adjusted until the owner approves a factor from
+  `reports/adj_demerger_proposals.csv`; 363 gap flags where NSE lists no action. Fixed:
+  DVL 2021-08-05 (DTIL's bonus, now `ignore`), JSLL 2025-06-12 (split added as an override);
+  HEG 2024-10-18 is covered by the official split filed under its new name HEGAM.
 
 ## 13b. History: the D-series data rebuild (19 to 23 Nov 2026)
 
