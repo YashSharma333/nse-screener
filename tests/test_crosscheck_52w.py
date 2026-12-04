@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from scripts.crosscheck_52w import (
+    official_levels,
     our_levels,
     parse_52_wk_csv,
     print_summary,
@@ -23,6 +24,7 @@ from scripts.crosscheck_52w import (
 )
 from src.db.models import AdjFactor, Base, DailyPrice
 from src.ingestion import nse_files
+from src.ingestion.week52 import file_date
 from tests.official_actions import add_prices
 
 CHECK_DATE = date(2026, 11, 27)
@@ -64,6 +66,42 @@ def test_parser_returns_the_days_of_the_extremes_as_dates() -> None:
 
     assert row["high_date"] == date(2026, 3, 10)
     assert row["low_date"] == date(2026, 1, 2)
+
+
+def test_official_levels_rejects_a_file_for_another_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """NSE can answer with another day's file; its levels must never be compared as ours."""
+    monkeypatch.setattr(nse_files, "fetch", lambda _url: nse_file(NEW_HEADER))  # 27 Nov file
+
+    with pytest.raises(nse_files.WrongDateFile):
+        official_levels(CHECK_DATE - timedelta(days=1))
+
+
+def test_official_levels_rejects_a_file_without_its_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file whose date line cannot be read cannot prove which day it is for."""
+    undated = nse_file(NEW_HEADER).replace("Effective Date : 27-Nov-2026", "Effective Date :")
+    monkeypatch.setattr(nse_files, "fetch", lambda _url: undated)
+
+    with pytest.raises(nse_files.BadFile):
+        official_levels(CHECK_DATE)
+
+
+def test_official_levels_accepts_the_file_for_the_requested_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The matching file is read as before."""
+    monkeypatch.setattr(nse_files, "fetch", lambda _url: nse_file(NEW_HEADER).encode())
+
+    assert list(official_levels(CHECK_DATE)["symbol"]) == ["ABC"]
+
+
+@pytest.mark.parametrize(
+    "line", ["Effective Date : 27-Nov-2026", '"Effective for 27-Nov-2026"'], ids=["colon", "for"]
+)
+def test_file_date_reads_the_date_line(line: str) -> None:
+    """Line 2 of NSE's file carries its date; both wordings seen in the files are read."""
+    content = "\n".join(["Disclaimer text", line, NEW_HEADER])
+
+    assert file_date(content) == CHECK_DATE
 
 
 def test_our_levels_leave_out_the_check_date_itself(session: Session) -> None:

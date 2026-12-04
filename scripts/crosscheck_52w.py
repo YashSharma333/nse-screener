@@ -35,7 +35,7 @@ from src.common.trading_calendar import get_trading_dates
 from src.db.models import AdjFactor, DailyPrice
 from src.ingestion import nse_files
 from src.ingestion.renames import RenameChains, family, load_chains_from_db
-from src.ingestion.week52 import parse_52_wk_csv
+from src.ingestion.week52 import file_date, parse_52_wk_csv
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +68,18 @@ def select_crosscheck_dates(
 
 
 def official_levels(check_date: date) -> pd.DataFrame:
-    """NSE's official 52-week high and low for every stock on ``check_date``."""
-    return parse_52_wk_csv(nse_files.fetch(nse_files.cm_52_wk_url(check_date)))
+    """NSE's official 52-week high and low for every stock on ``check_date``.
+
+    The date inside the file must equal ``check_date``: NSE can answer with another day's file,
+    whose levels would make the comparison wrong. Raises ``nse_files.BadFile`` (no date) or
+    ``nse_files.WrongDateFile`` (another day), which the run logs and skips.
+    """
+    content = nse_files.fetch(nse_files.cm_52_wk_url(check_date))
+    found = file_date(content)
+    if found is None:
+        raise nse_files.BadFile(f"52-week file for {check_date} has no date on its second line")
+    nse_files.check_date(found, check_date)
+    return parse_52_wk_csv(content)
 
 
 def events_in_window(session: Session, window_start: date, check_date: date) -> pd.DataFrame:
