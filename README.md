@@ -41,12 +41,46 @@ Create `.env` in the project folder (it is git-ignored; never commit it):
 ```bash
 MYSQL_HOST=localhost
 MYSQL_PORT=3306
-MYSQL_USER=your_user
+MYSQL_USER=nse_app
 MYSQL_PASSWORD=your_password
+MYSQL_ADMIN_USER=nse_admin
+MYSQL_ADMIN_PASSWORD=your_admin_password
 MYSQL_DB=nse_screener
 ```
 
-Create the tables, then load the history (the full first-build order is in
+`.env.example` lists every setting, including the backup and MCP users and the nightly alerts.
+
+### Database users
+
+Each job logs in with its own MySQL user and only the rights it needs, so a bug or a leaked
+password in the unattended nightly run cannot change or drop tables.
+
+| User | Rights on `nse_screener` | Used by | `.env` settings |
+|---|---|---|---|
+| `nse_admin` | ALL (tables, indexes, ALTER, DROP) | `alembic upgrade head` / `downgrade` | `MYSQL_ADMIN_USER`, `MYSQL_ADMIN_PASSWORD` |
+| `nse_app` | SELECT, INSERT, UPDATE, DELETE | `run_pipeline.py`, `scripts/run_app.sh`, `scripts/nightly_update.sh` | `MYSQL_USER`, `MYSQL_PASSWORD` |
+| `nse_readonly` | SELECT | `scripts/backup_db.sh`, the `mysql` MCP server | `MYSQL_READONLY_USER`, `MYSQL_READONLY_PASSWORD` |
+| `nse_agent` | SELECT, INSERT, UPDATE, DELETE | the `mysql_write` MCP server | `MYSQL_AGENT_USER`, `MYSQL_AGENT_PASSWORD` |
+
+Create them once as the MySQL root user (`mysql -u root -p`, or `sudo mysql` on Ubuntu). Make each
+password with `openssl rand -hex 24`; use the host your MySQL accounts already use
+(`SELECT user, host FROM mysql.user;`):
+
+```sql
+CREATE DATABASE IF NOT EXISTS nse_screener CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'nse_admin'@'localhost' IDENTIFIED BY 'ADMIN_PASSWORD';
+GRANT ALL PRIVILEGES ON nse_screener.* TO 'nse_admin'@'localhost';
+CREATE USER 'nse_app'@'localhost' IDENTIFIED BY 'APP_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE ON nse_screener.* TO 'nse_app'@'localhost';
+CREATE USER 'nse_readonly'@'localhost' IDENTIFIED BY 'READONLY_PASSWORD';
+GRANT SELECT ON nse_screener.* TO 'nse_readonly'@'localhost';
+CREATE USER 'nse_agent'@'localhost' IDENTIFIED BY 'AGENT_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE ON nse_screener.* TO 'nse_agent'@'localhost';
+```
+
+Without `MYSQL_ADMIN_USER` the migrations use the `MYSQL_USER` login.
+
+Create the tables (as `nse_admin`), then load the history (the full first-build order is in
 [docs/DATA_REFERENCE.md](docs/DATA_REFERENCE.md), section 3):
 
 ```bash
@@ -64,6 +98,11 @@ scripts/run_app.sh
 It runs the daily update (`python run_pipeline.py --update`: 8 steps, stops at the first failure)
 and then opens the dashboard at http://localhost:8501. `streamlit run ui/Dashboard.py` opens the
 dashboard without updating. The dashboard never writes data and never opens MySQL.
+
+On a server, `scripts/nightly_update.sh` runs the update and then `--data-health`, and exits with the
+failed step's code. It pings `HEALTHCHECK_URL` (healthchecks.io) when all passed, and on a failure
+pings `HEALTHCHECK_URL/fail` and sends a Telegram message (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`).
+Empty settings are skipped.
 
 ## Commands
 

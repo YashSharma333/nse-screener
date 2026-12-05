@@ -18,7 +18,7 @@ if [ -f .env ]; then
   set +a
 fi
 
-: "${MYSQL_AGENT_USER:?Set MYSQL_AGENT_USER in .env (see README, MCP servers)}"
+: "${MYSQL_AGENT_USER:?Set MYSQL_AGENT_USER in .env (see README, Database users)}"
 : "${MYSQL_AGENT_PASSWORD:?Set MYSQL_AGENT_PASSWORD in .env}"
 
 # Names the MCP package expects.

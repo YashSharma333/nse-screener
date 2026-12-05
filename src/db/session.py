@@ -31,16 +31,26 @@ logger = logging.getLogger(__name__)
 load_dotenv(PROJECT_ROOT / ".env")
 
 
-def build_database_url() -> URL:
+def build_database_url(admin: bool = False) -> URL:
     """Build the MySQL URL from the MYSQL_* environment variables.
+
+    ``admin=True`` is for the migrations: they change tables, so they log in as
+    ``MYSQL_ADMIN_USER`` when it is set. The pipeline keeps its own user, which may only read
+    and write rows (issue #173). Without an admin user both use the ``MYSQL_USER`` login.
 
     URL.create keeps every part separate, so a password with ``@ / :`` cannot break the
     URL (an f-string would split it at the wrong character).
     """
+    if admin and os.getenv("MYSQL_ADMIN_USER"):
+        username = os.getenv("MYSQL_ADMIN_USER")
+        password = os.getenv("MYSQL_ADMIN_PASSWORD", "")
+    else:
+        username = os.getenv("MYSQL_USER", "root")
+        password = os.getenv("MYSQL_PASSWORD", "")
     return URL.create(
         drivername="mysql+pymysql",
-        username=os.getenv("MYSQL_USER", "root"),
-        password=os.getenv("MYSQL_PASSWORD", ""),
+        username=username,
+        password=password,
         host=os.getenv("MYSQL_HOST", "localhost"),
         port=int(os.getenv("MYSQL_PORT", "3306")),
         database=os.getenv("MYSQL_DB", "nse_screener"),

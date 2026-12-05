@@ -3,8 +3,8 @@
 #
 # Why a script? .mcp.json cannot read .env by itself, and we never want
 # passwords inside a committed file. This script loads .env first.
-# It uses a separate read-only MySQL user (see README, "MCP servers"),
-# never the root user the pipeline uses.
+# It uses a separate read-only MySQL user (see README, "Database users"),
+# never the pipeline's own user.
 set -euo pipefail
 
 # Go to the repo root (this script lives in scripts/).
@@ -17,7 +17,7 @@ if [ -f .env ]; then
   set +a
 fi
 
-: "${MYSQL_READONLY_USER:?Set MYSQL_READONLY_USER in .env (see README, MCP servers)}"
+: "${MYSQL_READONLY_USER:?Set MYSQL_READONLY_USER in .env (see README, Database users)}"
 : "${MYSQL_READONLY_PASSWORD:?Set MYSQL_READONLY_PASSWORD in .env}"
 
 # Names the MCP package expects.

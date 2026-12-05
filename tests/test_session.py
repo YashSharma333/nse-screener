@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -26,6 +26,52 @@ def test_password_with_special_characters_survives_in_the_url(monkeypatch) -> No
     assert url.password == "p@ss:w/rd"
     assert url.host == "db.example.com"
     assert url.port == 3307
+
+
+def test_admin_url_uses_admin_login_when_set(monkeypatch) -> None:
+    """Migrations log in as the admin user; the nightly pipeline keeps its own user (issue #173)."""
+    monkeypatch.setenv("MYSQL_USER", "nse_app")
+    monkeypatch.setenv("MYSQL_PASSWORD", "app_pw")
+    monkeypatch.setenv("MYSQL_ADMIN_USER", "nse_admin")
+    monkeypatch.setenv("MYSQL_ADMIN_PASSWORD", "admin_pw")
+
+    admin = session.build_database_url(admin=True)
+    app = session.build_database_url()
+
+    assert (admin.username, admin.password) == ("nse_admin", "admin_pw")
+    assert (app.username, app.password) == ("nse_app", "app_pw")
+
+
+def test_admin_url_falls_back_to_app_login(monkeypatch) -> None:
+    """No admin user in .env (CI, an old laptop setup): migrations use the normal login."""
+    monkeypatch.setenv("MYSQL_USER", "someone")
+    monkeypatch.setenv("MYSQL_PASSWORD", "pw")
+    monkeypatch.delenv("MYSQL_ADMIN_USER", raising=False)
+    monkeypatch.delenv("MYSQL_ADMIN_PASSWORD", raising=False)
+
+    url = session.build_database_url(admin=True)
+
+    assert (url.username, url.password) == ("someone", "pw")
+
+
+def test_migration_url_keeps_special_characters(monkeypatch) -> None:
+    """migrations/env.py renders the admin URL as text; a password with @ / : must survive."""
+    monkeypatch.setenv("MYSQL_ADMIN_USER", "nse_admin")
+    monkeypatch.setenv("MYSQL_ADMIN_PASSWORD", "p@ss:w/rd")
+
+    text_url = session.build_database_url(admin=True).render_as_string(hide_password=False)
+
+    assert make_url(text_url).password == "p@ss:w/rd"
+    env_py = (PROJECT_ROOT / "migrations" / "env.py").read_text()
+    assert "build_database_url(admin=True)" in env_py
+
+
+def test_env_example_does_not_use_root() -> None:
+    """The example settings must not teach running the pipeline as the MySQL root user."""
+    lines = (PROJECT_ROOT / ".env.example").read_text().splitlines()
+    settings_lines = dict(line.split("=", 1) for line in lines if "=" in line and line[0] != "#")
+    assert settings_lines["MYSQL_USER"] not in {"", "root"}
+    assert "MYSQL_ADMIN_USER" in settings_lines
 
 
 def test_init_db_is_gone() -> None:
