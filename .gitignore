@@ -46,6 +46,8 @@ build/
 # IDEs (VS Code, macOS specifics)
 .vscode/
 .DS_Store
+# Scratch query files the VS Code SQL extension saves in the repo root
+*.session.sql
 
 # Streamlit
 .streamlit/
