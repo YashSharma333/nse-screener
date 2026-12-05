@@ -65,6 +65,7 @@ python run_pipeline.py --update
 
   The summary (new dates, rows added, symbols, warnings) is printed at the end.
 * **What it changes:** the database tables and the Parquet indicator cache. Safe to run twice: when nothing is new it does nothing.
+* **Unattended (server):** `bash scripts/nightly_update.sh` runs `--update`, then `--data-health`, exits with the failed step's code and sends the alerts set in `.env` (healthchecks.io ping, Telegram message); see README, "Daily use".
 
 ### 2. Ingest Raw Bhavcopy Prices (`--load-prices`)
 ```bash

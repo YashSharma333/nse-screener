@@ -99,6 +99,11 @@ It runs the daily update (`python run_pipeline.py --update`: 8 steps, stops at t
 and then opens the dashboard at http://localhost:8501. `streamlit run ui/Dashboard.py` opens the
 dashboard without updating. The dashboard never writes data and never opens MySQL.
 
+On a server, `scripts/nightly_update.sh` runs the update and then `--data-health`, and exits with the
+failed step's code. It pings `HEALTHCHECK_URL` (healthchecks.io) when all passed, and on a failure
+pings `HEALTHCHECK_URL/fail` and sends a Telegram message (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`).
+Empty settings are skipped.
+
 ## Commands
 
 Every data operation is one flag of `run_pipeline.py`; `python run_pipeline.py --help` lists them.
