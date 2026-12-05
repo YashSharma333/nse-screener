@@ -18,7 +18,7 @@ description: Finish a task. Verifies the branch, runs the CI-like checks, review
 5. Confirm README/docs are updated for every new command, table or setting.
 6. Commit specific paths with a Conventional Commit message, re-check the branch
    (Step D), then `git push -u origin <branch>`.
-7. Open the PR with `gh pr create`, title `<type>(<task>): <summary>`, body with
+7. Open the PR with `gh pr create`, title `<type>: <what it does>` (as in CLAUDE.md), body with
    these sections in order: Summary, Changes, Commands (one purpose line above each
    command, e.g. "Run the full test suite offline:"), Verification, Not verified;
    `Fixes #N` only for issues the PR closes. Describe only what was created or
