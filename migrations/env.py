@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
 load_dotenv(PROJECT_ROOT / ".env")
 
 from src.db.models import Base
+from src.db.session import build_database_url
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -29,18 +30,18 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    # Prioritize explicitly configured SQLAlchemy URL or DATABASE_URL
+    """The database URL for the migrations.
+
+    An explicit sqlalchemy.url or DATABASE_URL wins. Otherwise the admin login from .env is
+    used, because migrations change tables and the pipeline's own user may not (issue #173).
+    build_database_url keeps a password with @ / : intact (an f-string URL broke on them).
+    """
     ini_url = config.get_main_option("sqlalchemy.url")
     if ini_url and not ini_url.startswith("mysql://user:pass@localhost/dbname"):
         return ini_url
     if db_url := os.getenv("DATABASE_URL"):
         return db_url
-    user = os.getenv("MYSQL_USER", "root")
-    password = os.getenv("MYSQL_PASSWORD", "")
-    host = os.getenv("MYSQL_HOST", "localhost")
-    port = os.getenv("MYSQL_PORT", "3306")
-    db = os.getenv("MYSQL_DB", "nse_screener")
-    return f"mysql+pymysql://{user}:{password}@{host}:{port}/{db}"
+    return build_database_url(admin=True).render_as_string(hide_password=False)
 
 
 def run_migrations_offline() -> None:
