@@ -147,7 +147,10 @@ it on Python 3.11 and 3.12, plus a MySQL job.
 
 | File | For |
 |---|---|
-| [docs/PROJECT_BLUEPRINT.md](docs/PROJECT_BLUEPRINT.md) | Goal, decisions, status and roadmap. |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the system works: data flow, modules, tables, cache, server. |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Status now and what comes next. |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Why it is built this way (decision records). |
+| [CHANGELOG.md](CHANGELOG.md) | What changed, by period and pull request. |
 | [docs/DATA_REFERENCE.md](docs/DATA_REFERENCE.md) | Tables, migrations, every command, NSE file formats, corporate actions, the cache. |
 | [docs/ENGINE_REFERENCE.md](docs/ENGINE_REFERENCE.md) | Conditions and strategies. |
 | [CLAUDE.md](CLAUDE.md) | The rules for AI coding agents (and humans). |

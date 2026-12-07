@@ -3,7 +3,8 @@
 Everything about the data: where it comes from, the tables, every `run_pipeline.py` command, the
 rules that keep NSE data honest, the indicator cache, NSE's file formats and the official corporate
 actions. The engine (conditions and strategies) is in [ENGINE_REFERENCE.md](ENGINE_REFERENCE.md);
-the project's goal, status and roadmap are in [PROJECT_BLUEPRINT.md](PROJECT_BLUEPRINT.md).
+how the parts fit together is in [ARCHITECTURE.md](ARCHITECTURE.md), and status and next steps in
+[ROADMAP.md](ROADMAP.md).
 
 ## 1. Data flow
 

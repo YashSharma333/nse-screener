@@ -1,0 +1,51 @@
+# Roadmap
+
+Where the project stands and what comes next, in order. Why things are built the way they are is in
+[DECISIONS.md](DECISIONS.md); how they work in [ARCHITECTURE.md](ARCHITECTURE.md); what changed and
+when in [CHANGELOG.md](../CHANGELOG.md). The backlog of smaller items is the list of
+[open GitHub issues](https://github.com/YashSharma333/nse-screener/issues); this file names only the
+ones that block a phase.
+
+**Last updated:** 8 Dec 2026.
+
+## Status now
+
+| Area | State |
+|---|---|
+| Data foundation | Done: official raw prices from 2016-11-21, market cap, both listing files, renames joined, official corporate actions with computed adjusted prices, gap flags, a read-only data-health proof, one daily `--update`. |
+| Cleanup programme (CL-00 to CL-43) | Done (30 Nov 2026). |
+| Adjusted-price accuracy | Done: rights formula for every rights issue, 96 demergers and other special cases as reviewed overrides (PRs #184 to #186). |
+| N-1 Database decision | Done: MySQL stays ([decision 20](DECISIONS.md#20-keep-mysql)). |
+| N-2 Server | In progress: the server is staged (data restored and current, data health PASS), alerts work, the nightly timer is live. Left: see below. |
+| Backtest engine | Not started. |
+
+## Next, in order
+
+| # | Work | Depends on | Notes |
+|---|---|---|---|
+| N-2 | **Finish the server**: deploy files in the repo (`deploy/`: systemd units, install notes), daily server backup including the holiday files, two green nights, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done) | [decisions 22 to 24](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
+| N-3 | **API and new frontend**: FastAPI JSON API (read-only, one scan at a time), Next.js static export with TradingView Lightweight Charts (screener table, stock chart, saved-condition scans), public tunnel in front; then remove Streamlit | one green night | [decisions 26, 27](DECISIONS.md#26-nextjs-static-export-over-a-fastapi-json-api) |
+| N-4 | VWAP indicators: rolling N-day VWAP from typical price x volume (no new data) or exact daily VWAP (needs traded value: new column, migration, re-download) | when asked | |
+| P4 | History backend, run-parameter recording, reconciliation with the maintainer's Chartink history, look-ahead and determinism tests, RS Rating (1 to 99) and more benchmarks | N-2 | acceptance = the Chartink scan (ENGINE_REFERENCE) |
+| P5 | **Backtest engine**: signals to trades to equity curve, under the locked rules | P4 | [decision 16](DECISIONS.md#16-backtest-rules-are-locked); dividends as cash (#183), costs recorded per run (#140) |
+| P6 | Experiment lab: parameter sweeps, walk-forward, run registry | P5 | every run stores its parameters |
+| P7 | Analytics: CAGR, max drawdown, Sharpe, Sortino, expectancy, MAE/MFE, survivorship flag | P5 | |
+| P8 | UI for backtests and the strategy lifecycle | N-3, P5, P7 | |
+| P10 | Fundamentals for stocks that pass scans (quota-aware, cached) | N-2 | |
+| P11 | Condition builder UI (Chartink-style) | N-3 | the condition tree JSON is the API format |
+
+## Known risks and open items
+
+1. **Survivorship bias:** no per-date tradable universe yet; every result keeps the
+   `survivorship_biased` flag.
+2. **NSE access:** the corporate-actions API is undocumented and listed in `robots.txt` (#54); a
+   provider address could be blocked. Downloads from the server work today.
+3. **Record-date-only actions:** the gap flags catch most, not all; unexplained gaps stay listed
+   (#106, #144).
+4. **Single disk:** all backups are on the server's disk until VM-level protection is chosen
+   ([decision 24](DECISIONS.md#24-backups-stay-on-the-server)).
+5. **Memory on the server:** about 525 MB is free; the cache build needs about 360 MB, so the web
+   app must pause during the nightly job.
+6. **Technical debt with issues:** INSERT IGNORE fallback hides data errors (#170), cache builder
+   layering (#172), full-table scans in adjusted prices (#167) and the dashboard snapshot (#168),
+   MCP dates one day early (#44).

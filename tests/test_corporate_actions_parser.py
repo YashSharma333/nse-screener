@@ -149,7 +149,7 @@ def test_unparsed_share_counts_only_price_actions() -> None:
 
 
 def test_known_problem_cases_from_the_real_feed() -> None:
-    """The cases our price-jump detector got wrong now come out exact (blueprint section 13)."""
+    """The cases our price-jump detector got wrong now come out exact (DECISIONS.md, decision 4)."""
     rows = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
     def day_factor(symbol: str, ex_date: str) -> float:

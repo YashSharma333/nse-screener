@@ -2,7 +2,7 @@
 
 Instructions for AI coding agents working in this repository. Humans can read it too.
 
-NSE (India) end-of-day stock scanner (user-built conditions), strategy engine and backtester on daily Bhavcopy data. Long-only, delivery, no F&O. Read [docs/PROJECT_BLUEPRINT.md](docs/PROJECT_BLUEPRINT.md) for the goal, history, status and roadmap. If it disagrees with the code, the code wins: say so in the PR and fix the blueprint.
+NSE (India) end-of-day stock scanner (user-built conditions), strategy engine and backtester on daily Bhavcopy data. Long-only, delivery, no F&O. Before a task read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the system works), [docs/ROADMAP.md](docs/ROADMAP.md) (status and what is next) and [docs/DECISIONS.md](docs/DECISIONS.md) (decisions not to reopen without a reason). If a doc disagrees with the code, the code wins: say so in the PR and fix the doc.
 
 Terms: **Condition** = a saved tree of parts (prices, indicators with custom numbers, index prices, math, comparisons, groups) that is true or false per stock per day. **Strategy** = a complete trading plan. **Signal** = entry condition true at the close of day `t`. **Trade** = a signal that was taken (filled at the open of `t+1`).
 
@@ -21,6 +21,7 @@ scripts/run_app.sh                                           # daily update, the
 streamlit run ui/Dashboard.py                                # dashboard only, no update
 python -m src.strategies.cli list|validate <json>|signals <json>
 bash scripts/backup_db.sh                                    # compressed mysqldump to ~/nse-backups (keeps 5)
+bash scripts/nightly_update.sh                               # server: --update, then --data-health, alerts on failure
 python run_pipeline.py --data-health                         # read-only data proof; exit 1 on any FAIL
 python run_pipeline.py --help                                # every data operation is a flag here
 ```
@@ -31,19 +32,15 @@ Gotchas:
 - Files live in one place each: reports in `reports/`, caches under `data/`, logs in `logs/`, DB backups only in `~/nse-backups`.
 - MCP date columns come back one day early (UTC shift): use `CAST(date AS CHAR)` in queries.
 
-## Architecture
+## Architecture rules
 
-Data flows one way:
+Data flows one way: `src/ingestion/` -> MySQL -> adjusted prices (computed) -> indicator cache (Parquet) -> `src/conditions/` -> `src/strategies/` -> UI. The full picture (modules, tables, cache, server) is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); data and commands in `docs/DATA_REFERENCE.md`; conditions and strategies in `docs/ENGINE_REFERENCE.md`.
 
-`src/ingestion/` (Bhavcopy prices, PR-bundle market cap, securities, renames, benchmark, corporate actions; `nse_files.py` is the one polite download helper) -> MySQL (`src/db/models.py`) -> `src/etl/adjusted_prices.py` (adjusted prices are computed from raw prices and events, never stored) -> `src/db/data_service.py` + `src/computation/indicators/calculator.py` (indicators cached in `data/processed/indicators.parquet` plus `indicators.meta.json`) -> `src/conditions/` -> `src/strategies/` -> `ui/` (Streamlit, read-only: it reads the Parquet cache and may not import `src.db`, `src.ingestion` or `src.etl`; a test enforces it). `src/etl/daily_update.py` runs the whole chain (`python run_pipeline.py --update`, stops at the first failure). The backtest engine is not built yet.
-
-- **Settings:** `config/settings.py` holds every tunable number (indicator window, `JUMP_REPORT_*` thresholds, file paths). Logic never hardcodes periods, thresholds or ratios.
-- **Indicator cache:** only the last `INDICATOR_HISTORY_YEARS` are cached, plus warm-up bars. It holds the price columns plus the indicators listed in `PRECOMPUTED_INDICATORS` (`config/settings.py`), named as the resolver names them; any other indicator is computed on demand by `cache_reader.load_with_indicators`, which never writes the cache. It rebuilds when the DB max date, adjustment factors, benchmark date or schema change. **Bump `INDICATORS_SCHEMA_VERSION` (in `src/computation/indicators/calculator.py`) whenever cached columns or their formulas change.** Never load 10 years of all stocks into one DataFrame; backtests read per-year pieces.
-- **Adjustment:** prices are adjusted only from NSE's official corporate actions (`corporate_actions` table). Manual corrections live in `config/adjustment_overrides.csv` (the override row always wins). Unexplained jumps are only reported, never changed. Adjusted prices are never stored: they are computed from raw prices and the applied events (`adj_factors`) when the indicator cache is built, so a new event takes effect with `--refresh-cache` (or the next `--update`). Raw prices are never modified.
-- **Stocks screened:** all regular series (EQ, BE, BZ, SM, ST) are loaded, delisted ones included; price history is never deleted. Market cap is NULL before 2024-02-01 and is never guessed.
-- **Symbol renames:** raw `daily_prices.symbol` is never relabelled. Renames live in `symbol_changes`; the indicator-cache build joins a renamed stock into one series under its current name (`join_renamed_stocks` in `src/ingestion/renames.py`, only when the ISIN issuer code matches).
-- **DB layer:** `src/db/upsert.py` is the dialect-agnostic upsert. A function that takes a session uses it as given and does not commit it; the caller commits. Use `use_session` from `src/common/db.py` for "use this session or open one".
-- **Conditions and strategies:** conditions are JSON trees (`src/conditions/`: nodes, evaluation, save and load). Strategies are `StrategySpec` JSON files in `strategies/library/` whose entry is a condition tree. See `docs/ENGINE_REFERENCE.md`; data, tables and every command are in `docs/DATA_REFERENCE.md`.
+- **Settings:** `config/settings.py` holds every tunable number and file path. Logic never hardcodes periods, thresholds or ratios.
+- **Indicator cache:** **bump `INDICATORS_SCHEMA_VERSION` (in `src/computation/indicators/calculator.py`) whenever cached columns or their formulas change.** Only `PRECOMPUTED_INDICATORS` are stored; everything else is computed on demand and never written. Never load 10 years of all stocks into one DataFrame; backtests read per-year pieces.
+- **Adjustment:** factors come only from NSE's official corporate actions and `config/adjustment_overrides.csv` (the override row wins). Unexplained jumps are only reported. Adjusted prices are computed, never stored; raw prices are never modified.
+- **Readers stay read-only:** the UI reads only the Parquet cache and may not import `src.db`, `src.ingestion` or `src.etl` (a test enforces it).
+- **DB layer:** a function that takes a session uses it as given and does not commit it; the caller commits. Use `use_session` from `src/common/db.py` and the dialect-agnostic upsert in `src/db/upsert.py`.
 
 ## Rules that must not change
 
@@ -59,6 +56,7 @@ Data flows one way:
 - Add a dependency only when needed, pinned exactly in `requirements.txt`, and justify it in the PR.
 - Every bug fix gets a regression test that fails before the fix. Every new CLI flag, table or setting gets a test. Never weaken or delete a test of a rule that stays.
 - Update `README.md` and `docs/` whenever a command, table, column, setting or workflow changes.
+- Every PR adds a line under `Unreleased` in `CHANGELOG.md`. A PR that makes or changes an architecture-level decision adds or updates an entry in `docs/DECISIONS.md`; a PR that finishes or reorders roadmap work updates `docs/ROADMAP.md`.
 
 ## Git and pull requests
 
