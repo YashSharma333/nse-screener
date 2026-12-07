@@ -1,0 +1,284 @@
+# Decisions
+
+Architecture decisions, in the lightweight ADR style: each entry says what was decided, why, and
+what follows from it. Entries are not rewritten later; a new decision **supersedes** an old one and
+says so. Reopen a decision only with a reason, and record the new one here (see CLAUDE.md).
+
+Status: **Accepted** (in force), **Superseded** (replaced; kept for history).
+
+| # | Decision | Date | Status |
+|---|---|---|---|
+| 1 | [Official NSE files only, every calendar day probed](#1-official-nse-files-only-every-calendar-day-probed) | 2026-11-19 | Accepted |
+| 2 | [Raw prices are immutable; every regular series is kept](#2-raw-prices-are-immutable-every-regular-series-is-kept) | 2026-11-19 | Accepted |
+| 3 | [Fund units are not loaded](#3-fund-units-are-not-loaded) | 2026-11-27 | Accepted |
+| 4 | [Adjustment factors only from official corporate actions and reviewed overrides](#4-adjustment-factors-only-from-official-corporate-actions-and-reviewed-overrides) | 2026-11-22 | Accepted |
+| 5 | [Adjusted prices are computed, never stored](#5-adjusted-prices-are-computed-never-stored) | 2026-11-30 | Accepted |
+| 6 | [Rights issues use NSE's formula, all of them](#6-rights-issues-use-nses-formula-all-of-them) | 2026-12-05 | Accepted |
+| 7 | [Demergers are adjusted through reviewed overrides](#7-demergers-are-adjusted-through-reviewed-overrides) | 2026-12-04 | Accepted |
+| 8 | [Dividends are not adjusted](#8-dividends-are-not-adjusted) | 2026-12-04 | Accepted |
+| 9 | [20% overnight gaps are flagged and asked to NSE by symbol](#9-20-overnight-gaps-are-flagged-and-asked-to-nse-by-symbol) | 2026-11-28 | Accepted |
+| 10 | [Renamed stocks are one series in the cache](#10-renamed-stocks-are-one-series-in-the-cache) | 2026-11-30 | Accepted |
+| 11 | [One function per indicator, custom numbers through a resolver](#11-one-function-per-indicator-custom-numbers-through-a-resolver) | 2026-11-23 | Accepted |
+| 12 | [Cache only 15 indicators; compute the rest on demand](#12-cache-only-15-indicators-compute-the-rest-on-demand) | 2026-11-26 | Accepted |
+| 13 | [No prebuilt screeners: user-built condition trees](#13-no-prebuilt-screeners-user-built-condition-trees) | 2026-11-26 | Accepted |
+| 14 | [Chartink-style definitions for volume and 52-week ranges](#14-chartink-style-definitions-for-volume-and-52-week-ranges) | 2026-11-23 | Accepted |
+| 15 | [The 52-week cross-check uses NSE's own definition](#15-the-52-week-cross-check-uses-nses-own-definition) | 2026-11-30 | Accepted |
+| 16 | [Backtest rules are locked](#16-backtest-rules-are-locked) | 2026-11-26 | Accepted |
+| 17 | [`--update` also tries today's file](#17---update-also-tries-todays-file) | 2026-11-26 | Accepted |
+| 18 | [The cache is built in batches of stocks](#18-the-cache-is-built-in-batches-of-stocks) | 2026-11-30 | Accepted |
+| 19 | [Readers never write real data](#19-readers-never-write-real-data) | 2026-11-30 | Accepted |
+| 20 | [Keep MySQL](#20-keep-mysql) | 2026-12-05 | Accepted |
+| 21 | [Separate database users per job](#21-separate-database-users-per-job) | 2026-12-05 | Accepted |
+| 22 | [Production runs on a small cloud VM](#22-production-runs-on-a-small-cloud-vm) | 2026-12-06 | Accepted |
+| 23 | [One nightly run with dead-man and failure alerts](#23-one-nightly-run-with-dead-man-and-failure-alerts) | 2026-12-07 | Accepted |
+| 24 | [Backups stay on the server](#24-backups-stay-on-the-server) | 2026-12-07 | Accepted |
+| 25 | [Streamlit for now, kept minimal](#25-streamlit-for-now-kept-minimal) | 2026-11-23 | Superseded by 26 |
+| 26 | [Next.js static export over a FastAPI JSON API](#26-nextjs-static-export-over-a-fastapi-json-api) | 2026-12-07 | Accepted |
+| 27 | [Dashboard reachable through a public tunnel](#27-dashboard-reachable-through-a-public-tunnel) | 2026-12-07 | Accepted |
+| 28 | [Agents never merge; one task, one branch, one PR](#28-agents-never-merge-one-task-one-branch-one-pr) | 2026-11-23 | Accepted |
+| 29 | [Offline tests that move with the code](#29-offline-tests-that-move-with-the-code) | 2026-11-23 | Accepted |
+
+---
+
+## 1. Official NSE files only, every calendar day probed
+
+**Context.** The first data set missed NSE's weekend special sessions, kept 197 fake sessions (on
+holidays NSE serves the previous day's file) and guessed split factors from price jumps. An audit
+on 19 Nov 2026 found it unsafe.
+**Decision.** Rebuild from official NSE files only. Probe every calendar day; reject a file whose
+inside date differs from the requested date; never cache a 404 from the last 3 days as a holiday.
+**Consequences.** One polite download helper (`nse_files.py`); about 2,490 trading dates from
+2016-11-21. The rules are listed in ARCHITECTURE section 5 and the `nse-data-integrity` skill.
+(D-series, PRs #73 to #88.)
+
+## 2. Raw prices are immutable; every regular series is kept
+
+**Context.** A stored "universe" of chosen stocks created survivorship bias and broke when stocks
+moved series.
+**Decision.** Load every regular series (EQ, BE, BZ, SM, ST), delisted stocks included. Raw prices
+are never modified and price history is never deleted. No stored universe: filters are applied when
+reading.
+**Consequences.** Every backtest result carries a `survivorship_biased` flag until a per-date
+tradable universe exists.
+
+## 3. Fund units are not loaded
+
+**Context.** ETF and fund-unit splits are not in NSE's corporate-actions feed, so their prices can
+never be adjusted correctly.
+**Decision.** Securities with an ISIN starting `INF` are not loaded anywhere (PR #146).
+**Consequences.** 352,872 fund rows were removed once, after a backup; ingestion skips them.
+
+## 4. Adjustment factors only from official corporate actions and reviewed overrides
+
+**Context.** Factors guessed from price jumps mixed real events with news moves.
+**Decision.** Factors come only from NSE's official corporate-actions lists (main board and SME,
+both needed: SME actions are in a separate list) and from `config/adjustment_overrides.csv`, whose
+row wins. Unexplained jumps and gaps are reported, never changed.
+**Consequences.** Missing official events are found through the gap flags (decision 9) and added as
+reviewed overrides (for example the JSLL 5:1 split, PR #184).
+
+## 5. Adjusted prices are computed, never stored
+
+**Context.** Stored adjusted columns went stale whenever a new event arrived and doubled the table.
+**Decision.** Adjusted prices are computed from raw prices and the applied events (`adj_factors`)
+when the indicator cache is built (PRs #151, #152; backward cumulative factors, the industry
+standard).
+**Consequences.** A new event takes effect at the next cache build; the stored `adj_*` columns were
+dropped (migration 012).
+
+## 6. Rights issues use NSE's formula, all of them
+
+**Context.** Rights issues change the fair price on the ex-date; NSE adjusts its F&O prices with a
+published formula.
+**Decision.** Every rights issue uses that formula: P = close before ex-date, S = face value +
+premium, E = (P - S) x A / (A + B), factor = (P - E) / P. Unclear terms stay "needs review" (PR
+#147); the last two exceptions were removed (PR #186).
+**Consequences.** A few stocks where the market did not move to the theoretical price keep NSE's
+factor anyway; one consistent rule beats case-by-case matching.
+
+## 7. Demergers are adjusted through reviewed overrides
+
+**Context.** NSE's lists carry no factor for demergers, so 96 demergers showed fake 20-95% falls.
+**Decision.** Each demerger gets an override, checked against record dates: NSE's special pre-open
+price over the last close; where price discovery failed, the first close after a circuit-locked
+repricing, or the ex-day close (PR #185).
+**Consequences.** A few cases are deliberately not adjusted (a court-stayed demerger, conflicting
+dates, a cancelled record date); they are listed in `reports/adj_continuity.csv`.
+
+## 8. Dividends are not adjusted
+
+**Context.** Adjusting for dividends changes every older price slightly and hides cash income.
+**Decision.** Prices are adjusted for capital events only (splits, bonuses, rights, demergers,
+consolidations). The backtester will credit dividends as cash (issue #183).
+**Consequences.** Special dividends large enough to look like a capital event are handled as
+reviewed overrides.
+
+## 9. 20% overnight gaps are flagged and asked to NSE by symbol
+
+**Context.** NSE's date-window download misses actions that have only a record date.
+**Decision.** An open 20% or more away from the previous close is flagged, and the symbol is looked
+up in NSE's per-symbol list; the result is stored with a status in `jump_flags` (PR #150). 20% was
+chosen because lower thresholds flood the list (1-6% real events) while 20% finds about 94% of
+them with about 32 lookups a year.
+**Consequences.** Step 6 of `--update`; gaps NSE cannot explain stay listed, never changed.
+
+## 10. Renamed stocks are one series in the cache
+
+**Context.** A rename split one company's history in two, so SMA-200 and 52-week windows restarted.
+**Decision.** Raw `daily_prices.symbol` keeps the traded name; the cache build joins former names
+into the current one when the ISIN issuer code (first 7 characters) matches
+(`join_renamed_stocks`).
+**Consequences.** Mergers and demergers are not renames. A rename whose names traded years apart
+joins with a long gap, like a suspension.
+
+## 11. One function per indicator, custom numbers through a resolver
+
+**Context.** Fixed-name helpers (`sma_50`, `sma_200`) multiplied with every new number.
+**Decision.** One function per indicator with its defaults in the signature
+(`sma(df, length=20, source="close")`). Every window is `length`, every column choice is `source`,
+multi-output indicators take `output=`. Custom numbers and "N days ago" pass through the resolver;
+an operand may itself be an indicator. One window helper for N-day highs, lows and averages; day
+pickers for past values.
+**Consequences.** A Chartink-style builder can offer any length, source and offset without new
+code.
+
+## 12. Cache only 15 indicators; compute the rest on demand
+
+**Context.** A wide cache (74 columns, 15 unused) cost memory and rebuild time.
+**Decision.** The cache holds the price columns plus 15 indicators (`PRECOMPUTED_INDICATORS`); the
+252-day high and low are stored as the prior-day versions, because a window that includes today can
+never be broken by today's close. Everything else is computed on demand and never written.
+**Consequences.** Bump `INDICATORS_SCHEMA_VERSION` whenever the stored columns or formulas change.
+
+## 13. No prebuilt screeners: user-built condition trees
+
+**Context.** Twenty prebuilt screeners each hard-coded their numbers and logic.
+**Decision.** All prebuilt screeners were deleted (CL-24B). A condition is a JSON tree of parts,
+checked when loaded, with no `eval`; strategies take a condition tree as their entry (CL-24C).
+**Consequences.** The UI's future job is a condition builder; the tree JSON is the API format.
+
+## 14. Chartink-style definitions for volume and 52-week ranges
+
+**Context.** Results should match the maintainer's own Chartink scans.
+**Decision.** "Volume spike" compares today's volume with the 20-day average **as of yesterday**
+(multiplier 1.5); length, offset and multiplier are parameters. 52-week windows are strict: no
+value until 252 trading days exist.
+**Consequences.** The acceptance scan (ENGINE_REFERENCE) uses these definitions.
+
+## 15. The 52-week cross-check uses NSE's own definition
+
+**Context.** The independent check against NSE's 52-week file is only meaningful with NSE's
+calendar-based window.
+**Decision.** `--crosscheck-52w` uses a 366-calendar-day window ending the day before the file date
+(98.5% agreement, against 94.8% when the file day is included), printed in the report header.
+**Consequences.** It is a check of the data, not the definition the conditions use (decision 14).
+
+## 16. Backtest rules are locked
+
+**Context.** Backtests that peek at the future or ignore costs look better than reality.
+**Decision.** Signal at the close of `t`, fill at the open of `t+1`; stop and target in the same bar
+means the stop was hit first; gaps through a stop exit at the open; costs and slippage always on
+(Zerodha rates, 10 bps slippage; a missing `costs.json` is an error); every random process seeded;
+every shift and rolling window inside one stock, with a test. ATR uses Wilder smoothing.
+**Consequences.** These rules are in CLAUDE.md "Rules that must not change".
+
+## 17. `--update` also tries today's file
+
+**Context.** Waiting a day for every file delays the data by a day.
+**Decision.** `--update` and `--load-prices` try today's Bhavcopy; a 404 is not remembered as a
+holiday (decision 1), so a late file is picked up at the next run.
+**Consequences.** Running the update in the evening gives same-day data.
+
+## 18. The cache is built in batches of stocks
+
+**Context.** Building the 2-year cache for all stocks in one table needed about 1 GB, too much for
+the server (issue #166).
+**Decision.** The cache is built 50 stocks at a time (`CACHE_BUILD_BATCH_SYMBOLS`), written as
+parts and swapped in atomically (PR #174); a failed build stops the command with exit 1.
+**Consequences.** Peak memory about 360 MB; the cache is identical to a one-go build.
+
+## 19. Readers never write real data
+
+**Context.** A dashboard that can write data can damage it by accident.
+**Decision.** The UI (and later the API) reads only the Parquet cache, never opens MySQL and may
+not import `src.db`, `src.ingestion` or `src.etl`; a test enforces it. Review screens save
+proposals to a separate folder; a person applies them.
+**Consequences.** All writes go through the CLI and the nightly job.
+
+## 20. Keep MySQL
+
+**Context.** DuckDB over Parquet and PostgreSQL were considered for analytics and the small server.
+**Decision.** Keep MySQL 8; the measured comparison was not run (task N-1).
+**Consequences.** Alembic, the upsert layer and the MCP tools stay as they are. The question can be
+reopened with measurements.
+
+## 21. Separate database users per job
+
+**Context.** The pipeline logged in as `root` (issue #173).
+**Decision.** `nse_admin` (all rights on the one database) runs migrations through
+`MYSQL_ADMIN_USER`; `nse_app` (rows only, no table changes) runs the pipeline; `nse_readonly` runs
+backups and read-only checks (PR #188).
+**Consequences.** An unattended job cannot drop or alter tables.
+
+## 22. Production runs on a small cloud VM
+
+**Context.** The nightly update should not depend on the laptop.
+**Decision.** An always-free Oracle Cloud VM (1 GB RAM, 4 GB swap) runs MySQL and the nightly job.
+SSH keys only; MySQL local only, no binary log, 128 MB buffer pool. The laptop is for development
+only; its database copy is retired once the server has proven itself.
+**Consequences.** Everything on the server shares about 525 MB of free memory (ARCHITECTURE section
+9).
+
+## 23. One nightly run with dead-man and failure alerts
+
+**Context.** A job that fails silently leaves stale data unnoticed.
+**Decision.** `nse-nightly.timer` runs `scripts/nightly_update.sh` once a day at 23:59 IST:
+`--update`, then `--data-health`. Success pings a dead-man check (healthchecks.io: it alerts when no
+ping arrives, so a dead server is noticed too); a failure pings its `/fail` address and sends a
+Telegram message; the job exits with the failed step's code.
+**Consequences.** One run means no same-night retry; a late file is picked up the next night.
+
+## 24. Backups stay on the server
+
+**Context.** Backups are needed, and the laptop is no longer part of production.
+**Decision.** Daily database dumps on the server (newest 5 kept), together with the two
+`non_trading_days.json` files, without which a restore re-probes NSE for every past holiday.
+**Consequences.** All copies share the server's disk; protection against losing the VM itself
+(for example a provider volume backup) is a separate choice.
+
+## 25. Streamlit for now, kept minimal
+
+**Context.** The cleanup programme needed a working UI without spending time on it.
+**Decision.** The Streamlit dashboard was made read-only and trimmed, not polished.
+**Status.** Superseded by decision 26.
+
+## 26. Next.js static export over a FastAPI JSON API
+
+**Context.** Streamlit is heavy for a 1 GB server and limited for charts and a condition builder.
+**Decision.** A FastAPI JSON layer over the Parquet cache and saved conditions, and a Next.js
+(TypeScript) frontend with TradingView Lightweight Charts, built on the laptop and deployed as a
+static export: no Node process runs on the server; FastAPI is the only API. Streamlit is removed
+once the new frontend matches it.
+**Consequences.** The API follows decision 19 (read-only). Considered: React + Vite (simpler, less
+marketable).
+
+## 27. Dashboard reachable through a public tunnel
+
+**Context.** The dashboard should open from any device without a VPN.
+**Decision.** A public HTTPS tunnel on the server in front of the web app, with no login; the SSH
+tunnel stays the fallback. Accepted risk: the data is market data and the app is read-only.
+**Consequences.** Anything that can be expensive (a scan) runs one at a time with a time limit, and
+the web app stops during the nightly job.
+
+## 28. Agents never merge; one task, one branch, one PR
+
+**Decision.** Agents implement on task branches and open pull requests; only the maintainer merges.
+Conventional Commits; one task, one branch, one PR; never commit on `main`.
+**Consequences.** The rules and the PR format are in CLAUDE.md.
+
+## 29. Offline tests that move with the code
+
+**Decision.** Tests run offline (SQLite, `tmp_path`, no network) with real column types. Every bug
+fix gets a regression test that fails first. When code is deleted, its tests go in the same PR;
+tests of rules that stay are never weakened.
+**Consequences.** A session guard fails the run if a test touches real files.

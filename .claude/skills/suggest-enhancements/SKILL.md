@@ -1,6 +1,6 @@
 ---
 name: suggest-enhancements
-description: Use when asked what to build or improve next, or at the end of a milestone. Reads the blueprint roadmap, the code and the data-health result, ranks ideas by impact, effort and risk across data, quant, UI, infrastructure and learning, checks them against the locked decisions, and files approved ones as enhancement issues. Never implements anything.
+description: Use when asked what to build or improve next, or at the end of a milestone. Reads docs/ROADMAP.md and docs/DECISIONS.md, the code and the data-health result, ranks ideas by impact, effort and risk across data, quant, UI, infrastructure and learning, checks them against the locked decisions, and files approved ones as enhancement issues. Never implements anything.
 ---
 
 # Suggesting enhancements
@@ -9,8 +9,8 @@ Ideas only: this skill never changes code, data or settings.
 
 ## Steps
 
-1. Read `docs/PROJECT_BLUEPRINT.md` sections 10 (locked rules), 13 (status), 14 (roadmap),
-   15 (decisions) and 16 (risks), and the open issues: `gh issue list --state open`.
+1. Read `docs/ROADMAP.md` (status, roadmap, risks), `docs/DECISIONS.md` (decisions), the "Rules
+   that must not change" in `CLAUDE.md`, and the open issues: `gh issue list --state open`.
 2. Look at the evidence: `python run_pipeline.py --data-health` (read-only), test coverage
    (`MYSQL_HOST=127.0.0.1 MYSQL_PORT=1 pytest -q`), and the code areas the roadmap names.
 3. Collect ideas in five areas: data, quant (strategies and backtests), UI, infrastructure,

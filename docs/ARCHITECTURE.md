@@ -1,0 +1,211 @@
+# Architecture
+
+How the NSE screener works today: what the parts are, how data flows through them, and where each
+part runs. Read it with [CLAUDE.md](../CLAUDE.md) (how to work), [ROADMAP.md](ROADMAP.md) (status
+and what is next) and [DECISIONS.md](DECISIONS.md) (why it is built this way). Data, tables and
+every command are detailed in [DATA_REFERENCE.md](DATA_REFERENCE.md); conditions and strategies in
+[ENGINE_REFERENCE.md](ENGINE_REFERENCE.md). If this file disagrees with the code, the code wins.
+
+**Last checked against the code and the live database:** 8 Dec 2026.
+
+## 1. What it is
+
+A private, end-of-day research platform for NSE (India) equities: long-only, delivery, no F&O. It
+
+1. holds clean, split-adjusted daily data for every regular-series stock,
+2. scans the stocks with conditions the user composes (every period, source, threshold and ratio is
+   a parameter; there are no prebuilt screeners),
+3. turns a condition into a complete trading strategy and, once the engine exists, backtests it
+   honestly (costs, slippage, no look-ahead).
+
+One maintainer uses it; the code is also a learning and portfolio project, so readable code and
+plain docs matter as much as features.
+
+## 2. Glossary
+
+| Word | Meaning |
+|---|---|
+| Condition | A saved tree of parts (prices, indicators with custom numbers, index prices, math, comparisons, groups) that is true or false per stock per day. |
+| Strategy | A complete trading plan: entry (a condition), exit, stop, sizing, costs (`StrategySpec`). |
+| Signal | The entry condition is true at the close of day `t`. |
+| Trade | A signal that was taken, filled at the open of `t+1`. |
+| Event | An applied corporate action in `adj_factors` (official, or an approved override). |
+| Benchmark | An NSE index used for relative strength and index conditions. |
+| Bhavcopy | NSE's daily price file for all traded securities. |
+
+## 3. Data flow
+
+```
+NSE archives: Bhavcopy (two formats), PR bundles (market cap), EQUITY_L and SME_EQUITY_L,
+              symbolchange, index closes, 52-week file, corporate actions (main board and SME)
+        |
+        v
+  src/ingestion/      nse_files.py is the one polite download helper (retries, date check)
+        |
+        v
+  MySQL               daily_prices, securities, symbol_changes, corporate_actions,
+                      adj_factors, jump_flags, benchmark_prices
+        |
+        v
+  src/etl/            adjust.py (applied events) + adjusted_prices.py (computed, never stored)
+        |
+        v
+  src/db/data_service.py  ->  data/processed/indicators.parquet (+ indicators.meta.json)
+                               data/processed/benchmarks.parquet
+        |
+        v
+  src/conditions/ (condition trees)  ->  src/strategies/ (StrategySpec, signals, risk, costs)
+        |                                  -> backtest engine: not built yet
+        v
+  ui/  Streamlit dashboard, read-only (to be replaced by FastAPI + Next.js, see ROADMAP)
+```
+
+Data flows one way. Readers (the UI, and later the API) read only the Parquet files and never open
+MySQL; a test enforces it.
+
+### The daily routine
+
+`python run_pipeline.py --update` (`src/etl/daily_update.py`) runs 8 steps and stops at the first
+failure with a message naming the step:
+
+| # | Step | What it does |
+|---|---|---|
+| 1 | `load_prices` | Bhavcopy from the day after the last loaded date up to today; retries old gaps |
+| 2 | `market_cap` | Market cap from the PR bundles (from 2024-02-01) |
+| 3 | `refresh_reference_data` | Both listing files, renames, official corporate actions |
+| 4 | `check_bogus_sessions` | Report-only check for copied sessions |
+| 5 | `refresh_benchmarks` | Index closes |
+| 6 | `check_jump_flags` | 20% overnight gaps, asked to NSE by symbol |
+| 7 | `refresh_adjustment_events` | Applied events from official actions and overrides (committed before step 8) |
+| 8 | `rebuild_indicator_cache` | Rebuilds the Parquet cache when its inputs changed |
+
+On the server, `scripts/nightly_update.sh` runs `--update`, then `--data-health`, and sends an
+alert when either fails (section 8).
+
+## 4. Modules
+
+| Path | Role |
+|---|---|
+| `run_pipeline.py` | The CLI. Every data operation is one flag; `--help` lists them. |
+| `src/ingestion/` | `nse_files.py` (downloads), `bhavcopy_parser.py`, `price_loader.py`, `mcap_loader.py`, `securities.py`, `renames.py` (rename chains, `join_renamed_stocks`), `benchmark.py`, `week52.py`, `corporate_actions*.py`. |
+| `src/db/` | `models.py`, `session.py` (`build_database_url`), `upsert.py` (dialect-agnostic upsert), `data_service.py` (the cache build, 50 stocks per batch). |
+| `src/etl/` | `daily_update.py` (the 8 steps), `adjust.py` (applied events, report-only jump lists), `adjusted_prices.py`, `jump_flags.py`, `continuity.py`, `bogus_sessions.py`. |
+| `src/computation/` | `indicators/` (one function per indicator, `resolver.py`, `pickers.py`, `price_helpers.py`, `grouped.py`) and `cache_reader.py` (the readers' only way into the cache). |
+| `src/conditions/` | `nodes.py` (the tree, checked on load), `evaluate.py`, `groups.py`, `storage.py`. |
+| `src/strategies/` | `spec.py`, `signals.py`, `risk.py`, `costs.py`, `cli.py`; strategy files in `strategies/library/`. |
+| `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
+| `scripts/` | `data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`, `backup_db.sh`, `nightly_update.sh`, `run_app.sh`, `mcp_*.sh`. |
+| `migrations/versions/` | Alembic 001 to 013 (head `e1f2a3b4c5d6`). |
+| `ui/` | `Dashboard.py`, `data.py`, `components/`. |
+| `tests/` | Offline tests only (SQLite and `tmp_path`), one file per module. |
+
+## 5. Data rules
+
+These rules came from real failures; never undo them.
+
+1. **Every calendar day is probed**: NSE holds weekend and holiday special sessions.
+2. **The date inside a file must equal the requested date**: on non-trading days NSE serves
+   another day's file.
+3. **A 404 within the last 3 calendar days is never cached as a holiday**; the next run retries.
+4. **Raw prices are never modified and price history is never deleted.**
+5. **Adjustment factors come only from NSE's official corporate actions** (main board and SME
+   lists) and the reviewed overrides in `config/adjustment_overrides.csv`. Unexplained jumps and
+   gaps are only reported.
+6. **Adjusted prices are computed, never stored**, from raw prices and `adj_factors`; a new event
+   takes effect at the next cache build.
+7. **Every regular series is loaded** (EQ, BE, BZ, SM, ST), delisted stocks included; fund units
+   (ISIN starting `INF`) are not loaded. Market cap is NULL before 2024-02-01 and never guessed.
+8. **Two Bhavcopy formats**: the old one until 2023-12-29, UDiFF from 2024-01-01.
+9. **Renamed stocks** keep their raw names in `daily_prices`; the cache build joins them into one
+   series under the current name when the ISIN issuer code (first 7 characters) matches.
+
+## 6. Database
+
+MySQL 8 is the production database; SQLite is used in offline tests (SQL written for MySQL needs a
+compile test or the MySQL CI job). Schema changes go through Alembic only.
+
+| Table | Holds | Rows (live, 8 Dec 2026) |
+|---|---|---|
+| `daily_prices` | Raw OHLCV per symbol per date, `series`, `isin`, `prev_close`, `market_cap` | 4,949,992 (4,166 symbols, 2,491 dates, 2016-11-21 to 2026-12-07) |
+| `securities` | Both listing files; status `active` / `inactive` from the prices | 3,241 |
+| `symbol_changes` | Official renames plus ISIN-matched renames NSE's file lacks | 573 |
+| `corporate_actions` | Official actions, one row per part, exact `price_factor` | 24,638 |
+| `adj_factors` | The applied events | 1,297 |
+| `jump_flags` | 20% gaps and what NSE said when asked by symbol | 1,271 |
+| `benchmark_prices` | Index closes | 12,455 (5 indexes) |
+
+### Database users
+
+| User | Rights on `nse_screener` | Used by |
+|---|---|---|
+| `nse_admin` | All (tables, indexes) | Alembic migrations (`MYSQL_ADMIN_USER`) |
+| `nse_app` | SELECT, INSERT, UPDATE, DELETE | The pipeline and the nightly job (`MYSQL_USER`) |
+| `nse_readonly` | SELECT | Backups and the read-only MCP server |
+| `nse_agent` | SELECT, INSERT, UPDATE, DELETE | The `mysql_write` MCP server (development only) |
+
+The SQL to create them is in the README, "Database users". Settings come from `.env`; the names are
+listed in `.env.example`, never the values.
+
+## 7. Indicator cache
+
+- `data/processed/indicators.parquet` holds the last `INDICATOR_HISTORY_YEARS` (2) years plus 300
+  warm-up bars, so every kept row has complete long averages. `indicators.meta.json` records the
+  schema version, the window, the newest price date, the event count and the newest benchmark date;
+  when any of them changes, the cache is rebuilt.
+- It is built 50 stocks at a time (peak memory about 360 MB) and swapped in atomically.
+- Stored columns: the price columns plus 15 indicators (`PRECOMPUTED_INDICATORS`): SMA of close
+  20, 50, 200; EMA of close 9, 10, 20, 50, 200; Bollinger Bands (20, 2) upper and lower; SMA of
+  volume 20 and 50; RSI 14; the prior-day 252-day high and low. Everything else is computed on
+  demand by `cache_reader.load_with_indicators`, which never writes the cache.
+- `INDICATORS_SCHEMA_VERSION` (now 7, in `src/computation/indicators/calculator.py`) is bumped
+  whenever cached columns or their formulas change.
+- Every shift and rolling window runs inside one stock; a value on day `t` uses data up to the
+  close of `t` only.
+
+## 8. Conditions, strategies and backtests
+
+- A **condition** is a JSON tree (number, field, index close, indicator with custom numbers,
+  window max/min/sum/count, math, function, compare incl. crossed above/below, group all/any/any
+  1/any 2), checked when loaded (no `eval`). Not enough history means false.
+- A **strategy** (`StrategySpec`, `strategies/library/*.json`) has a condition tree as its entry,
+  plus exit, stop, sizing and costs. Lifecycle: draft, candidate, approved, retired.
+- **Backtest rules (locked):** signal at the close of `t`, fill at the open of `t+1`; stop and
+  target in the same bar means the stop was hit first; gaps through a stop exit at the open; costs
+  and slippage always on (Zerodha rates in `config/costs.json`, 10 bps slippage); every result
+  carries a `survivorship_biased` flag; every random process is seeded.
+- The backtest engine itself is not built yet (ROADMAP).
+
+## 9. Where it runs
+
+| Place | Role |
+|---|---|
+| **Server** (Oracle Cloud free VM: Ubuntu 26.04, 2 vCPU, 1 GB RAM, 4 GB swap) | Production. MySQL 8.4 (local connections only, no binary log, 128 MB buffer pool), the project under a dedicated `nse` user, the nightly job. SSH with keys only. |
+| **Laptop** | Development: code, offline tests, pull requests. Its MySQL copy is retired once the server has proven itself. |
+| **GitHub Actions** | ruff, pytest on Python 3.11 and 3.12 (coverage at least 70%), a MySQL job running Alembic upgrade, downgrade, upgrade and `pytest -m mysql`. |
+
+### The nightly job
+
+A systemd timer (`nse-nightly.timer`, once a day at 23:59 IST) starts `nse-nightly.service`, which
+runs `scripts/nightly_update.sh` as `nse`: `--update`, then `--data-health`. Success pings a
+dead-man check (healthchecks.io), which alerts by email when no ping arrives; a failed step pings
+its `/fail` address and sends a Telegram message, and the job exits with that step's code. A late
+NSE file is picked up the next night (data rule 3). Server backups: `scripts/backup_db.sh` (DB
+dump, newest 5 kept).
+
+### Memory budget on the server
+
+| Part | Memory |
+|---|---|
+| MySQL (128 MB buffer pool) | about 225 MB |
+| Ubuntu, Oracle Cloud agent, kernel | about 200 MB |
+| Nightly cache build (peak) | about 360 MB |
+| Available after boot | about 525 MB |
+
+Anything else that runs on the server (the dashboard, a tunnel) must stop during the nightly job.
+
+## 10. Security model
+
+- The repository is public: no secrets, `.env`, data exports or personal data are committed.
+- Each job has its own database user with only the rights it needs; readers never write data.
+- The server accepts SSH keys only; MySQL listens on the server itself only.
+- Pull requests are opened by agents and merged only by the maintainer.

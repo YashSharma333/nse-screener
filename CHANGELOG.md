@@ -1,0 +1,108 @@
+# Changelog
+
+Notable changes to the project, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project has no version numbers yet,
+so entries are grouped by period and point to their pull requests. The reasons behind the larger
+changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Unreleased
+
+### Changed
+- Project documents split by purpose: `docs/ARCHITECTURE.md` (how it works), `docs/DECISIONS.md`
+  (why), `docs/ROADMAP.md` (status and next) and this changelog replace
+  `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules.
+
+## December 2026
+
+### Added
+- `scripts/nightly_update.sh`: `--update`, then `--data-health`, with a healthchecks.io ping on
+  success and a `/fail` ping plus a Telegram message on failure (#188).
+- Data health shows ex-day continuity per series (#179).
+
+### Changed
+- Migrations log in as a separate admin user (`MYSQL_ADMIN_USER`); the pipeline runs as a user
+  that may only read and write rows; `alembic` is a runtime requirement (#188).
+- Every rights issue is priced with NSE's formula, OLAELEC and TIL included (#186).
+- Demergers and other special corporate actions get web-verified factors (#185).
+- Adjustment events corrected: 73 redundant overrides removed, the JSLL split added, the 52-week
+  cross-check joins renamed stocks (#184).
+- Data health warns, instead of failing, on missing days from the last 3 days (#176).
+
+### Removed
+- The adjustment review list, review screen and override trial (#181).
+
+### Fixed
+- Renames NSE does not list are matched by ISIN, and events between two names are kept (#177).
+- A gap is explained by an NSE action stored under any name of the stock (#178).
+- The 52-week cross-check rejects a file for another day (#182); the review list skipped upward
+  circuit gaps (#180) and had one item per event (#175).
+
+## November 2026: cleanup programme (CL-00 to CL-43) and adjustment redesign
+
+### Added
+- Condition engine for user-built condition trees (#137); indicator resolver, `value_ago`,
+  `value_on` and trading-date helpers (#134).
+- Rights-issue adjustment like NSE's (#147); 20% gap flags with a per-symbol NSE lookup (#150).
+- NSE's daily 52-week file stored (#155); `scripts/data_health.py` read-only checks (#160).
+- `--load-mcap` defaults to today like `--update` (#142).
+
+### Changed
+- Adjusted prices are computed from raw prices and events and no longer stored (#151, #152).
+- The cache holds only the approved indicators; the rest is computed when needed (#138); it is
+  built in batches, gets same-run events, and failed builds or NSE block pages stop the update
+  (#174).
+- One plain function per indicator and one window helper (#133); one NSE client, one trading
+  calendar, one parser per listing file (#132); one `use_session()` helper (#129); one date parser
+  and symbol normaliser (#125).
+- Daily update as plain step functions that commit after each step (#110, #141).
+- Securities status follows the data, the SME listing is loaded, renamed stocks form one series,
+  dead columns dropped (migration 013) (#161).
+- Tests merged and renamed by module (#159); docs cut to a short README and two references (#162);
+  CLAUDE.md slimmed and AGENTS.md added (#131).
+- The dashboard only reads the Parquet cache and never runs the pipeline (#108, #109).
+
+### Removed
+- All prebuilt screeners; strategies use condition trees (#136).
+- Unused ingestion, settings, data-service, model, upsert, screener, indicator, strategy and UI code
+  with their tests (#119 to #124); Docker and publish files (#91).
+- ETF and fund-unit prices (#146).
+
+### Fixed
+- Wilder ATR with full windows; costs read only from `config/costs.json` (#139).
+- Benchmarks retry missed days, accept month-first dates and no longer cache recent 404s (#114,
+  #115); calendar days without prices are reported (#116); safe database URL (#118).
+- Import cycle between strategies and screeners (#128).
+
+## November 2026: data rebuild from official NSE files (D-series)
+
+### Added
+- One polite download helper and file registry (#73); parsers for both Bhavcopy formats (#74);
+  clean raw-first schema (#75).
+- All raw Bhavcopy prices from 2016-11-21 (#76); market cap and an independent price check (#77);
+  securities list and official renames (#78); official corporate actions and the 52-week
+  cross-check (#56, #59, #79); the single daily `--update` (#80, #87).
+
+### Changed
+- One location per kind of file; a guard fails tests that write real files (#88).
+
+### Removed
+- The old ETL, screener scaffold and legacy scripts (#81, #87).
+
+### Fixed
+- Weekend and holiday special sessions loaded; fake holiday sessions rejected and purged (#30,
+  #31).
+
+## November 2026: first platform (Phases 0 to 2)
+
+### Added
+- Safety net and data foundation (#21); screener platform and strategy engine (#25, #27); agent
+  rules, skills and MCP servers (#37, #42, #45).
+
+## September and October 2026: prototype
+
+### Added
+- First Streamlit app, technical indicators, screeners and a 47-test QA suite (#2, #3, #9).
+
+### Fixed
+- Incremental updates no longer re-download everything (#12, #13, #14); restored candlestick
+  charts (#16, #17).
