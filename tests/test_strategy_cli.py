@@ -12,11 +12,12 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+from config import settings
 from config.settings import PROJECT_ROOT
 from src.strategies.cli import cmd_list, cmd_signals, cmd_validate, main
+from tests.cache_helpers import write_cache
 
 LIBRARY = PROJECT_ROOT / "strategies" / "library"
-READ_HISTORY = "src.strategies.cli.cache_reader.read_history"
 
 
 def _strategy_file(tmp_path: Path, stop_type: str = "atr") -> Path:
@@ -62,6 +63,11 @@ def _history(days: int = 30) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+def _cache(history: pd.DataFrame) -> None:
+    """Write ``history`` as the (sandboxed) indicator cache, newest day in the meta file."""
+    write_cache(history, meta_dict={"db_max_date": str(max(history["date"]))})
+
+
 def test_cli_validate_success(capsys: pytest.CaptureFixture[str]):
     """Verify validation of a valid strategy JSON."""
     exit_code = cmd_validate(str(LIBRARY / "swing_volume_atr_trail.json"))
@@ -91,8 +97,8 @@ def test_cli_list(capsys: pytest.CaptureFixture[str]):
 
 def test_cli_signals_no_history(capsys: pytest.CaptureFixture[str]):
     """Verify signal command behavior when the cache has no history."""
-    with patch(READ_HISTORY, return_value=pd.DataFrame()):
-        exit_code = cmd_signals(str(LIBRARY / "swing_volume_atr_trail.json"))
+    assert not settings.INDICATORS_CACHE_PATH.exists()
+    exit_code = cmd_signals(str(LIBRARY / "swing_volume_atr_trail.json"))
     assert exit_code == 1
     assert "No market data available" in capsys.readouterr().out
 
@@ -101,8 +107,8 @@ def test_cli_signals_shows_the_stocks_the_condition_selects(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     """Only INFY passes on the newest day, and its stop comes from the computed ATR."""
-    with patch(READ_HISTORY, return_value=_history()):
-        exit_code = cmd_signals(str(_strategy_file(tmp_path)), equity=1_000_000.0)
+    _cache(_history())
+    exit_code = cmd_signals(str(_strategy_file(tmp_path)), equity=1_000_000.0)
     assert exit_code == 0
     out = capsys.readouterr().out
     assert "STRATEGY SIGNAL RADAR" in out
@@ -113,8 +119,8 @@ def test_cli_signals_shows_the_stocks_the_condition_selects(
 
 def test_cli_signals_missing_columns_for_atr_raise(tmp_path: Path):
     """An ATR stop needs high, low and close. Without them stop instead of guessing a number."""
-    history = _history().drop(columns=["high", "low"])
-    with patch(READ_HISTORY, return_value=history), pytest.raises(ValueError, match="high"):
+    _cache(_history().drop(columns=["high", "low"]))
+    with pytest.raises(ValueError, match="high"):
         cmd_signals(str(_strategy_file(tmp_path)))
 
 
@@ -122,8 +128,8 @@ def test_cli_signals_unknown_atr_is_reported_not_guessed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     """A stock with fewer than 14 days of history has no ATR: say so, never use close * 0.02."""
-    with patch(READ_HISTORY, return_value=_history(days=5)):
-        cmd_signals(str(_strategy_file(tmp_path)))
+    _cache(_history(days=5))
+    cmd_signals(str(_strategy_file(tmp_path)))
     out = capsys.readouterr().out
     assert "ATR unknown" in out
     assert "₹147.00" not in out  # 150 * (1 - 2 * 0.02) would be 144; no guessed stop appears
@@ -133,8 +139,8 @@ def test_cli_signals_unknown_atr_is_reported_not_guessed(
 def test_cli_signals_percentage_stop_needs_no_atr(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
-    with patch(READ_HISTORY, return_value=_history(days=5)):
-        exit_code = cmd_signals(str(_strategy_file(tmp_path, stop_type="percentage")))
+    _cache(_history(days=5))
+    exit_code = cmd_signals(str(_strategy_file(tmp_path, stop_type="percentage")))
     assert exit_code == 0
     assert "₹147.00" in capsys.readouterr().out  # 150 * (1 - 2 / 100)
 

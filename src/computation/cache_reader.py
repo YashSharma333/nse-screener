@@ -12,14 +12,16 @@ the tests can point it at a temporary folder.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
@@ -134,13 +136,7 @@ def read_history(
     if not cache_path.exists():
         return pd.DataFrame()
 
-    projection = None
-    if columns is not None:
-        projection = list(columns)
-        # Callers always need to know which stock and which day a row belongs to.
-        for position, required in enumerate(("symbol", "date")):
-            if required not in projection:
-                projection.insert(position, required)
+    projection = _with_keys(columns)
 
     try:
         dataset = ds.dataset(cache_path, format="parquet")
@@ -154,6 +150,115 @@ def read_history(
     if not history.empty:
         history["date"] = pd.to_datetime(history["date"]).dt.date
     return history
+
+
+def _with_keys(columns: Sequence[str] | None) -> list[str] | None:
+    """The columns to read, always with ``symbol`` and ``date`` first (None = every column)."""
+    if columns is None:
+        return None
+    projection = list(dict.fromkeys(columns))
+    # Callers always need to know which stock and which day a row belongs to.
+    for position, required in enumerate(("symbol", "date")):
+        if required not in projection:
+            projection.insert(position, required)
+    return projection
+
+
+def _row_groups_holding(file: pq.ParquetFile, symbols: Sequence[str] | None) -> list[int]:
+    """Row groups that can hold one of ``symbols`` (all of them when ``symbols`` is None).
+
+    The cache is sorted by symbol, so each row group's min and max symbol (Parquet statistics)
+    say whether a wanted stock can be inside. One stock is then one row group read, not 70.
+    """
+    groups = range(file.metadata.num_row_groups)
+    if symbols is None:
+        return list(groups)
+    wanted = sorted(set(symbols))
+    position = file.schema_arrow.get_field_index("symbol")
+    kept = []
+    for group in groups:
+        stats = file.metadata.row_group(group).column(position).statistics
+        if stats is None or not stats.has_min_max:
+            kept.append(group)  # no statistics: read it to be safe
+        elif any(stats.min <= symbol <= stats.max for symbol in wanted):
+            kept.append(group)
+    return kept
+
+
+def iter_stock_batches(
+    columns: Sequence[str] | None = None, symbols: Sequence[str] | None = None
+) -> Iterator[pd.DataFrame]:
+    """The cache a batch of WHOLE stocks at a time, each batch sorted by symbol, then date.
+
+    Why: every indicator and condition look-back works inside one stock, so working batch by
+    batch gives the same answer as one table of every stock, with a fraction of the memory
+    (the whole cache is about 500 MB in pandas; one batch is a few MB). The build writes one
+    batch of stocks per Parquet row group; a stock that still spills into the next row group
+    is carried over, so every stock is always yielded whole. Empty if the cache is missing.
+    """
+    cache_path = settings.INDICATORS_CACHE_PATH
+    if not cache_path.exists():
+        return
+    try:
+        file = pq.ParquetFile(cache_path)
+        groups = _row_groups_holding(file, symbols)
+    except (OSError, pa.ArrowException) as exc:
+        logger.warning("Could not read the indicator cache %s: %s", cache_path, exc)
+        return
+    wanted = None if symbols is None else pa.array(sorted(set(symbols)))
+    carried: pd.DataFrame | None = None
+    for group in groups:
+        table = file.read_row_group(group, columns=_with_keys(columns))
+        if wanted is not None:
+            table = table.filter(pc.is_in(table["symbol"], value_set=wanted))
+        batch = table.to_pandas()
+        if carried is not None:
+            batch = pd.concat([carried, batch], ignore_index=True)
+            carried = None
+        if batch.empty:
+            continue
+        # Hold back the last stock: its rows may continue in the next row group.
+        last = batch["symbol"].iloc[-1]
+        is_last = batch["symbol"] == last
+        carried = batch[is_last]
+        if (~is_last).any():
+            yield _tidy(batch[~is_last])
+    if carried is not None and not carried.empty:
+        yield _tidy(carried)
+
+
+def _tidy(batch: pd.DataFrame) -> pd.DataFrame:
+    """Dates as ``datetime.date`` and rows by stock, then day (the indicator functions need it)."""
+    batch = batch.copy()
+    dates = batch["date"]
+    # A date32 column already arrives as datetime.date objects; convert only other types.
+    if len(dates) and not isinstance(dates.iloc[0], dt.date):
+        batch["date"] = pd.to_datetime(dates).dt.date
+    # Plain Python strings: every indicator groups by symbol, and converting an Arrow string
+    # column to NumPy on each of those calls was a large share of a scan's time.
+    batch["symbol"] = batch["symbol"].astype(object)
+    return batch.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
+
+
+def saved_columns() -> list[str]:
+    """The column names stored in the cache ([] when there is no cache)."""
+    cache_path = settings.INDICATORS_CACHE_PATH
+    if not cache_path.exists():
+        return []
+    try:
+        return list(pq.read_schema(cache_path).names)
+    except (OSError, pa.ArrowException) as exc:
+        logger.warning("Could not read the indicator cache %s: %s", cache_path, exc)
+        return []
+
+
+def latest_day() -> Any:
+    """The newest trading day in the cache (from the meta file, else from the file), or None."""
+    cache_path = settings.INDICATORS_CACHE_PATH
+    if not cache_path.exists():
+        return None
+    day = _latest_day(cache_path)
+    return None if day is None else pd.Timestamp(day).date()
 
 
 def read_benchmarks() -> pd.DataFrame:
@@ -189,6 +294,9 @@ def load_with_indicators(
 
     Note: a computed EMA, RSI or ATR starts from the first cached row, so it can differ in the
     far decimals from a value computed from the full database history.
+
+    Memory: the work runs one batch of whole stocks at a time (``iter_stock_batches``) and only
+    the asked-for rows are kept, so ``dates=[latest]`` over every stock stays small.
     """
     specs = list(specs)
     cache_path = settings.INDICATORS_CACHE_PATH
@@ -198,28 +306,31 @@ def load_with_indicators(
     saved = set(pq.read_schema(cache_path).names)
     wanted = [name for name in settings.CACHE_BASE_COLUMNS if name in saved]
     wanted += [spec.column for spec in specs if spec.column in saved]
+    days = None if dates is None else {pd.Timestamp(day).date() for day in dates}
 
-    table = read_history(symbols, columns=list(dict.fromkeys(wanted)))
-    if table.empty:
-        return table
-    # The indicator functions never sort, so the table must be by stock, then day.
-    table = table.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
-    table = ensure_columns(table, specs)
-
-    if dates is not None:
-        days = {pd.Timestamp(day).date() for day in dates}
-        table = table[table["date"].isin(days)].reset_index(drop=True)
-    return table
+    pieces = []
+    for batch in iter_stock_batches(columns=wanted, symbols=symbols):
+        batch = ensure_columns(batch, specs)
+        if days is not None:
+            batch = batch[batch["date"].isin(days)]
+        if not batch.empty:
+            pieces.append(batch)
+    if not pieces:
+        return pd.DataFrame()
+    return pd.concat(pieces, ignore_index=True)
 
 
 __all__ = [
     "NO_CACHE_MESSAGE",
     "date_literal",
     "fill_missing_market_cap",
+    "iter_stock_batches",
+    "latest_day",
     "load_with_indicators",
     "read_benchmarks",
     "read_data_date",
     "read_history",
     "read_meta",
     "read_snapshot",
+    "saved_columns",
 ]

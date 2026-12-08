@@ -42,6 +42,21 @@ INDICATORS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "indicators.
 # Index closes (index_code, date, close) written by the cache build, so the read-only UI and the
 # condition engine can use any stored index without opening MySQL.
 BENCHMARKS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "benchmarks.parquet"
+# Strategy files (StrategySpec JSON); the CLI lists them and the scanner page offers their
+# entry conditions as saved scans.
+STRATEGY_LIBRARY_DIR: Path = PROJECT_ROOT / "strategies" / "library"
+
+# ---------------------------------------------------------------------------
+# Scanner page (ui/Dashboard.py)
+# ---------------------------------------------------------------------------
+# How many different scans the page remembers (each result is small: the matching rows only).
+SCAN_CACHE_ENTRIES: int = 16
+# At most this many "values the condition used" columns next to the matches.
+SCAN_VALUE_COLUMNS_MAX: int = 8
+# Series ticked by default in the scanner's universe filter.
+SCAN_DEFAULT_SERIES: tuple[str, ...] = ("EQ",)
+# Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
+RUPEES_PER_CRORE: int = 10_000_000
 
 # ---------------------------------------------------------------------------
 # Logging configuration
