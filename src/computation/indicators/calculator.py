@@ -39,6 +39,7 @@ from src.computation.indicators.grouped import (
     in_table_order,
     require,
     roll,
+    row_in_stock,
     shift,
     stock_keys,
 )
@@ -98,6 +99,16 @@ def wma(df: pd.DataFrame, length: int = 20, source: str = "close") -> pd.Series:
     def weighted_mean(window: np.ndarray) -> float:
         return float(np.dot(window, weights) / total)
 
+    values = df[source].to_numpy(dtype=float, na_value=np.nan)
+    position = row_in_stock(df)
+    if position is not None and len(values) >= length:
+        # Fast path: every window of the column at once (same dot product per window); a
+        # window that starts in the previous stock is unknown, like in a per-stock rolling.
+        result = np.full(len(values), np.nan)
+        windows = np.lib.stride_tricks.sliding_window_view(values, length)
+        result[length - 1 :] = windows @ weights / total
+        result[position < length - 1] = np.nan
+        return pd.Series(result, index=df.index)
     window = df[source].astype(float).groupby(stock_keys(df), sort=False)
     rolled = window.rolling(length, min_periods=length).apply(weighted_mean, raw=True)
     return in_table_order(df, rolled)

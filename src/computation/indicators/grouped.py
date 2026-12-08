@@ -52,11 +52,72 @@ def in_table_order(df: pd.DataFrame, grouped: pd.Series) -> pd.Series:
     return pd.Series(values, index=df.index)
 
 
+def row_in_stock(df: pd.DataFrame) -> np.ndarray | None:
+    """Each row's position inside its stock (0 = the stock's first row), or None when a stock's
+    rows are not next to each other (then the fast paths below cannot be used).
+
+    Why: the indicator tables are sorted by symbol, then date, so every stock is one block of
+    rows. A window that needs ``length`` rows and starts at row ``length - 1`` of its block then
+    lies entirely inside that stock, so a plain rolling over the whole column gives the same
+    numbers as a groupby-rolling, without pandas' per-group overhead (about 10x faster).
+    """
+    keys = stock_keys(df)
+    if len(keys) == 0:
+        return np.zeros(0, dtype=np.int64)
+    global _last_layout
+    remembered = _last_layout  # read once: another thread may replace it meanwhile
+    if remembered is not None and _same_values(remembered[0], keys):
+        return remembered[1]
+    position = _block_positions(keys)
+    # One condition calls this dozens of times on the same batch: remember the last answer.
+    # The keys array itself is kept, so its memory cannot be reused by another array while
+    # remembered (the symbol column is never changed in place).
+    _last_layout = (keys, position)
+    return position
+
+
+# The last stock layout computed by ``row_in_stock``: (keys array, positions) or None.
+_last_layout: tuple[np.ndarray, np.ndarray | None] | None = None
+
+
+def _same_values(remembered: np.ndarray, keys: np.ndarray) -> bool:
+    """True when ``keys`` is the remembered array or a view of exactly the same data."""
+    if remembered is keys:
+        return True
+    return (
+        remembered.shape == keys.shape
+        and remembered.dtype == keys.dtype
+        and remembered.__array_interface__["data"] == keys.__array_interface__["data"]
+        and remembered.strides == keys.strides
+    )
+
+
+def _block_positions(keys: np.ndarray) -> np.ndarray | None:
+    """Positions inside each block of equal keys, or None when a key appears in two blocks."""
+    starts = np.empty(len(keys), dtype=bool)
+    starts[0] = True
+    starts[1:] = keys[1:] != keys[:-1]
+    block = np.cumsum(starts) - 1
+    if block[-1] + 1 != len(pd.unique(keys)):
+        return None  # some stock appears in two separate blocks
+    first_row = np.flatnonzero(starts)
+    return np.arange(len(keys)) - first_row[block]
+
+
 def roll(
     df: pd.DataFrame, series: pd.Series, length: int, stat: str, min_periods: int | None = None
 ) -> pd.Series:
     """Rolling ``stat`` ("mean", "max", "min", "sum", "std") of ``series`` inside each stock."""
-    window = series.astype(float).groupby(stock_keys(df), sort=False)
+    values = series.astype(float)
+    position = row_in_stock(df) if min_periods in (None, length) else None
+    if position is not None:
+        # Fast path: one rolling over the whole column; the first length-1 rows of each stock
+        # would reach into the previous stock, so they are unknown (as in a per-stock rolling).
+        rolled = getattr(values.reset_index(drop=True).rolling(length, min_periods=length), stat)()
+        result = rolled.to_numpy(dtype=float, copy=True)
+        result[position < length - 1] = np.nan
+        return pd.Series(result, index=df.index)
+    window = values.groupby(stock_keys(df), sort=False)
     rolled = window.rolling(length, min_periods=length if min_periods is None else min_periods)
     return in_table_order(df, getattr(rolled, stat)())
 
@@ -69,4 +130,11 @@ def ewm(df: pd.DataFrame, series: pd.Series, **kwargs: float | bool | int) -> pd
 
 def shift(df: pd.DataFrame, series: pd.Series, periods: int) -> pd.Series:
     """``series`` moved down ``periods`` rows inside each stock (the first rows are NaN)."""
-    return series.groupby(stock_keys(df), sort=False).shift(periods)
+    position = row_in_stock(df) if periods > 0 else None
+    if position is None:
+        return series.groupby(stock_keys(df), sort=False).shift(periods)
+    # Fast path: shift the whole column, then blank the rows that came from the previous stock.
+    moved = series.reset_index(drop=True).shift(periods)
+    moved = moved.mask(pd.Series(position < periods))
+    moved.index = series.index
+    return moved
