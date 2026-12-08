@@ -23,6 +23,26 @@ market_cap), many days per stock, because averages and "N days ago" need the ear
 on day `t` uses data up to the close of `t` only. An index part also needs `benchmarks`
 (`index_code`, `date`, `close`, the `benchmark_prices` shape) as a third argument.
 
+### Scanning the cache without loading it
+
+`evaluate` needs the history in memory. To run a condition over every cached stock, use `scan`: it
+reads the cache one batch of whole stocks (one Parquet row group) at a time and keeps only the
+matches, so memory stays at one batch whatever the indicator or its numbers.
+
+```python
+from src.conditions.scan import scan, explain, value_parts
+from src.computation import cache_reader
+
+day = cache_reader.latest_day()
+result = scan(node, on_day=day, values=value_parts(node))  # on_day=None: every true stock-day
+result.rows  # matching rows (prices plus one column per value part)
+result.stocks_scanned  # how many stocks were read
+explain(node, history)  # per top-level part of one stock's newest row: text, passed, both sides
+```
+
+`describe(part)` (`src/conditions/describe.py`) writes a part in plain words, for example
+`EMA(close, 20) > SMA(close, 50)`.
+
 ### The parts
 
 Every part is an object with a `"type"`. A part gives either a **number** per stock-day or a

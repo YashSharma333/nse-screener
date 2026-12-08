@@ -17,8 +17,8 @@ pytest tests/test_adjust.py::test_name --no-cov              # one test (--no-co
 pytest -m mysql                                              # MySQL-only test; needs a live MySQL (CI runs it)
 ruff check . && ruff format --check .                        # ruff is pinned to 0.17.3 (CI and pre-commit)
 alembic upgrade head                                         # schema; heads must stay chained in migrations/versions/
-scripts/run_app.sh                                           # daily update, then the dashboard
-streamlit run ui/Dashboard.py                                # dashboard only, no update
+scripts/run_app.sh                                           # daily update, then the scanner page
+streamlit run ui/Dashboard.py                                # scanner page only, no update
 python -m src.strategies.cli list|validate <json>|signals <json>
 bash scripts/backup_db.sh                                    # compressed mysqldump to ~/nse-backups (keeps 5)
 bash scripts/nightly_update.sh                               # server: --update, then --data-health, alerts on failure

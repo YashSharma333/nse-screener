@@ -282,3 +282,16 @@ Conventional Commits; one task, one branch, one PR; never commit on `main`.
 fix gets a regression test that fails first. When code is deleted, its tests go in the same PR;
 tests of rules that stay are never weakened.
 **Consequences.** A session guard fails the run if a test touches real files.
+
+## 30. A scanner-first page that streams the cache
+
+**Context.** The server has 1 GB of RAM. The old Dashboard read the whole 1.33 million-row cache and
+computed eight indicators for every stock-day to show one day: about 88 s and 516 MB per cold load,
+paged in from swap. Conditions must stay free to use any indicator with any numbers.
+**Decision.** The Dashboard is replaced by a scanner page that reads nothing until a scan runs. A
+scan evaluates the condition one Parquet row group (about 50 whole stocks) at a time and keeps only
+the matches (`src/conditions/scan.py`); every look-back works inside one stock, so the answer equals
+one table of every stock. No chart for now. Results are remembered until the cache file changes,
+and scans run one at a time.
+**Consequences.** Nothing is precomputed for the page. The FastAPI layer of decision 26 can call
+the same `scan`. Backtests and parameter sweeps should stream batches the same way.

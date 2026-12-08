@@ -1,29 +1,55 @@
 """Data access layer for the Streamlit UI (READ ONLY).
 
-The UI only reads the Parquet cache through ``src/computation/cache_reader.py``. It never
-opens MySQL, never downloads anything and never rebuilds the cache: ``python run_pipeline.py
---update`` (or ``--refresh-cache``) does that, and the dashboard shows the result.
+The UI only reads the Parquet cache through ``src/computation/cache_reader.py`` and the scan
+engine (``src/conditions/scan.py``). It never opens MySQL, never downloads anything and never
+rebuilds the cache: ``python run_pipeline.py --update`` (or ``--refresh-cache``) does that.
 
-Streamlit caching is invalidated by a token made of the Parquet file's modification time and a
-hash of its metadata file, so new data appears as soon as the file changes.
+Memory (1 GB server): nothing here reads the whole cache at once. A scan streams the cache one
+batch of whole stocks at a time and keeps only the matches; the stock detail reads one stock.
+Results are remembered by Streamlit and forgotten as soon as the cache file changes (the token
+below), so there is no time limit that would make the same work run again.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
-from collections.abc import Sequence
+import threading
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+from pydantic import ValidationError
 
 from config import settings
 from src.computation import cache_reader
-from src.computation.indicators.resolver import IndicatorSpec
-from ui.components.dashboard_helpers import DASHBOARD_INDICATORS, add_derived_columns
+from src.computation.indicators.resolver import IndicatorSpec, ind
+from src.conditions import ConditionError, Node, condition_to_dict, parse_condition
+from src.conditions.scan import ScanResult, explain, scan, value_parts
+from src.strategies.spec import StrategySpec
 
 logger = logging.getLogger(__name__)
+
+# One scan at a time: two people (or two tabs) scanning at once would double the memory.
+_SCAN_LOCK = threading.Lock()
+
+# The extra column every scan shows: today's % change.
+CHANGE_1D = "% 1D"
+_CHANGE_1D_PART = parse_condition(
+    {"type": "indicator", "name": "percent_change", "params": {"length": 1}}
+)
+
+# The latest values the stock detail shows; all of them are saved in the cache.
+SMA_50 = ind("sma", length=50)
+SMA_200 = ind("sma", length=200)
+EMA_20 = ind("ema", length=20)
+RSI_14 = ind("rsi", length=14)
+HIGH_252 = ind("window", source="high", length=252, stat="max", days_ago=1)
+LOW_252 = ind("window", source="low", length=252, stat="min", days_ago=1)
+VOLUME_AVERAGE_20 = ind("sma", source="volume", length=20)
+DETAIL_INDICATORS = (SMA_50, SMA_200, EMA_20, RSI_14, HIGH_252, LOW_252, VOLUME_AVERAGE_20)
 
 
 def get_cache_invalidation_token() -> tuple[float, str]:
@@ -48,74 +74,98 @@ def get_cache_invalidation_token() -> tuple[float, str]:
     return mtime, meta_hash
 
 
-@st.cache_data(ttl=300)
-def _get_snapshot_cached(cache_token: tuple[float, str]) -> dict[str, Any]:
-    """Read the latest snapshot (1 row per symbol) from the cache, remembered by Streamlit."""
-    logger.debug("Streamlit cache miss / reload for market snapshot (token=%s)", cache_token)
-    snapshot, message = cache_reader.read_snapshot()
+def get_data_date() -> str | None:
+    """The trading day of the cache (from the small meta file only), or None without a cache."""
+    if not settings.INDICATORS_CACHE_PATH.exists():
+        return None
+    return cache_reader.read_data_date()
 
-    if not snapshot.empty:
-        # Task D11: UI shows market cap, no cap bucket
-        drop_cols = [c for c in ("cap_bucket", "index_name") if c in snapshot.columns]
-        snapshot = snapshot.drop(columns=drop_cols)
 
+def saved_scans() -> dict[str, Node]:
+    """Saved conditions to pick from: the entry condition of every strategy in the library."""
+    scans: dict[str, Node] = {}
+    folder = Path(settings.STRATEGY_LIBRARY_DIR)
+    for path in sorted(folder.glob("*.json")) if folder.exists() else []:
+        try:
+            spec = StrategySpec.from_json(path)
+        except (OSError, ValueError, ValidationError) as exc:
+            logger.warning("Skipping strategy file %s: %s", path, exc)
+            continue
+        scans[spec.name] = spec.entry.condition
+    return scans
+
+
+def condition_key(condition: Node) -> str:
+    """The condition as sorted JSON text: the same tree always gives the same cache key."""
+    return json.dumps(condition_to_dict(condition), sort_keys=True)
+
+
+@st.cache_data(max_entries=settings.SCAN_CACHE_ENTRIES, show_spinner=False)
+def _scan_cached(condition_json: str, cache_token: tuple[float, str]) -> dict[str, Any]:
+    """Scan the newest day with one condition; remembered until the cache file changes."""
+    del cache_token  # only part of the key: a new cache file means a new answer
+    condition = parse_condition(json.loads(condition_json))
+    day = cache_reader.latest_day()
+    if day is None:
+        return {"rows": pd.DataFrame(), "stocks": 0, "seconds": 0.0, "day": None, "values": []}
+    values = {CHANGE_1D: _CHANGE_1D_PART}
+    values.update(value_parts(condition, limit=settings.SCAN_VALUE_COLUMNS_MAX))
+    with _SCAN_LOCK:
+        result: ScanResult = scan(condition, on_day=day, values=values)
+    logger.info(
+        "Scan: %d matches of %d stocks in %.1f s",
+        len(result.rows),
+        result.stocks_scanned,
+        result.seconds,
+    )
     return {
-        "snapshot": _with_dashboard_columns(snapshot),
-        "as_of": cache_reader.read_data_date(),
-        "message": message,
+        "rows": result.rows,
+        "stocks": result.stocks_scanned,
+        "seconds": result.seconds,
+        "day": day,
+        "values": result.value_columns,
     }
 
 
-def _with_dashboard_columns(snapshot: pd.DataFrame) -> pd.DataFrame:
-    """Add the Dashboard's indicator columns that are not saved in the cache.
+def run_scan(condition: Node) -> dict[str, Any]:
+    """Matches of ``condition`` on the newest day: ``rows``, ``stocks``, ``seconds``, ``day``,
+    ``values`` (the names of the value columns in ``rows``)."""
+    return _scan_cached(condition_key(condition), get_cache_invalidation_token())
 
-    They are computed from the cached price history of the newest day's stocks (read only, the
-    cache file is never written) and joined to the snapshot by symbol and series.
-    """
-    if snapshot.empty or "date" not in snapshot.columns:
-        return snapshot
+
+@st.cache_data(max_entries=32, show_spinner=False)
+def _stock_history_cached(symbol: str, cache_token: tuple[float, str]) -> pd.DataFrame:
+    """One stock's cached history (prices plus the detail indicators); reads one row group."""
+    del cache_token
+    return cache_reader.load_with_indicators(DETAIL_INDICATORS, symbols=[symbol])
+
+
+def get_stock_history(symbol: str) -> pd.DataFrame:
+    """History of one stock with the detail indicators, oldest day first."""
+    return _stock_history_cached(symbol, get_cache_invalidation_token())
+
+
+def explain_match(condition: Node, history: pd.DataFrame) -> list[dict[str, Any]]:
+    """Each top-level part of ``condition`` on the stock's newest day: text, passed, values."""
     try:
-        computed = cache_reader.load_with_indicators(
-            DASHBOARD_INDICATORS, dates=[snapshot["date"].max()]
-        )
-    except (KeyError, ValueError) as exc:
-        # An old or damaged cache lacks price columns: show what is saved instead of crashing.
-        logger.warning("Could not add the computed dashboard columns: %s", exc)
-        return snapshot
-    if computed.empty:
-        return snapshot
-    new_columns = [spec.column for spec in DASHBOARD_INDICATORS if spec.column not in snapshot]
-    keys = ["symbol", "series"]
-    joined = snapshot.merge(computed[[*keys, *new_columns]], on=keys, how="left")
-    return add_derived_columns(joined)
+        return explain(condition, history)
+    except ConditionError as exc:
+        logger.warning("Could not explain the match: %s", exc)
+        return []
 
 
-def get_snapshot() -> dict[str, Any]:
-    """Latest market snapshot as ``{"snapshot": DataFrame, "as_of": str | None, "message": str}``.
-
-    ``as_of`` is the trading day written in ``indicators.meta.json`` (None without a cache).
-    """
-    result = _get_snapshot_cached(get_cache_invalidation_token())
-    if result["snapshot"].empty:
-        # Never keep an empty result for the 5 minute TTL: while ``--update`` is rewriting the
-        # file the page would otherwise stay empty until the cache expires.
-        _get_snapshot_cached.clear()
-    return result
-
-
-@st.cache_data(ttl=300)
-def _get_symbol_indicators_cached(
+@st.cache_data(ttl=None, max_entries=8, show_spinner=False)
+def _symbol_indicators_cached(
     symbol: str, specs: tuple[IndicatorSpec, ...], cache_token: tuple[float, str]
 ) -> pd.DataFrame:
     """One symbol's history with the indicator columns asked for, remembered by Streamlit."""
-    # cache_token is only here so Streamlit forgets the result when the cache file changes.
-    logger.debug("Streamlit cache miss / reload for %s indicators (%s)", symbol, cache_token)
+    del cache_token
     return cache_reader.load_with_indicators(specs, symbols=[symbol])
 
 
-def get_symbol_indicators(symbol: str, specs: Sequence[IndicatorSpec]) -> pd.DataFrame:
-    """History of one symbol plus the given indicators (saved ones are read, others computed)."""
-    return _get_symbol_indicators_cached(symbol, tuple(specs), get_cache_invalidation_token())
+def get_symbol_indicators(symbol: str, specs: tuple[IndicatorSpec, ...]) -> pd.DataFrame:
+    """History of one symbol plus the given indicators (used by the stock inspector)."""
+    return _symbol_indicators_cached(symbol, tuple(specs), get_cache_invalidation_token())
 
 
 def render_uninitialized_prompt() -> None:

@@ -6,7 +6,7 @@
 An end-of-day stock scanner, strategy engine and (later) backtester for the **National Stock
 Exchange of India**. It downloads NSE's official daily files, keeps ten years of raw prices in
 MySQL, computes split- and bonus-adjusted prices from NSE's official corporate actions, caches
-indicators in a Parquet file and shows them on a read-only Streamlit dashboard. Scans are your own
+indicators in a Parquet file and scans them on a read-only Streamlit page. Scans are your own
 **conditions** (prices, indicators with any numbers, index prices, math, comparisons, groups);
 there are no prebuilt screeners. Long-only, delivery, no F&O.
 
@@ -24,7 +24,7 @@ NSE files -> src/ingestion -> MySQL -> adjusted prices (computed, never stored)
 | `src/db/` | Tables (`models.py`), sessions, the dialect-agnostic upsert, the indicator-cache build (`data_service.py`). |
 | `src/computation/` | Indicators (one plain function each, any numbers) and the cache reader. |
 | `src/conditions/`, `src/strategies/` | Condition trees (true or false per stock per day) and trading plans built on them. |
-| `ui/` | The Streamlit dashboard; the UI only reads the cache. |
+| `ui/` | The Streamlit scanner page; the UI only reads the cache. |
 | `scripts/` | Read-only checks (`data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`), the backup script and one-time tools. |
 | `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
 
@@ -96,8 +96,12 @@ scripts/run_app.sh
 ```
 
 It runs the daily update (`python run_pipeline.py --update`: 8 steps, stops at the first failure)
-and then opens the dashboard at http://localhost:8501. `streamlit run ui/Dashboard.py` opens the
-dashboard without updating. The dashboard never writes data and never opens MySQL.
+and then opens the scanner page at http://localhost:8501. `streamlit run ui/Dashboard.py` opens the
+page without updating. Pick a saved condition (the entry condition of each strategy in
+`strategies/library/`) or paste a condition tree as JSON, tick the parts to use, choose the series
+and a minimum market cap, and press **Run scan**: the page lists the stocks that match on the newest
+day; select one for its latest values and which parts it passed. The page never writes data, never
+opens MySQL and reads nothing from the cache until a scan runs.
 
 On a server, `scripts/nightly_update.sh` runs the update and then `--data-health`, and exits with the
 failed step's code. It pings `HEALTHCHECK_URL` (healthchecks.io) when all passed, and on a failure

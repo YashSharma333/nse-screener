@@ -47,5 +47,5 @@ ones that block a phase.
 5. **Memory on the server:** about 525 MB is free; the cache build needs about 360 MB, so the web
    app must pause during the nightly job.
 6. **Technical debt with issues:** INSERT IGNORE fallback hides data errors (#170), cache builder
-   layering (#172), full-table scans in adjusted prices (#167) and the dashboard snapshot (#168),
+   layering (#172), full-table scans in adjusted prices (#167) and
    MCP dates one day early (#44).
