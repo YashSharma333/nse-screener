@@ -157,6 +157,29 @@ def test_a_bad_custom_condition_shows_the_error_and_scans_nothing(cache) -> None
     assert any("No scan yet" in sub.value for sub in at.subheader)
 
 
+def test_a_scan_stopped_at_the_time_limit_shows_why_and_can_run_again(
+    cache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One row group per stock and one row group per batch: three batches, checked between.
+    pd.read_parquet(cache).to_parquet(cache, index=False, row_group_size=60)
+    monkeypatch.setattr(settings, "CACHE_BATCH_ROWS", 1)
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_MIN_SECONDS", 0)
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_SECONDS", 0)
+    at = _run()
+    at.button[0].click()
+    at = _run(at)
+
+    assert any("This scan was stopped after" in warning.value for warning in at.warning)
+    assert any("Simplify the condition" in warning.value for warning in at.warning)
+    assert not at.dataframe
+    assert not at.error
+
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_SECONDS", 120)
+    at.button[0].click()
+    at = _run(at)
+    assert list(at.dataframe[0].value["Symbol"]) == ["UP"]  # nothing stopped was remembered
+
+
 # ---------------------------------------------------------------------------
 # Pure helpers
 # ---------------------------------------------------------------------------

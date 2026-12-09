@@ -268,7 +268,10 @@ marketable).
 **Decision.** A public HTTPS tunnel on the server in front of the web app, with no login; the SSH
 tunnel stays the fallback. Accepted risk: the data is market data and the app is read-only.
 **Consequences.** Anything that can be expensive (a scan) runs one at a time with a time limit, and
-the web app stops during the nightly job.
+the web app stops during the nightly job. A scan on the page stops after
+`SCAN_TIME_LIMIT_SECONDS` (120 s, never below 60; saved scans take 6–14 s), checked between batches
+with no threads or signals; a stopped scan shows a message and is never remembered. Scans over
+every day (CLI, backtests) have no limit.
 
 ## 28. Agents never merge; one task, one branch, one PR
 
@@ -328,4 +331,4 @@ system allocator for both; gzip in nginx for the page's scripts. Every file is k
 about 70 MB; a deploy costs about 15 s of downtime; the page's main script is 136 KB instead of
 443 KB. The page no longer has to stop during the nightly job (the old memory-budget rule). The
 nightly job's memory cap proposed in the audit (550 MB) was rejected: it would throttle a job that
-needs 700 MB. A reboot has not yet proven that the files load at boot.
+needs 700 MB. A reboot test on 9 Dec 2026 proved that the files load at boot.

@@ -22,7 +22,7 @@ from src.computation import cache_reader
 from src.computation.indicators.resolver import ind
 from src.conditions import evaluate, parse_condition
 from src.conditions.describe import describe, iter_parts, top_level_parts, uses_index
-from src.conditions.scan import explain, scan, value_parts
+from src.conditions.scan import ScanTimeLimitError, explain, scan, value_parts
 
 SYMBOLS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
 DAYS = list(pd.bdate_range("2025-01-01", periods=80).date)
@@ -238,6 +238,43 @@ def test_scan_without_a_cache_is_empty() -> None:
     result = scan(CONDITION)
     assert result.rows.empty
     assert result.stocks_scanned == 0
+
+
+# ---------------------------------------------------------------------------
+# Time limit (decision 27): checked between batches, no partial answer
+# ---------------------------------------------------------------------------
+def test_a_tiny_time_limit_stops_the_scan_and_says_so(cache) -> None:
+    with pytest.raises(ScanTimeLimitError) as stopped:
+        scan(CONDITION, on_day=DAYS[-1], time_limit_seconds=0)
+
+    # It stopped between batches: after the first one and before the last one.
+    assert 0 < stopped.value.stocks_scanned < len(SYMBOLS)
+    assert stopped.value.limit_seconds == 0
+    message = str(stopped.value)
+    assert "This scan was stopped after" in message
+    assert "time limit is 0 s" in message
+    assert "Simplify the condition" in message
+
+
+def test_a_scan_that_read_its_last_batch_is_never_stopped(
+    cache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clock is checked only before a next batch: one batch means it always finishes."""
+    monkeypatch.setattr(settings, "CACHE_BATCH_ROWS", 10_000_000)
+
+    result = scan(CONDITION, on_day=DAYS[-1], time_limit_seconds=0)
+
+    assert result.stocks_scanned == len(SYMBOLS)
+
+
+def test_a_scan_has_no_time_limit_unless_given_one(cache, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI and scans over every day (on_day=None) pass no limit; the setting is only for
+    the page, so even a zero setting does not stop them."""
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_SECONDS", 0)
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_MIN_SECONDS", 0)
+
+    assert scan(CONDITION).stocks_scanned == len(SYMBOLS)
+    assert scan(CONDITION, on_day=DAYS[-1]).stocks_scanned == len(SYMBOLS)
 
 
 def test_load_with_indicators_streams_and_still_filters_dates(cache) -> None:

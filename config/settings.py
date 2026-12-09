@@ -61,6 +61,13 @@ SCAN_HISTORY_TOLERANCE: float = 1e-10
 SCAN_CACHE_ENTRIES: int = 16
 # At most this many "values the condition used" columns next to the matches.
 SCAN_VALUE_COLUMNS_MAX: int = 8
+# A scan on the page stops after this many seconds, checked between batches (decision 27), so one
+# heavy custom condition cannot hold the one-at-a-time scan lock for long. Saved scans take
+# 6-14 s on the server and up to about 25 s under load; EMA 200 reads the whole history (about
+# 2x the rows). The CLI and scans over every day have no limit.
+SCAN_TIME_LIMIT_SECONDS: float = 120
+# The page never uses a limit below this, whatever SCAN_TIME_LIMIT_SECONDS says.
+SCAN_TIME_LIMIT_MIN_SECONDS: float = 60
 # Series ticked by default in the scanner's universe filter.
 SCAN_DEFAULT_SERIES: tuple[str, ...] = ("EQ",)
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).

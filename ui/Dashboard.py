@@ -27,6 +27,7 @@ logger = logging.getLogger("ui.dashboard")
 import streamlit as st
 
 from src.conditions import ConditionError
+from src.conditions.scan import ScanTimeLimitError
 from ui import data as ui_data
 from ui.components.condition_panel import ScanRequest, render_condition_panel
 from ui.components.results_view import apply_universe, render_results, results_table
@@ -58,8 +59,12 @@ def render_results_area(request: ScanRequest | None) -> None:
             )
         return
 
-    with st.spinner("Scanning every stock, one batch at a time…"):
-        result = ui_data.run_scan(request.condition)
+    try:
+        with st.spinner("Scanning every stock, one batch at a time…"):
+            result = ui_data.run_scan(request.condition)
+    except ScanTimeLimitError as exc:
+        st.warning(str(exc), icon=":material/timer_off:")
+        return
     shown = results_table(
         apply_universe(result["rows"], request.series, request.min_market_cap_crore),
         result["values"],

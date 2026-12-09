@@ -101,7 +101,9 @@ page without updating. Pick a saved condition (the entry condition of each strat
 `strategies/library/`) or paste a condition tree as JSON, tick the parts to use, choose the series
 and a minimum market cap, and press **Run scan**: the page lists the stocks that match on the newest
 day; select one for its latest values and which parts it passed. The page never writes data, never
-opens MySQL and reads nothing from the cache until a scan runs.
+opens MySQL and reads nothing from the cache until a scan runs. A scan that takes longer than
+`SCAN_TIME_LIMIT_SECONDS` (120 s, in `config/settings.py`) is stopped with a message asking for a
+simpler condition.
 
 On a server, `scripts/nightly_update.sh` runs the update and then `--data-health`, and exits with the
 failed step's code. It pings `HEALTHCHECK_URL` (healthchecks.io) when all passed, and on a failure

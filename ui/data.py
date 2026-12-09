@@ -7,7 +7,11 @@ rebuilds the cache: ``python run_pipeline.py --update`` (or ``--refresh-cache``)
 Memory (1 GB server): nothing here reads the whole cache at once. A scan streams the cache one
 batch of whole stocks at a time and keeps only the matches; the stock detail reads one stock.
 Results are remembered by Streamlit and forgotten as soon as the cache file changes (the token
-below), so there is no time limit that would make the same work run again.
+below), so they never expire on a timer and the same work never runs again for nothing.
+
+A scan on the page has a time limit (``settings.SCAN_TIME_LIMIT_SECONDS``, never below
+``SCAN_TIME_LIMIT_MIN_SECONDS``). A stopped scan raises ``ScanTimeLimitError`` out of the
+remembered function, so Streamlit never remembers it and the page shows why it stopped.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from config import settings
 from src.computation import cache_reader
 from src.computation.indicators.resolver import IndicatorSpec, ind
 from src.conditions import ConditionError, Node, condition_to_dict, parse_condition
-from src.conditions.scan import ScanResult, explain, scan, value_parts
+from src.conditions.scan import ScanResult, ScanTimeLimitError, explain, scan, value_parts
 from src.strategies.spec import StrategySpec
 
 logger = logging.getLogger(__name__)
@@ -95,6 +99,19 @@ def saved_scans() -> dict[str, Node]:
     return scans
 
 
+def scan_time_limit() -> float:
+    """The page's time limit per scan in seconds, read from settings when a scan runs."""
+    limit = float(settings.SCAN_TIME_LIMIT_SECONDS)
+    if limit < settings.SCAN_TIME_LIMIT_MIN_SECONDS:
+        logger.warning(
+            "SCAN_TIME_LIMIT_SECONDS=%g is below the minimum; using %g s",
+            limit,
+            settings.SCAN_TIME_LIMIT_MIN_SECONDS,
+        )
+        return float(settings.SCAN_TIME_LIMIT_MIN_SECONDS)
+    return limit
+
+
 def condition_key(condition: Node) -> str:
     """The condition as sorted JSON text: the same tree always gives the same cache key."""
     return json.dumps(condition_to_dict(condition), sort_keys=True)
@@ -102,7 +119,10 @@ def condition_key(condition: Node) -> str:
 
 @st.cache_data(max_entries=settings.SCAN_CACHE_ENTRIES, show_spinner=False)
 def _scan_cached(condition_json: str, cache_token: tuple[float, str]) -> dict[str, Any]:
-    """Scan the newest day with one condition; remembered until the cache file changes."""
+    """Scan the newest day with one condition; remembered until the cache file changes.
+
+    A scan that runs past the time limit raises ``ScanTimeLimitError``: Streamlit does not
+    remember a call that raised, so a stopped scan is never cached."""
     del cache_token  # only part of the key: a new cache file means a new answer
     condition = parse_condition(json.loads(condition_json))
     day = cache_reader.latest_day()
@@ -110,8 +130,20 @@ def _scan_cached(condition_json: str, cache_token: tuple[float, str]) -> dict[st
         return {"rows": pd.DataFrame(), "stocks": 0, "seconds": 0.0, "day": None, "values": []}
     values = {CHANGE_1D: _CHANGE_1D_PART}
     values.update(value_parts(condition, limit=settings.SCAN_VALUE_COLUMNS_MAX))
+    limit = scan_time_limit()
     with _SCAN_LOCK:
-        result: ScanResult = scan(condition, on_day=day, values=values)
+        try:
+            result: ScanResult = scan(
+                condition, on_day=day, values=values, time_limit_seconds=limit
+            )
+        except ScanTimeLimitError as exc:
+            logger.warning(
+                "Scan stopped at the time limit: %.1f s, %d stocks checked, condition %s",
+                exc.seconds,
+                exc.stocks_scanned,
+                condition_json,
+            )
+            raise
     logger.info(
         "Scan: %d matches of %d stocks in %.1f s",
         len(result.rows),
@@ -129,7 +161,8 @@ def _scan_cached(condition_json: str, cache_token: tuple[float, str]) -> dict[st
 
 def run_scan(condition: Node) -> dict[str, Any]:
     """Matches of ``condition`` on the newest day: ``rows``, ``stocks``, ``seconds``, ``day``,
-    ``values`` (the names of the value columns in ``rows``)."""
+    ``values`` (the names of the value columns in ``rows``). Raises ``ScanTimeLimitError``
+    when the scan ran past the time limit (nothing is remembered then)."""
     return _scan_cached(condition_key(condition), get_cache_invalidation_token())
 
 

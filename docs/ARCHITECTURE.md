@@ -212,7 +212,8 @@ Measured on 9 Dec 2026 ([decision 32](DECISIONS.md#32-the-server-is-tuned-for-1-
 
 The page and the nightly job may run together: the page is protected from reclaim up to 150 MB and
 limited to 650 MB; the nightly job runs at lower CPU and disk priority and has no memory cap (a cap
-would only push it into swap). Scans run one at a time. Deploy a merged pull request as described in
+would only push it into swap). Scans run one at a time and stop after `SCAN_TIME_LIMIT_SECONDS`
+(120 s). Deploy a merged pull request as described in
 [`deploy/README.md`](../deploy/README.md) (about 15 s of downtime).
 
 ## 10. Security model

@@ -32,6 +32,9 @@ matches, so memory stays at one batch whatever the indicator or its numbers. A o
 (`rows_needed(node)` in `src/conditions/history.py`): SMA 50 needs 50 rows, max(high, 252) one
 day ago 253, EMA 20 230 (enough for older rows to weigh less than `SCAN_HISTORY_TOLERANCE`). A
 new indicator must be added to `history.py`; until then a scan reads its whole history.
+`time_limit_seconds=` stops a scan between batches once that many seconds have passed and raises
+`ScanTimeLimitError` (no partial answer); the default is no limit. The scanner page passes
+`SCAN_TIME_LIMIT_SECONDS` (120 s); the CLI and scans over every day pass nothing.
 
 ```python
 from src.conditions.scan import scan, explain, value_parts

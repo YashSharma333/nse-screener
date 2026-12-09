@@ -14,6 +14,11 @@ to the day, as many as the condition's longest look-back needs (``history.rows_n
 is about half the cache for the usual swing conditions. A part repeated in a condition is
 computed once per batch.
 
+A scan can be given a time limit (the scanner page passes ``settings.SCAN_TIME_LIMIT_SECONDS``).
+The clock is checked between batches, with no threads or signals: once the limit has passed, the
+scan stops before the next batch and raises ``ScanTimeLimitError`` instead of returning a partial
+answer. Without a limit (the default: the CLI and scans over every day) it always finishes.
+
 ``explain(condition, history)`` says, for one stock's last row, which top-level parts are true
 and the numbers on each side, for the "why it matched" panel.
 """
@@ -47,18 +52,36 @@ class ScanResult:
     value_columns: list[str] = field(default_factory=list)
 
 
+class ScanTimeLimitError(Exception):
+    """A scan ran past its time limit and was stopped between two batches (no partial answer)."""
+
+    def __init__(self, limit_seconds: float, seconds: float, stocks_scanned: int) -> None:
+        self.limit_seconds = limit_seconds
+        self.seconds = seconds
+        self.stocks_scanned = stocks_scanned
+        super().__init__(
+            f"This scan was stopped after {seconds:.0f} s (the time limit is "
+            f"{limit_seconds:g} s) with {stocks_scanned:,} stocks checked, so it has no result. "
+            "Simplify the condition (fewer parts, or shorter look-backs than EMA 200) "
+            "and run it again."
+        )
+
+
 def scan(
     condition: Node,
     *,
     on_day: date | None = None,
     values: Mapping[str, Node] | None = None,
     benchmarks: pd.DataFrame | None = None,
+    time_limit_seconds: float | None = None,
 ) -> ScanResult:
     """Rows where ``condition`` is true, read and evaluated one batch of whole stocks at a time.
 
     ``on_day``: keep only that day (None keeps every true stock-day). ``values``: extra number
     parts to show next to each match, as ``{"column name": part}``; they are computed on the
     same batch, so they cost no extra read. Empty rows when the cache is missing.
+    ``time_limit_seconds``: stop with ``ScanTimeLimitError`` when a new batch would start after
+    this many seconds (None: no limit). A scan whose last batch ends late still returns.
     """
     started = time.perf_counter()
     values = dict(values or {})
@@ -75,6 +98,11 @@ def scan(
     stocks = 0
     batches = cache_reader.iter_stock_batches(columns=columns, until=on_day, last_rows=last_rows)
     for batch in batches:
+        # The clock is checked before each batch after the first, so a scan that has read its
+        # last batch is never stopped.
+        elapsed = time.perf_counter() - started
+        if time_limit_seconds is not None and stocks and elapsed > time_limit_seconds:
+            raise ScanTimeLimitError(time_limit_seconds, elapsed, stocks)
         stocks += batch["symbol"].nunique()
         memo: dict[str, pd.Series] = {}  # parts shared by the condition and the value columns
         mask = evaluate(condition, batch, benchmarks, memo)
