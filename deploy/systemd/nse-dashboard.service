@@ -1,0 +1,15 @@
+[Unit]
+Description=NSE screener Streamlit dashboard
+After=mysql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nse
+WorkingDirectory=/home/nse/nse-screener
+ExecStart=/home/nse/nse-screener/.venv/bin/streamlit run ui/Dashboard.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -8,6 +8,10 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- `deploy/`: the server's systemd units and their memory and priority settings, the zram and swap
+  settings, MySQL's configuration, an nginx template and step-by-step notes to rebuild the server
+  and deploy a merged pull request (decision 32).
+- README: developing on a laptop against a copy of the server's cache, within the server's limits.
 - Scanner page replaces the Dashboard: pick a saved condition (or paste one as JSON), tick its
   parts, choose All/Any and a universe (series, minimum market cap in ₹ crore), run it on the
   newest day, select a match for its latest values and why it matched. Opening the page reads no
@@ -18,6 +22,9 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors.
 
 ### Changed
+- Server (applied on 9 Dec 2026, decision 32): zram compressed swap with matching swap settings,
+  MySQL buffer pool 128 MB to 64 MB, memory limits and a 10 s stop limit for the scanner page, lower
+  CPU and disk priority for the nightly job, gzip in nginx. Database backed up first.
 - "Run scan" is about 2–4× faster (13–28 s down to about 6–7 s per saved scan on the server), with
   the same matches and values: a one-day scan reads only each stock's newest rows that its longest
   look-back needs (`src/conditions/history.py`, setting `SCAN_HISTORY_TOLERANCE`); a part repeated

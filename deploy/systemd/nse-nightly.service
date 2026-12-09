@@ -1,0 +1,11 @@
+[Unit]
+Description=NSE nightly update and health check
+After=mysql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nse
+WorkingDirectory=/home/nse/nse-screener
+ExecStart=/bin/bash scripts/nightly_update.sh
+TimeoutStartSec=2h

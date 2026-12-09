@@ -1,0 +1,54 @@
+# nginx in front of the scanner page (Streamlit on 127.0.0.1:8501). A template: replace
+# example.com and the certificate paths, save as /etc/nginx/sites-available/<name>, link it into
+# sites-enabled, then: sudo nginx -t && sudo systemctl reload nginx
+#
+# Compression lives in /etc/nginx/nginx.conf (http block). Ubuntu ships these lines commented out;
+# turn them on, or the page's main script travels as 443 KB instead of 136 KB:
+#
+#     gzip on;
+#     gzip_vary on;
+#     gzip_proxied any;          # Streamlit's files arrive through proxy_pass
+#     gzip_comp_level 5;
+#     gzip_types text/plain text/css application/json application/javascript text/javascript image/svg+xml;
+
+# Keep the scanner out of search engines.
+map $host $site_noindex {
+        default                 "";
+        scanner.example.com     "noindex, nofollow, noarchive";
+}
+
+server {
+        listen 80 default_server;
+        listen [::]:80 default_server;
+        server_name scanner.example.com;
+        return 301 https://$host$request_uri;
+}
+
+server {
+        listen 443 ssl http2 default_server;
+        listen [::]:443 ssl http2 default_server;
+        server_name scanner.example.com;
+
+        ssl_certificate     /etc/nginx/certs/example-fullchain.pem;
+        ssl_certificate_key /etc/nginx/certs/example-privkey.key;
+
+        add_header X-Robots-Tag $site_noindex always;
+
+        location = /robots.txt {
+                default_type text/plain;
+                return 200 "User-agent: *\nDisallow: /\n";
+        }
+
+        location / {
+                proxy_pass http://127.0.0.1:8501;
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                # WebSocket: Streamlit keeps one open per browser tab.
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection "upgrade";
+                proxy_read_timeout 86400;
+        }
+}

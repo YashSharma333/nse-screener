@@ -6,7 +6,7 @@ when in [CHANGELOG.md](../CHANGELOG.md). The backlog of smaller items is the lis
 [open GitHub issues](https://github.com/YashSharma333/nse-screener/issues); this file names only the
 ones that block a phase.
 
-**Last updated:** 8 Dec 2026.
+**Last updated:** 9 Dec 2026.
 
 ## Status now
 
@@ -16,14 +16,16 @@ ones that block a phase.
 | Cleanup programme (CL-00 to CL-43) | Done (30 Nov 2026). |
 | Adjusted-price accuracy | Done: rights formula for every rights issue, 96 demergers and other special cases as reviewed overrides (PRs #184 to #186). |
 | N-1 Database decision | Done: MySQL stays ([decision 20](DECISIONS.md#20-keep-mysql)). |
-| N-2 Server | In progress: the server is staged (data restored and current, data health PASS), alerts work, the nightly timer is live. Left: see below. |
+| N-2 Server | In progress: data restored and current (data health PASS), alerts work, the nightly timer is live, the scanner page is live behind nginx, memory tuned for 1 GB (decision 32) and every configuration file is in `deploy/`. Left: see below. |
+| Scanner page | Live: scanner-first page (decision 30); one-day scans read only the history they need, about 6–14 s on the server (decision 31). |
 | Backtest engine | Not started. |
 
 ## Next, in order
 
 | # | Work | Depends on | Notes |
 |---|---|---|---|
-| N-2 | **Finish the server**: deploy files in the repo (`deploy/`: systemd units, install notes), daily server backup including the holiday files, two green nights, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done) | [decisions 22 to 24](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
+| N-2 | **Finish the server**: a reboot test (zram, swap and service settings come back), two green nights with the new priorities (`journalctl -u nse-nightly`), a daily server backup including the holiday files, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done), `deploy/` (done) | [decisions 22 to 24, 32](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
+| N-2b | **Scanner follow-ups**: a time limit per scan (decision 27); run the saved scans right after the nightly update so they open instantly; reuse the indicator columns the cache already stores | — | small; each its own PR |
 | N-3 | **API and new frontend**: FastAPI JSON API (read-only, one scan at a time), Next.js static export with TradingView Lightweight Charts (screener table, stock chart, saved-condition scans), public tunnel in front; then remove Streamlit | one green night | [decisions 26, 27](DECISIONS.md#26-nextjs-static-export-over-a-fastapi-json-api) |
 | N-4 | VWAP indicators: rolling N-day VWAP from typical price x volume (no new data) or exact daily VWAP (needs traded value: new column, migration, re-download) | when asked | |
 | P4 | History backend, run-parameter recording, reconciliation with the maintainer's Chartink history, look-ahead and determinism tests, RS Rating (1 to 99) and more benchmarks | N-2 | acceptance = the Chartink scan (ENGINE_REFERENCE) |
@@ -44,8 +46,12 @@ ones that block a phase.
    (#106, #144).
 4. **Single disk:** all backups are on the server's disk until VM-level protection is chosen
    ([decision 24](DECISIONS.md#24-backups-stay-on-the-server)).
-5. **Memory on the server:** about 525 MB is free; the cache build needs about 360 MB, so the web
-   app must pause during the nightly job.
-6. **Technical debt with issues:** INSERT IGNORE fallback hides data errors (#170), cache builder
+5. **Memory on the server:** 1 GB of RAM. The nightly job peaks near 700 MB and leans on swap
+   (zram first, then the network swapfile); the page is protected and limited (decision 32). New
+   features must stream the cache in batches and be measured on the server, not only on a laptop.
+6. **Chartink differences:** on 8 Dec 2026 a scan matched 23 of Chartink's 24 stocks. CCAVENUE
+   failed by a wide margin on our prices (close 123.76, SMA 200 148.99): its price history should be
+   checked against NSE.
+7. **Technical debt with issues:** INSERT IGNORE fallback hides data errors (#170), cache builder
    layering (#172), full-table scans in adjusted prices (#167) and
    MCP dates one day early (#44).
