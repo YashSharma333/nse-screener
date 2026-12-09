@@ -44,6 +44,11 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
   (why), `docs/ROADMAP.md` (status and next) and this changelog replace
   `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules.
 
+### Fixed
+- Nightly health check lost its MySQL connection mid-query (9 Dec 2026): the job runs at low
+  priority and can pause in swap for over a minute, and MySQL drops a client that stops reading
+  for `net_write_timeout` (60 s). `deploy/mysql/zz-nse.cnf` now sets 600 s.
+
 ## December 2026
 
 ### Added
