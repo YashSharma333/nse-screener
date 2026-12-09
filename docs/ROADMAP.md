@@ -49,9 +49,11 @@ ones that block a phase.
 5. **Memory on the server:** 1 GB of RAM. The nightly job peaks near 700 MB and leans on swap
    (zram first, then the network swapfile); the page is protected and limited (decision 32). New
    features must stream the cache in batches and be measured on the server, not only on a laptop.
-6. **Chartink differences:** on 8 Dec 2026 a scan matched 23 of Chartink's 24 stocks. CCAVENUE
-   failed by a wide margin on our prices (close 123.76, SMA 200 148.99): its price history should be
-   checked against NSE.
+6. **Chartink differences:** on 8 Dec 2026 a scan matched 23 of Chartink's 24 stocks. The 24th,
+   CCAVENUE, is a Chartink error: it did not adjust the 1:10 share consolidation of 13 Oct 2026, so
+   its averages mix ~₹14 and ~₹130 prices (its SMA 50 showed 92.32). Our adjusted prices match
+   Zerodha's chart to the paisa (SMA 200, SMA 50, EMA 10/20, volume SMA 21). Expect Chartink to
+   differ for a while after any consolidation, split or bonus; Zerodha is the better reference.
 7. **Technical debt with issues:** INSERT IGNORE fallback hides data errors (#170), cache builder
    layering (#172), full-table scans in adjusted prices (#167) and
    MCP dates one day early (#44).
