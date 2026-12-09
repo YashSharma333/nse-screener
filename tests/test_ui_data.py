@@ -1,9 +1,8 @@
-"""Tests for ui/data.py: the read-only, Streamlit-cached data layer (F5, CL-06)."""
+"""Tests for ui/data.py: the read-only, Streamlit-cached data layer of the scanner page."""
 
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -11,10 +10,22 @@ import pytest
 import streamlit as st
 
 from config import settings
-from src.computation import cache_reader
 from src.computation.indicators.resolver import ind
+from src.conditions import parse_condition
+from src.conditions import scan as scan_module
 from src.db.data_service import compute_market_indicators
 from ui import data as ui_data
+
+LIBRARY = Path(__file__).resolve().parent.parent / "strategies" / "library"
+
+ABOVE_SMA_50 = parse_condition(
+    {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "indicator", "name": "sma", "params": {"length": 50}},
+    }
+)
 
 
 @pytest.fixture(autouse=True)
@@ -33,108 +44,161 @@ def cache_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     return parquet_file, parquet_file.with_suffix(".meta.json")
 
 
+def _built_cache(parquet_file: Path, days: int = 300) -> pd.DataFrame:
+    """A real cache for two stocks written by the real builder function.
+
+    AAA rises every day (close above its SMA 50); BBB falls (close below it).
+    """
+    rows = [
+        {
+            "symbol": symbol,
+            "date": day.date(),
+            "series": "EQ" if symbol == "AAA" else "SM",
+            "open": price,
+            "high": price + 1.0,
+            "low": price - 1.0,
+            "close": price,
+            "volume": 1000.0 + i,
+            "market_cap": 5e10,
+        }
+        for symbol, step in (("AAA", 1.0), ("BBB", -0.1))
+        for i, day in enumerate(pd.bdate_range("2025-01-01", periods=days))
+        for price in [100.0 + step * i]
+    ]
+    built = compute_market_indicators(pd.DataFrame(rows))
+    built.to_parquet(parquet_file, index=False)
+    parquet_file.with_suffix(".meta.json").write_text(
+        json.dumps({"db_max_date": built["date"].max().isoformat()})
+    )
+    return built
+
+
 def test_cache_invalidation_token_computation(cache_files: tuple[Path, Path]) -> None:
     parquet_file, meta_file = cache_files
 
-    # Missing files return (0.0, "missing")
     mtime, meta_hash = ui_data.get_cache_invalidation_token()
     assert mtime == 0.0
     assert meta_hash == "missing"
 
-    # Create parquet and meta files
     parquet_file.write_text("fake parquet data")
     meta_file.write_text(json.dumps({"version": 2, "rows": 100}))
-
     mtime_1, hash_1 = ui_data.get_cache_invalidation_token()
     assert mtime_1 > 0.0
     assert len(hash_1) == 64  # SHA256 length
 
-    # Changing meta file changes the hash
     meta_file.write_text(json.dumps({"version": 2, "rows": 200}))
     _mtime_2, hash_2 = ui_data.get_cache_invalidation_token()
     assert hash_2 != hash_1
 
 
-def test_snapshot_is_remembered_until_the_cache_file_changes(
+def test_data_date_reads_only_the_meta_file(cache_files: tuple[Path, Path]) -> None:
+    parquet_file, meta_file = cache_files
+    assert ui_data.get_data_date() is None  # no cache yet
+
+    parquet_file.write_text("not read")
+    meta_file.write_text(json.dumps({"db_max_date": "2026-12-07"}))
+
+    assert ui_data.get_data_date() == "2026-12-07"
+
+
+def test_saved_scans_are_the_library_entry_conditions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "STRATEGY_LIBRARY_DIR", LIBRARY)
+
+    scans = ui_data.saved_scans()
+
+    assert "Swing Volume ATR Trailing" in scans
+    assert all(node.kind == "true/false" for node in scans.values())
+
+
+def test_a_broken_strategy_file_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "broken.json").write_text("{not json")
+    monkeypatch.setattr(settings, "STRATEGY_LIBRARY_DIR", tmp_path)
+
+    assert ui_data.saved_scans() == {}
+
+
+def test_scan_finds_the_matches_of_the_newest_day(cache_files: tuple[Path, Path]) -> None:
+    parquet_file, _meta = cache_files
+    built = _built_cache(parquet_file)
+    names_before = list(built.columns)
+
+    result = ui_data.run_scan(ABOVE_SMA_50)
+
+    assert list(result["rows"]["symbol"]) == ["AAA"]
+    assert result["stocks"] == 2
+    assert str(result["day"]) == built["date"].max().isoformat()
+    assert result["values"] == [ui_data.CHANGE_1D, "SMA(close, 50)"]
+    row = result["rows"].iloc[0]
+    assert row[ui_data.CHANGE_1D] == pytest.approx((399.0 / 398.0 - 1) * 100)
+    assert row["SMA(close, 50)"] == pytest.approx(sum(range(350, 400)) / 50)
+    assert list(pd.read_parquet(parquet_file).columns) == names_before  # nothing was written
+
+
+def test_scan_is_remembered_until_the_cache_file_changes(
     cache_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     parquet_file, meta_file = cache_files
-    parquet_file.write_text("initial")
-    meta_file.write_text(json.dumps({"v": 1}))
+    _built_cache(parquet_file)
+    calls: list[int] = []
+    real_scan = scan_module.scan
 
-    reads = []
+    def counting_scan(*args, **kwargs):
+        calls.append(1)
+        return real_scan(*args, **kwargs)
 
-    def fake_read_snapshot() -> tuple[pd.DataFrame, str]:
-        reads.append(1)
-        return pd.DataFrame([{"symbol": "TCS", "close": 3500.0}]), "ok"
+    monkeypatch.setattr(ui_data, "scan", counting_scan)
 
-    monkeypatch.setattr(cache_reader, "read_snapshot", fake_read_snapshot)
+    ui_data.run_scan(ABOVE_SMA_50)
+    ui_data.run_scan(ABOVE_SMA_50)
+    assert len(calls) == 1  # the second call is remembered: no time limit throws it away
 
-    assert not ui_data.get_snapshot()["snapshot"].empty
-    assert len(reads) == 1
-
-    # Second call with the same files uses the remembered result
-    assert ui_data.get_snapshot()["snapshot"].iloc[0]["symbol"] == "TCS"
-    assert len(reads) == 1  # not read again
-
-    # Modify the meta file -> cache token changes -> read again
-    meta_file.write_text(json.dumps({"v": 2}))
-    assert ui_data.get_snapshot()["snapshot"].iloc[0]["symbol"] == "TCS"
-    assert len(reads) == 2  # invalidation fired
+    meta_file.write_text(meta_file.read_text().replace("}", ', "rows": 1}'))
+    ui_data.run_scan(ABOVE_SMA_50)
+    assert len(calls) == 2  # a new cache file means a new answer
 
 
-def test_empty_snapshot_is_not_kept_for_the_cache_ttl(
-    cache_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+def test_scan_without_a_cache_is_empty(cache_files: tuple[Path, Path]) -> None:
+    result = ui_data.run_scan(ABOVE_SMA_50)
+
+    assert result["rows"].empty
+    assert result["day"] is None
+
+
+def test_stock_history_covers_only_that_stock_with_the_detail_columns(
+    cache_files: tuple[Path, Path],
 ) -> None:
-    """An empty result (update still writing the file) must be retried on the next run."""
-    parquet_file, meta_file = cache_files
-    parquet_file.write_text("x")
-    meta_file.write_text(json.dumps({"v": "empty-retry"}))
+    parquet_file, _meta = cache_files
+    _built_cache(parquet_file)
 
-    answers = iter(
-        [
-            (pd.DataFrame(), "no cache"),
-            (pd.DataFrame([{"symbol": "TCS", "close": 3500.0}]), "ok"),
-        ]
-    )
-    monkeypatch.setattr(cache_reader, "read_snapshot", lambda: next(answers))
+    history = ui_data.get_stock_history("BBB")
 
-    assert ui_data.get_snapshot()["snapshot"].empty
-    # Same files, same token: a remembered empty result would be returned again.
-    assert not ui_data.get_snapshot()["snapshot"].empty
+    assert set(history["symbol"]) == {"BBB"}
+    assert {spec.column for spec in ui_data.DETAIL_INDICATORS} <= set(history.columns)
+    lines = ui_data.explain_match(ABOVE_SMA_50, history)
+    assert lines == [
+        {
+            "text": "close > SMA(close, 50)",
+            "passed": False,
+            "left": pytest.approx(100.0 - 0.1 * 299),
+            "right": pytest.approx(sum(100.0 - 0.1 * i for i in range(250, 300)) / 50),
+        }
+    ]
 
 
-def test_snapshot_reports_the_data_date_and_drops_cap_bucket(
-    cache_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+def test_symbol_indicators_come_from_the_cache_and_cover_only_that_symbol(
+    cache_files: tuple[Path, Path],
 ) -> None:
-    """The UI shows market cap (no cap bucket) and the date from indicators.meta.json (D11)."""
-    parquet_file, meta_file = cache_files
-    parquet_file.write_text("x")
-    meta_file.write_text(json.dumps({"db_max_date": "2026-11-20"}))
-    fake_snapshot = pd.DataFrame(
-        [
-            {
-                "symbol": "INFY",
-                "date": date(2026, 11, 20),
-                "close": 1850.0,
-                "market_cap": 750_000_000_000.0,
-                "cap_bucket": "largecap",
-                "index_name": "NIFTY 100",
-            }
-        ]
-    )
-    monkeypatch.setattr(cache_reader, "read_snapshot", lambda: (fake_snapshot, "ok"))
+    parquet_file, _meta = cache_files
+    _built_cache(parquet_file)
 
-    result = ui_data.get_snapshot()
+    result = ui_data.get_symbol_indicators("BBB", (ind("rsi", length=9), ind("sma", length=50)))
 
-    assert "market_cap" in result["snapshot"].columns
-    assert "cap_bucket" not in result["snapshot"].columns
-    assert "index_name" not in result["snapshot"].columns
-    assert result["as_of"] == "2026-11-20"
+    assert set(result["symbol"]) == {"BBB"}
+    assert {"rsi_close_9", "sma_close_50"} <= set(result.columns)
 
 
-def test_empty_cache_dashboard_shows_the_command_and_has_no_button() -> None:
-    """An empty dashboard only tells the user what to run; it starts nothing (CL-06/CL-07)."""
+def test_empty_cache_page_shows_the_command_and_has_no_button() -> None:
+    """An empty page only tells the user what to run; it starts nothing (CL-06/CL-07)."""
     from streamlit.testing.v1 import AppTest
 
     from config.settings import PROJECT_ROOT
@@ -148,58 +212,3 @@ def test_empty_cache_dashboard_shows_the_command_and_has_no_button() -> None:
         for info in at.info
     )
     assert len(at.button) == 0
-
-
-def _built_cache(parquet_file: Path, days: int = 300) -> pd.DataFrame:
-    """A real cache for two stocks written by the real builder function."""
-    rows = [
-        {
-            "symbol": symbol,
-            "date": day.date(),
-            "series": "EQ",
-            "open": 100.0 + i,
-            "high": 101.0 + i,
-            "low": 99.0 + i,
-            "close": 100.0 + i,
-            "volume": 1000.0 + i,
-            "market_cap": 1e9,
-        }
-        for symbol in ("AAA", "BBB")
-        for i, day in enumerate(pd.bdate_range("2025-01-01", periods=days))
-    ]
-    built = compute_market_indicators(pd.DataFrame(rows))
-    built.to_parquet(parquet_file, index=False)
-    parquet_file.with_suffix(".meta.json").write_text(
-        json.dumps({"db_max_date": built["date"].max().isoformat()})
-    )
-    return built
-
-
-def test_snapshot_gets_the_dashboard_columns_that_are_not_saved(
-    cache_files: tuple[Path, Path],
-) -> None:
-    parquet_file, _meta = cache_files
-    built = _built_cache(parquet_file)
-    names_before = list(built.columns)
-
-    snapshot = ui_data.get_snapshot()["snapshot"]
-
-    assert len(snapshot) == 2  # one row per stock, the newest day
-    row = snapshot[snapshot["symbol"] == "AAA"].iloc[0]
-    assert row["percent_change_close_1"] == pytest.approx((399.0 / 398.0 - 1) * 100)  # computed
-    assert row["sma_close_50"] > 0  # read from the cache
-    assert row["pct_from_52w_high"] == pytest.approx(0.0)  # yesterday's high was 399
-    assert row["vol_multiple"] == pytest.approx(1299.0 / (sum(range(1279, 1299)) / 20))
-    assert list(pd.read_parquet(parquet_file).columns) == names_before  # nothing was written
-
-
-def test_symbol_indicators_come_from_the_cache_and_cover_only_that_symbol(
-    cache_files: tuple[Path, Path],
-) -> None:
-    parquet_file, _meta = cache_files
-    _built_cache(parquet_file)
-
-    result = ui_data.get_symbol_indicators("BBB", [ind("rsi", length=9), ind("sma", length=50)])
-
-    assert set(result["symbol"]) == {"BBB"}
-    assert {"rsi_close_9", "sma_close_50"} <= set(result.columns)

@@ -7,7 +7,23 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
 
+### Added
+- Scanner page replaces the Dashboard: pick a saved condition (or paste one as JSON), tick its
+  parts, choose All/Any and a universe (series, minimum market cap in ₹ crore), run it on the
+  newest day, select a match for its latest values and why it matched. Opening the page reads no
+  Parquet; a scan reads the cache one batch of whole stocks at a time (peak about 165 MB for the
+  whole process instead of over 500 MB). Fixes #168.
+- `src/conditions/scan.py` (`scan`, `explain`, `value_parts`) and `src/conditions/describe.py`;
+  `cache_reader.iter_stock_batches`, `latest_day` and `saved_columns`.
+- `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors.
+
 ### Changed
+- `cache_reader.load_with_indicators` and `python -m src.strategies.cli signals` stream the cache
+  batch by batch instead of loading every stock at once.
+- Rolling windows, shifts and the WMA use one pass over the whole column when each stock's rows
+  are together (they always are in the cache), instead of a pandas groupby per call: same
+  numbers, several times faster.
+- Removed the old Dashboard table, KPI tiles, column presets and the terminal CSS theme.
 - Project documents split by purpose: `docs/ARCHITECTURE.md` (how it works), `docs/DECISIONS.md`
   (why), `docs/ROADMAP.md` (status and next) and this changelog replace
   `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules.

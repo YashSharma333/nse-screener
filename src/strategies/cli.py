@@ -17,18 +17,16 @@ import argparse
 import sys
 from pathlib import Path
 
-from config.settings import PROJECT_ROOT, setup_logging
+from config import settings
+from config.settings import setup_logging
 from src.computation import cache_reader
-from src.computation.indicators.calculator import atr
+from src.conditions import parse_condition
+from src.conditions.scan import scan
 from src.strategies.risk import initial_stop, position_size, target_price
-from src.strategies.signals import evaluate_entry, to_sparse
 from src.strategies.spec import StrategySpec
 
-STRATEGIES_DIR = PROJECT_ROOT / "strategies" / "library"
-
-# What an entry condition and the ATR stop read. Rolling parts (averages, highs, "N days ago")
-# need every day of the history, not one row per stock.
-HISTORY_COLUMNS = ["open", "high", "low", "close", "volume", "market_cap"]
+# The ATR the stop is sized with, computed next to the entry condition in the same scan.
+ATR_PART = parse_condition({"type": "indicator", "name": "atr", "params": {"length": 14}})
 
 
 def cmd_validate(path: str) -> int:
@@ -75,11 +73,11 @@ def cmd_validate(path: str) -> int:
 
 def cmd_list() -> int:
     """List all available strategies in strategies/library/."""
-    if not STRATEGIES_DIR.exists():
+    if not settings.STRATEGY_LIBRARY_DIR.exists():
         print("No strategies directory found.")
         return 0
 
-    json_files = sorted(STRATEGIES_DIR.glob("*.json"))
+    json_files = sorted(settings.STRATEGY_LIBRARY_DIR.glob("*.json"))
     if not json_files:
         print("No strategy specifications found in strategies/library/.")
         return 0
@@ -129,24 +127,22 @@ def cmd_signals(path: str, equity: float = 500000.0) -> int:
         print(f"Invalid strategy specification: {exc}")
         return 1
 
-    # Entry conditions look back, so read the whole history of every stock.
-    history = cache_reader.read_history(None, columns=HISTORY_COLUMNS)
-    if history.empty:
+    day = cache_reader.latest_day()
+    if day is None:
         print(f"No market data available in the indicator cache. ({cache_reader.NO_CACHE_MESSAGE})")
         return 1
-
-    # The signal is true where the entry condition is true; only the newest day is shown.
-    history = history.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
-    history["signal"] = evaluate_entry(spec.entry, history)
+    values = {}
     if _needs_atr(spec):
         # An ATR stop cannot be sized without the ATR: stop instead of guessing a number.
-        try:
-            history["atr_14"] = atr(history, 14)
-        except KeyError as error:
+        missing = {"high", "low", "close"} - set(cache_reader.saved_columns())
+        if missing:
             raise ValueError(
-                f"The ATR stop needs the high, low and close columns: {error}"
-            ) from error
-    sparse = to_sparse(history[history["date"] == history["date"].max()])
+                f"The ATR stop needs the high, low and close columns: {sorted(missing)}"
+            )
+        values["atr_14"] = ATR_PART
+    # The entry condition is evaluated one batch of whole stocks at a time (low memory); only
+    # the newest day's signals are kept.
+    sparse = scan(spec.entry.condition, on_day=day, values=values).rows
 
     print("=" * 80)
     print(f"STRATEGY SIGNAL RADAR: {spec.name} (v{spec.version})")

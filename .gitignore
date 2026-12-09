@@ -50,7 +50,8 @@ build/
 *.session.sql
 
 # Streamlit
-.streamlit/
+.streamlit/*
+!.streamlit/config.toml
 .coverage
 htmlcov/
 .agents/

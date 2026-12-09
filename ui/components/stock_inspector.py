@@ -15,17 +15,17 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from src.computation.indicators.price_helpers import pct_diff, ratio
 from src.computation.indicators.resolver import ind
-from ui.components.dashboard_helpers import (
-    RSI_14,
-    add_derived_columns,
-)
 
 # The indicator columns the inspector draws or shows; all of them are saved in the cache.
 EMA_20 = ind("ema", length=20)
 SMA_50 = ind("sma", length=50)
 SMA_200 = ind("sma", length=200)
 VOLUME_AVERAGE_20 = ind("sma", source="volume", length=20)
+RSI_14 = ind("rsi", length=14).column
+PRIOR_HIGH_252 = ind("window", source="high", length=252, stat="max", days_ago=1).column
+PRIOR_VOLUME_AVERAGE = ind("sma", source="volume", length=20, days_ago=1).column
 INSPECTOR_INDICATORS = [
     EMA_20,
     SMA_50,
@@ -34,6 +34,21 @@ INSPECTOR_INDICATORS = [
     ind("rsi", length=14),
     ind("window", source="high", length=252, stat="max", days_ago=1),
 ]
+
+
+def add_derived_columns(table: pd.DataFrame) -> pd.DataFrame:
+    """Add ``pct_from_52w_high`` and ``vol_multiple`` from columns the table already has.
+
+    Both compare today with YESTERDAY's value (the same rule the strategies use): the close
+    against the prior-day 252-day high, and the volume against the prior-day 20-day average.
+    A table without the needed columns is returned unchanged.
+    """
+    table = table.copy()
+    if {"close", PRIOR_HIGH_252}.issubset(table.columns):
+        table["pct_from_52w_high"] = pct_diff(table["close"], table[PRIOR_HIGH_252])
+    if {"volume", PRIOR_VOLUME_AVERAGE}.issubset(table.columns):
+        table["vol_multiple"] = ratio(table["volume"], table[PRIOR_VOLUME_AVERAGE])
+    return table
 
 
 def render_stock_inspector(

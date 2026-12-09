@@ -1,0 +1,22 @@
+# Streamlit settings for the scanner page (read from the folder Streamlit is started in).
+# Production-minded defaults for a small (1 GB) server: no source-file watching, no
+# tracebacks shown to visitors, no usage stats.
+
+[server]
+headless = true
+fileWatcherType = "none"
+runOnSave = false
+
+[client]
+showErrorDetails = false
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#2f81f7"
+backgroundColor = "#0e1318"
+secondaryBackgroundColor = "#141b23"
+textColor = "#e6edf3"

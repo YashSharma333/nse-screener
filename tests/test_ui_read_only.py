@@ -16,6 +16,7 @@ import pytest
 import streamlit as st
 
 from config import settings
+from src.conditions import parse_condition
 from src.db import data_service
 from tests.cache_helpers import write_cache
 from ui import data as ui_data
@@ -76,6 +77,17 @@ def test_pipeline_scan_catches_a_forbidden_import(tmp_path: Path) -> None:
     assert any("run_daily_update" in module for module in seen)
 
 
+# Every stock with a price matches, so a scan returns the newest day of every stock.
+CLOSE_ABOVE_0 = parse_condition(
+    {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "number", "value": 0},
+    }
+)
+
+
 def _write_cache(days: list[date], db_max_date: str) -> Path:
     """Write a small real cache (date32 dates) at the sandboxed default path."""
     rows = [
@@ -124,10 +136,10 @@ def test_stale_cache_is_not_rebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(data_service, "_build_cache_in_batches", _explode)
     monkeypatch.setattr(data_service, "_write_meta", _explode)
 
-    result = ui_data.get_snapshot()
+    result = ui_data.run_scan(CLOSE_ABOVE_0)
 
-    assert set(result["snapshot"]["symbol"]) == {"AAA", "BBB"}
-    assert set(result["snapshot"]["date"]) == {date(2026, 11, 20)}
+    assert set(result["rows"]["symbol"]) == {"AAA", "BBB"}
+    assert set(result["rows"]["date"]) == {date(2026, 11, 20)}
     assert cache_path.read_bytes() == parquet_before
     assert meta_path.read_bytes() == meta_before
 
@@ -140,8 +152,8 @@ def test_missing_cache_is_not_built_and_says_what_to_run(monkeypatch: pytest.Mon
     monkeypatch.setattr(data_service, "_build_cache_in_batches", _explode)
     monkeypatch.setattr(data_service, "_write_meta", _explode)
 
-    result = ui_data.get_snapshot()
+    result = ui_data.run_scan(CLOSE_ABOVE_0)
 
-    assert result["snapshot"].empty
-    assert "python run_pipeline.py --update" in result["message"]
+    assert result["rows"].empty
+    assert ui_data.get_data_date() is None  # the page then shows the "run --update" prompt
     assert not cache_path.exists()

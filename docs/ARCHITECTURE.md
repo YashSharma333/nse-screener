@@ -57,7 +57,7 @@ NSE archives: Bhavcopy (two formats), PR bundles (market cap), EQUITY_L and SME_
   src/conditions/ (condition trees)  ->  src/strategies/ (StrategySpec, signals, risk, costs)
         |                                  -> backtest engine: not built yet
         v
-  ui/  Streamlit dashboard, read-only (to be replaced by FastAPI + Next.js, see ROADMAP)
+  ui/  Streamlit scanner page, read-only (to be replaced by FastAPI + Next.js, see ROADMAP)
 ```
 
 Data flows one way. Readers (the UI, and later the API) read only the Parquet files and never open
@@ -96,7 +96,7 @@ alert when either fails (section 8).
 | `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
 | `scripts/` | `data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`, `backup_db.sh`, `nightly_update.sh`, `run_app.sh`, `mcp_*.sh`. |
 | `migrations/versions/` | Alembic 001 to 013 (head `e1f2a3b4c5d6`). |
-| `ui/` | `Dashboard.py`, `data.py`, `components/`. |
+| `ui/` | `Dashboard.py` (the scanner page), `data.py`, `components/` (condition panel, results, stock detail, stock inspector). |
 | `tests/` | Offline tests only (SQLite and `tmp_path`), one file per module. |
 
 ## 5. Data rules
@@ -160,7 +160,11 @@ listed in `.env.example`, never the values.
 - `INDICATORS_SCHEMA_VERSION` (now 7, in `src/computation/indicators/calculator.py`) is bumped
   whenever cached columns or their formulas change.
 - Every shift and rolling window runs inside one stock; a value on day `t` uses data up to the
-  close of `t` only.
+  close of `t` only. Because each stock's rows are together, rolling, shift and WMA run as one pass
+  over the whole column and blank each stock's first rows (`grouped.row_in_stock`).
+- Each Parquet row group holds whole stocks (one build batch). Readers that need many stocks use
+  `cache_reader.iter_stock_batches`, one batch at a time, so the whole cache is never one
+  DataFrame; a scan of every stock peaks at about 165 MB for the whole process.
 
 ## 8. Conditions, strategies and backtests
 
