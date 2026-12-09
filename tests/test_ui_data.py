@@ -13,6 +13,7 @@ from config import settings
 from src.computation.indicators.resolver import ind
 from src.conditions import parse_condition
 from src.conditions import scan as scan_module
+from src.conditions.scan import ScanTimeLimitError
 from src.db.data_service import compute_market_indicators
 from ui import data as ui_data
 
@@ -44,10 +45,13 @@ def cache_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     return parquet_file, parquet_file.with_suffix(".meta.json")
 
 
-def _built_cache(parquet_file: Path, days: int = 300) -> pd.DataFrame:
+def _built_cache(
+    parquet_file: Path, days: int = 300, row_group_size: int | None = None
+) -> pd.DataFrame:
     """A real cache for two stocks written by the real builder function.
 
     AAA rises every day (close above its SMA 50); BBB falls (close below it).
+    ``row_group_size`` splits the file into row groups (so a scan reads several batches).
     """
     rows = [
         {
@@ -66,7 +70,7 @@ def _built_cache(parquet_file: Path, days: int = 300) -> pd.DataFrame:
         for price in [100.0 + step * i]
     ]
     built = compute_market_indicators(pd.DataFrame(rows))
-    built.to_parquet(parquet_file, index=False)
+    built.to_parquet(parquet_file, index=False, row_group_size=row_group_size)
     parquet_file.with_suffix(".meta.json").write_text(
         json.dumps({"db_max_date": built["date"].max().isoformat()})
     )
@@ -150,11 +154,99 @@ def test_scan_is_remembered_until_the_cache_file_changes(
 
     ui_data.run_scan(ABOVE_SMA_50)
     ui_data.run_scan(ABOVE_SMA_50)
-    assert len(calls) == 1  # the second call is remembered: no time limit throws it away
+    assert len(calls) == 1  # the second call is remembered: it never expires on a timer
 
     meta_file.write_text(meta_file.read_text().replace("}", ', "rows": 1}'))
     ui_data.run_scan(ABOVE_SMA_50)
     assert len(calls) == 2  # a new cache file means a new answer
+
+
+def test_the_default_time_limit_leaves_room_for_slow_scans() -> None:
+    """Saved scans take 6-14 s on the server and up to about 25 s under load."""
+    assert settings.SCAN_TIME_LIMIT_SECONDS == 120
+    assert settings.SCAN_TIME_LIMIT_MIN_SECONDS == 60
+    assert settings.SCAN_TIME_LIMIT_SECONDS >= settings.SCAN_TIME_LIMIT_MIN_SECONDS
+
+
+@pytest.mark.parametrize(
+    ("setting", "used"), [(75, 75.0), (30, 60.0)], ids=["as set", "never below the minimum"]
+)
+def test_the_time_limit_setting_is_read_when_the_scan_runs(
+    cache_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, setting: int, used: float
+) -> None:
+    parquet_file, _meta = cache_files
+    _built_cache(parquet_file)
+    limits: list[float | None] = []
+    real_scan = scan_module.scan
+
+    def recording_scan(*args, **kwargs):
+        limits.append(kwargs.get("time_limit_seconds"))
+        return real_scan(*args, **kwargs)
+
+    monkeypatch.setattr(ui_data, "scan", recording_scan)
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_SECONDS", setting)  # after import
+
+    ui_data.run_scan(ABOVE_SMA_50)
+
+    assert limits == [used]
+
+
+def test_a_stopped_scan_says_so_and_is_never_remembered(
+    cache_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parquet_file, _meta = cache_files
+    _built_cache(parquet_file, row_group_size=200)  # two stocks over three row groups
+    monkeypatch.setattr(settings, "CACHE_BATCH_ROWS", 1)  # one row group per batch
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_MIN_SECONDS", 0)
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_SECONDS", 0)
+    calls: list[int] = []
+    real_scan = scan_module.scan
+
+    def counting_scan(*args, **kwargs):
+        calls.append(1)
+        return real_scan(*args, **kwargs)
+
+    monkeypatch.setattr(ui_data, "scan", counting_scan)
+
+    for _ in range(2):
+        with pytest.raises(ScanTimeLimitError, match="This scan was stopped after"):
+            ui_data.run_scan(ABOVE_SMA_50)
+    assert len(calls) == 2  # the stopped scan was not remembered: it ran again
+
+    monkeypatch.setattr(settings, "SCAN_TIME_LIMIT_SECONDS", 120)
+    result = ui_data.run_scan(ABOVE_SMA_50)
+    assert list(result["rows"]["symbol"]) == ["AAA"]
+    assert len(calls) == 3
+
+
+def test_the_library_scans_finish_well_inside_the_default_limit(
+    cache_files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every saved scan runs through the page with the default limit and is not stopped.
+
+    The real cache takes 6-14 s per saved scan (bench.py in the PR); this proves the page path
+    passes the default limit and that the saved scans finish far inside it."""
+    parquet_file, _meta = cache_files
+    _built_cache(parquet_file, row_group_size=200)
+    monkeypatch.setattr(settings, "CACHE_BATCH_ROWS", 1)
+    monkeypatch.setattr(settings, "STRATEGY_LIBRARY_DIR", LIBRARY)
+    limits: list[float | None] = []
+    real_scan = scan_module.scan
+
+    def recording_scan(*args, **kwargs):
+        limits.append(kwargs.get("time_limit_seconds"))
+        return real_scan(*args, **kwargs)
+
+    monkeypatch.setattr(ui_data, "scan", recording_scan)
+    scans = ui_data.saved_scans()
+
+    for condition in scans.values():
+        result = ui_data.run_scan(condition)
+        assert result["stocks"] == 2
+        assert result["seconds"] < settings.SCAN_TIME_LIMIT_SECONDS / 10
+
+    assert len(scans) >= 3
+    assert limits == [120.0] * len(scans)
 
 
 def test_scan_without_a_cache_is_empty(cache_files: tuple[Path, Path]) -> None:

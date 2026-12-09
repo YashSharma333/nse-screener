@@ -17,15 +17,15 @@ ones that block a phase.
 | Adjusted-price accuracy | Done: rights formula for every rights issue, 96 demergers and other special cases as reviewed overrides (PRs #184 to #186). |
 | N-1 Database decision | Done: MySQL stays ([decision 20](DECISIONS.md#20-keep-mysql)). |
 | N-2 Server | In progress: data restored and current (data health PASS), alerts work, the nightly timer is live, the scanner page is live behind nginx, memory tuned for 1 GB (decision 32) and every configuration file is in `deploy/`. Left: see below. |
-| Scanner page | Live: scanner-first page (decision 30); one-day scans read only the history they need, about 6–14 s on the server (decision 31). |
+| Scanner page | Live: scanner-first page (decision 30); one-day scans read only the history they need, about 6–14 s on the server (decision 31); a scan on the page stops after 120 s (decision 27). |
 | Backtest engine | Not started. |
 
 ## Next, in order
 
 | # | Work | Depends on | Notes |
 |---|---|---|---|
-| N-2 | **Finish the server**: a reboot test (zram, swap and service settings come back), two green nights with the new priorities (`journalctl -u nse-nightly`), a daily server backup including the holiday files, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done), `deploy/` (done) | [decisions 22 to 24, 32](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
-| N-2b | **Scanner follow-ups**: a time limit per scan (decision 27); run the saved scans right after the nightly update so they open instantly; reuse the indicator columns the cache already stores | — | small; each its own PR |
+| N-2 | **Finish the server**: a reboot test (done 9 Dec 2026: zram, swap and service settings came back), two green nights with the new priorities (`journalctl -u nse-nightly`), a daily server backup including the holiday files, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done), `deploy/` (done) | [decisions 22 to 24, 32](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
+| N-2b | **Scanner follow-ups**: a time limit per scan (decision 27; done: `SCAN_TIME_LIMIT_SECONDS`, 120 s); run the saved scans right after the nightly update so they open instantly; reuse the indicator columns the cache already stores | — | small; each its own PR |
 | N-3 | **API and new frontend**: FastAPI JSON API (read-only, one scan at a time), Next.js static export with TradingView Lightweight Charts (screener table, stock chart, saved-condition scans), public tunnel in front; then remove Streamlit | one green night | [decisions 26, 27](DECISIONS.md#26-nextjs-static-export-over-a-fastapi-json-api) |
 | N-4 | VWAP indicators: rolling N-day VWAP from typical price x volume (no new data) or exact daily VWAP (needs traded value: new column, migration, re-download) | when asked | |
 | P4 | History backend, run-parameter recording, reconciliation with the maintainer's Chartink history, look-ahead and determinism tests, RS Rating (1 to 99) and more benchmarks | N-2 | acceptance = the Chartink scan (ENGINE_REFERENCE) |

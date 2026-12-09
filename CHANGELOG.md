@@ -8,6 +8,10 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- Time limit per scan on the scanner page (decision 27): `SCAN_TIME_LIMIT_SECONDS` (120 s, never
+  below `SCAN_TIME_LIMIT_MIN_SECONDS` = 60), checked between batches. A stopped scan shows why and
+  is never remembered; the CLI and scans over every day have no limit
+  (`scan(..., time_limit_seconds=)`, `ScanTimeLimitError`).
 - `deploy/`: the server's systemd units and their memory and priority settings, the zram and swap
   settings, MySQL's configuration, an nginx template and step-by-step notes to rebuild the server
   and deploy a merged pull request (decision 32).
