@@ -29,7 +29,8 @@ python run_pipeline.py --help                                # every data operat
 Gotchas:
 - Tests run offline against SQLite and `tmp_path`. Fake data must use real column types (Arrow `date32` for dates). SQL written for MySQL needs a compile test or the MySQL CI job, because SQLite is not MySQL.
 - Tests never touch real files. An autouse fixture in `tests/conftest.py` redirects the output folders of `config/settings.py`, and a session guard fails the run if anything under `data/` or `reports/` changed. Define every output folder once in `config/settings.py` and read it as `settings.X` when a function runs (never copy it at import or use it as a default argument). Do not run a pipeline command while tests run.
-- Files live in one place each: reports in `reports/`, caches under `data/`, logs in `logs/`, DB backups only in `~/nse-backups`.
+- Files live in one place each: reports in `reports/`, caches under `data/`, logs in `logs/`, DB backups only in `~/nse-backups`, server configuration in `deploy/` (copies of the server's `/etc` files: change both together).
+- The server has 1 GB of RAM: never load the whole cache; stream it with `cache_reader.iter_stock_batches` and measure peak memory (`deploy/README.md`, README "Developing on a laptop").
 - MCP date columns come back one day early (UTC shift): use `CAST(date AS CHAR)` in queries.
 
 ## Architecture rules

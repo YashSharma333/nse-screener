@@ -1,0 +1,9 @@
+# MySQL 8.4 on the 1 GB server. "zz-" makes it load last, so it wins over Ubuntu's files
+# (low-memory.cnf sets the same pool size). Install: /etc/mysql/mysql.conf.d/zz-nse.cnf, then
+# sudo systemctl restart mysql (only when the nightly job is not running).
+[mysqld]
+mysqlx = OFF
+disable_log_bin
+# MySQL is busy only during the nightly update; 64 MB keeps it at about 70 MB of RAM all day.
+innodb_buffer_pool_size = 64M
+max_connections = 20

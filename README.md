@@ -108,6 +108,39 @@ failed step's code. It pings `HEALTHCHECK_URL` (healthchecks.io) when all passed
 pings `HEALTHCHECK_URL/fail` and sends a Telegram message (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`).
 Empty settings are skipped.
 
+The production server (1 GB of RAM) runs the nightly job and the scanner page behind nginx. Its
+systemd units, memory settings, MySQL and nginx configuration, and how to deploy a merged pull
+request are in [deploy/README.md](deploy/README.md).
+
+### Developing on a laptop
+
+Code on the laptop, run it on the laptop, and only deploy what fits the server. The page and the
+scan engine need only the Parquet cache, not MySQL, so a copy of the server's cache is enough:
+
+```bash
+git status                       # keep any local work first: commit it on a branch
+git checkout main && git pull
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+mkdir -p data/processed
+for f in indicators.parquet indicators.meta.json benchmarks.parquet; do
+  ssh <server> "sudo cat /home/nse/nse-screener/data/processed/$f" > "data/processed/$f"
+done
+streamlit run ui/Dashboard.py
+```
+
+Refresh the copy after a nightly update when you need the newest day. A laptop is several times
+faster and has far more memory than the server, so laptop timings do not carry over:
+
+- **Memory is the limit that matters.** The page must stay under about 400 MB for the whole process
+  (`MemoryHigh` in `deploy/`). Measure a change's peak with `/usr/bin/time -l` (macOS, "maximum
+  resident set size") or `/usr/bin/time -v` (Linux), and stream the cache with
+  `cache_reader.iter_stock_batches` instead of loading it whole.
+- **Python:** the server runs 3.14 and CI runs 3.11 and 3.12; use the pinned `requirements.txt`.
+- **Before merging** anything that reads more data or adds work to a scan, time it on the server
+  against the real cache (a scan of a saved strategy takes about 6–14 s there today).
+- Work that needs MySQL (the pipeline, `--data-health`) runs against a restored server backup
+  (`~/nse-backups` on the server) or on the server itself.
+
 ## Commands
 
 Every data operation is one flag of `run_pipeline.py`; `python run_pipeline.py --help` lists them.

@@ -311,3 +311,21 @@ history, and a test fails until it is listed. Scans over every day (`on_day=None
 allow 1e-9); a value exactly on a threshold could in theory flip. Rejected alternatives: reading the
 cached indicator columns (they cover only the fixed periods and add I/O), and a faster EWM (a
 vectorised version was bit-identical but slower than pandas' groupby on these batch sizes).
+
+## 32. The server is tuned for 1 GB of RAM
+
+**Context.** The server has 951 MB of usable RAM and a 4 GB swapfile on a network block volume, so
+every page swapped back in waits on the network. The nightly job peaks near 700 MB, MySQL used about
+225 MB with a 128 MB buffer pool, and a restart of the page left nginx answering 502 for over a
+minute while Streamlit waited for open sessions.
+**Decision.** (9 Dec 2026) Compressed swap in RAM first (zram, half the RAM, lz4, priority 100) with
+swap settings that suit it (swappiness 100, page-cluster 0, watermark scale 125, cache pressure 50);
+MySQL's buffer pool at 64 MB (MySQL is busy only during the nightly job); the page protected from
+reclaim up to 150 MB, slowed above 400 MB and restarted at 650 MB, with a 10 s stop limit; the
+nightly job at lower CPU and disk priority with no memory cap; `MALLOC_ARENA_MAX=2` and Arrow's
+system allocator for both; gzip in nginx for the page's scripts. Every file is kept in `deploy/`.
+**Consequences.** zram held about 120 MB of swapped memory in 30 MB on the first day; MySQL uses
+about 70 MB; a deploy costs about 15 s of downtime; the page's main script is 136 KB instead of
+443 KB. The page no longer has to stop during the nightly job (the old memory-budget rule). The
+nightly job's memory cap proposed in the audit (550 MB) was rejected: it would throttle a job that
+needs 700 MB. A reboot has not yet proven that the files load at boot.

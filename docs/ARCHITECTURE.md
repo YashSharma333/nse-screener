@@ -185,8 +185,8 @@ listed in `.env.example`, never the values.
 
 | Place | Role |
 |---|---|
-| **Server** (Oracle Cloud free VM: Ubuntu 26.04, 2 vCPU, 1 GB RAM, 4 GB swap) | Production. MySQL 8.4 (local connections only, no binary log, 128 MB buffer pool), the project under a dedicated `nse` user, the nightly job. SSH with keys only. |
-| **Laptop** | Development: code, offline tests, pull requests. Its MySQL copy is retired once the server has proven itself. |
+| **Server** (Oracle Cloud free VM: Ubuntu 26.04, 2 vCPU, 1 GB RAM, 4 GB swapfile + 475 MB zram) | Production. MySQL 8.4 (local connections only, no binary log, 64 MB buffer pool), the project under a dedicated `nse` user, the nightly job, the scanner page behind nginx (HTTPS). SSH with keys only. Every configuration file is in [`deploy/`](../deploy/README.md). |
+| **Laptop** | Development: code, offline tests, pull requests, scans against a copy of the server's cache (README, "Developing on a laptop"). Its MySQL copy is retired once the server has proven itself. |
 | **GitHub Actions** | ruff, pytest on Python 3.11 and 3.12 (coverage at least 70%), a MySQL job running Alembic upgrade, downgrade, upgrade and `pytest -m mysql`. |
 
 ### The nightly job
@@ -200,14 +200,20 @@ dump, newest 5 kept).
 
 ### Memory budget on the server
 
+Measured on 9 Dec 2026 ([decision 32](DECISIONS.md#32-the-server-is-tuned-for-1-gb-of-ram)):
+
 | Part | Memory |
 |---|---|
-| MySQL (128 MB buffer pool) | about 225 MB |
+| MySQL (64 MB buffer pool) | about 70 MB |
 | Ubuntu, Oracle Cloud agent, kernel | about 200 MB |
-| Nightly cache build (peak) | about 360 MB |
-| Available after boot | about 525 MB |
+| Scanner page: idle / during a scan | about 80 MB / about 230 MB |
+| Nightly job (update + cache build, peak) | about 700 MB, partly in swap |
+| Swap | 475 MB zram (lz4, about 4:1, used first) + 4 GB swapfile on the network volume |
 
-Anything else that runs on the server (the dashboard, a tunnel) must stop during the nightly job.
+The page and the nightly job may run together: the page is protected from reclaim up to 150 MB and
+limited to 650 MB; the nightly job runs at lower CPU and disk priority and has no memory cap (a cap
+would only push it into swap). Scans run one at a time. Deploy a merged pull request as described in
+[`deploy/README.md`](../deploy/README.md) (about 15 s of downtime).
 
 ## 10. Security model
 
