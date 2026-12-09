@@ -45,6 +45,14 @@ BENCHMARKS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "benchmarks.
 # Strategy files (StrategySpec JSON); the CLI lists them and the scanner page offers their
 # entry conditions as saved scans.
 STRATEGY_LIBRARY_DIR: Path = PROJECT_ROOT / "strategies" / "library"
+# Rows read per batch when a scan streams the cache (whole stocks only, so a batch can be a
+# little bigger). Measured on the server: 40,000 is ~15% faster than one row group (~19,000)
+# and larger batches only add memory (each 100,000 rows add roughly 60 MB at a scan's peak).
+CACHE_BATCH_ROWS: int = 40_000
+# A one-day scan reads only the recent rows each part needs (src/conditions/history.py). EMA,
+# RSI and ATR remember all history with fading weights; they get enough rows that the weight
+# of everything older is below this share of the value (1e-10: the same answer to 10 digits).
+SCAN_HISTORY_TOLERANCE: float = 1e-10
 
 # ---------------------------------------------------------------------------
 # Scanner page (ui/Dashboard.py)

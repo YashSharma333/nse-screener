@@ -164,7 +164,9 @@ listed in `.env.example`, never the values.
   over the whole column and blank each stock's first rows (`grouped.row_in_stock`).
 - Each Parquet row group holds whole stocks (one build batch). Readers that need many stocks use
   `cache_reader.iter_stock_batches`, one batch at a time, so the whole cache is never one
-  DataFrame; a scan of every stock peaks at about 165 MB for the whole process.
+  DataFrame; a scan of every stock peaks at about 225 MB for the whole process. A one-day scan
+  reads only each stock's newest rows its condition needs (`src/conditions/history.py`,
+  decision 31).
 
 ## 8. Conditions, strategies and backtests
 

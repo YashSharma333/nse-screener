@@ -27,7 +27,11 @@ on day `t` uses data up to the close of `t` only. An index part also needs `benc
 
 `evaluate` needs the history in memory. To run a condition over every cached stock, use `scan`: it
 reads the cache one batch of whole stocks (one Parquet row group) at a time and keeps only the
-matches, so memory stays at one batch whatever the indicator or its numbers.
+matches, so memory stays at one batch whatever the indicator or its numbers. A one-day scan
+(`on_day=`) reads only each stock's newest rows its longest look-back needs
+(`rows_needed(node)` in `src/conditions/history.py`): SMA 50 needs 50 rows, max(high, 252) one
+day ago 253, EMA 20 230 (enough for older rows to weigh less than `SCAN_HISTORY_TOLERANCE`). A
+new indicator must be added to `history.py`; until then a scan reads its whole history.
 
 ```python
 from src.conditions.scan import scan, explain, value_parts
