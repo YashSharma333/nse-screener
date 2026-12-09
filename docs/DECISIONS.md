@@ -295,3 +295,19 @@ one table of every stock. No chart for now. Results are remembered until the cac
 and scans run one at a time.
 **Consequences.** Nothing is precomputed for the page. The FastAPI layer of decision 26 can call
 the same `scan`. Backtests and parameter sweeps should stream batches the same way.
+
+## 31. A one-day scan reads only the history it needs
+
+**Context.** After decision 30 a scan took 13–28 s on the server, almost all of it computing
+indicators over every cached row (about 490 per stock) to keep one day.
+**Decision.** `src/conditions/history.py` works out, for any condition, how many of a stock's newest
+rows give the same answer on the newest day; a one-day scan reads only those (up to the day).
+Windows (SMA, WMA, max/min, days ago, crosses) are exact. EMA, RSI, ATR and MACD remember all
+history with fading weights, so they get enough rows that everything older weighs less than
+`SCAN_HISTORY_TOLERANCE` (1e-10 of the value): EMA 20 needs 230 rows, RSI 9 about 200, EMA 200 more
+than the cache holds (it reads everything). An indicator `history.py` does not know reads the whole
+history, and a test fails until it is listed. Scans over every day (`on_day=None`) are unchanged.
+**Consequences.** Results equal the whole-history answer to about 10 significant digits (the tests
+allow 1e-9); a value exactly on a threshold could in theory flip. Rejected alternatives: reading the
+cached indicator columns (they cover only the fixed periods and add I/O), and a faster EWM (a
+vectorised version was bit-identical but slower than pandas' groupby on these batch sizes).

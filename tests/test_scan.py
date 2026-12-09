@@ -134,6 +134,8 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
     _benchmarks().to_parquet(tmp_path / "benchmarks.parquet", index=False)
     monkeypatch.setattr(settings, "INDICATORS_CACHE_PATH", path)
     monkeypatch.setattr(settings, "BENCHMARKS_CACHE_PATH", tmp_path / "benchmarks.parquet")
+    # One row group per batch, so the batches really cut through the stocks' row groups.
+    monkeypatch.setattr(settings, "CACHE_BATCH_ROWS", 1)
     return prices
 
 

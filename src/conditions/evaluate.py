@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import operator
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
@@ -72,10 +72,16 @@ _FUNCTIONS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
 
 @dataclass
 class _Data:
-    """The table and benchmarks one evaluation reads (the dates are converted only once)."""
+    """The table and benchmarks one evaluation reads (the dates are converted only once).
+
+    ``memo`` keeps every number part already computed on this table, keyed by the part's
+    JSON: a condition often repeats one (SMA 50 in three compares, RSI 9 in four), and each
+    is computed once. The table must not change while a memo is in use.
+    """
 
     table: pd.DataFrame
     benchmarks: pd.DataFrame | None
+    memo: dict[str, pd.Series] = field(default_factory=dict)
 
     @cached_property
     def dates(self) -> pd.Series:
@@ -87,27 +93,52 @@ class _Data:
 # ---------------------------------------------------------------------------
 # Public functions
 # ---------------------------------------------------------------------------
-def evaluate(node: Node, table: pd.DataFrame, benchmarks: pd.DataFrame | None = None) -> pd.Series:
-    """True/false for every row of ``table``; unknown counts as False."""
+def evaluate(
+    node: Node,
+    table: pd.DataFrame,
+    benchmarks: pd.DataFrame | None = None,
+    memo: dict[str, pd.Series] | None = None,
+) -> pd.Series:
+    """True/false for every row of ``table``; unknown counts as False.
+
+    ``memo``: pass the same empty dict to several calls on the SAME table to share the parts
+    they have in common (the scanner does this for a condition and its value columns).
+    """
     if node.kind != TRUE_FALSE:
         raise ConditionError(f"evaluate needs a true/false condition, got a {node.kind} part")
-    answer = _value(node, _Data(table, benchmarks))
+    answer = _value(node, _Data(table, benchmarks, {} if memo is None else memo))
     return answer.fillna(False).astype(bool)
 
 
 def evaluate_number(
-    node: Node, table: pd.DataFrame, benchmarks: pd.DataFrame | None = None
+    node: Node,
+    table: pd.DataFrame,
+    benchmarks: pd.DataFrame | None = None,
+    memo: dict[str, pd.Series] | None = None,
 ) -> pd.Series:
     """The number a number part gives for every row of ``table`` (NaN = unknown)."""
     if node.kind == TRUE_FALSE:
         raise ConditionError("evaluate_number needs a number part, got a true/false condition")
-    return _value(node, _Data(table, benchmarks))
+    return _value(node, _Data(table, benchmarks, {} if memo is None else memo))
 
 
 # ---------------------------------------------------------------------------
 # One function per kind of part
 # ---------------------------------------------------------------------------
+_REMEMBERED = (FieldNode, IndexNode, IndicatorNode, WindowNode, MathNode, FuncNode)
+
+
 def _value(node: Node, data: _Data) -> pd.Series:
+    """The part's value, computed once per table for the number parts worth remembering."""
+    if not isinstance(node, _REMEMBERED) or (isinstance(node, FieldNode) and not node.days_ago):
+        return _compute(node, data)
+    key = node.model_dump_json()
+    if key not in data.memo:
+        data.memo[key] = _compute(node, data)
+    return data.memo[key]
+
+
+def _compute(node: Node, data: _Data) -> pd.Series:
     match node:
         case NumberNode():
             return pd.Series(float(node.value), index=data.table.index)
@@ -224,4 +255,7 @@ def _compare(node: CompareNode, data: _Data) -> pd.Series:
             answer = (left > right) & (before_left <= before_right)
         else:
             answer = (left < right) & (before_left >= before_right)
-    return answer.astype("boolean").mask(~known)
+    # Built straight from the two NumPy arrays: much cheaper than astype("boolean").mask().
+    unknown = ~known.to_numpy(dtype=bool)
+    values = answer.to_numpy(dtype=bool, na_value=False) & ~unknown
+    return pd.Series(pd.arrays.BooleanArray(values, unknown), index=answer.index)

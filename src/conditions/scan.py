@@ -5,9 +5,14 @@ Scan the indicator cache with a condition, one batch of whole stocks at a time
 screener); ``on_day=None`` gives every true stock-day (sparse signals for a backtest).
 
 Why batches: every part of a condition looks back inside one stock only (see ``evaluate.py``),
-so evaluating ~50 whole stocks at a time gives exactly the answer of one table holding every
+so evaluating ~100 whole stocks at a time gives exactly the answer of one table holding every
 stock, while memory stays at one batch (a few MB) instead of the whole cache (about 500 MB in
 pandas). Any indicator with any numbers works; nothing is precomputed or written.
+
+A one-day scan also skips the history it cannot use: it reads only each stock's newest rows up
+to the day, as many as the condition's longest look-back needs (``history.rows_needed``), which
+is about half the cache for the usual swing conditions. A part repeated in a condition is
+computed once per batch.
 
 ``explain(condition, history)`` says, for one stock's last row, which top-level parts are true
 and the numbers on each side, for the "why it matched" panel.
@@ -27,6 +32,7 @@ from config import settings
 from src.computation import cache_reader
 from src.conditions.describe import describe, top_level_parts, uses_index
 from src.conditions.evaluate import evaluate, evaluate_number
+from src.conditions.history import rows_needed
 from src.conditions.nodes import CompareNode, Node
 
 
@@ -62,19 +68,23 @@ def scan(
         benchmarks = cache_reader.read_benchmarks()
     saved = set(cache_reader.saved_columns())
     columns = [name for name in settings.CACHE_BASE_COLUMNS if name in saved]
+    # A one-day scan reads only the recent rows its longest look-back needs (history.py).
+    last_rows = None if on_day is None else rows_needed_for([condition, *values.values()])
 
     hits: list[pd.DataFrame] = []
     stocks = 0
-    for batch in cache_reader.iter_stock_batches(columns=columns):
+    batches = cache_reader.iter_stock_batches(columns=columns, until=on_day, last_rows=last_rows)
+    for batch in batches:
         stocks += batch["symbol"].nunique()
-        mask = evaluate(condition, batch, benchmarks)
+        memo: dict[str, pd.Series] = {}  # parts shared by the condition and the value columns
+        mask = evaluate(condition, batch, benchmarks, memo)
         if on_day is not None:
             mask &= batch["date"] == on_day
         if not mask.any():
             continue
         found = batch.loc[mask].copy()
         for name, part in values.items():
-            found[name] = evaluate_number(part, batch, benchmarks)[mask].to_numpy()
+            found[name] = evaluate_number(part, batch, benchmarks, memo)[mask].to_numpy()
         hits.append(found)
 
     rows = pd.concat(hits, ignore_index=True) if hits else pd.DataFrame(columns=columns)
@@ -87,6 +97,12 @@ def scan(
         day=on_day,
         value_columns=list(values),
     )
+
+
+def rows_needed_for(parts: list[Node]) -> int | None:
+    """The most recent rows per stock that every part needs (None = the whole history)."""
+    counts = [rows_needed(part) for part in parts]
+    return None if any(count is None for count in counts) else max(counts, default=1)
 
 
 def value_parts(condition: Node, limit: int = 8) -> dict[str, Node]:

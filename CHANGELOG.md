@@ -18,6 +18,11 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors.
 
 ### Changed
+- "Run scan" is about 2–4× faster (13–28 s down to about 6–7 s per saved scan on the server), with
+  the same matches and values: a one-day scan reads only each stock's newest rows that its longest
+  look-back needs (`src/conditions/history.py`, setting `SCAN_HISTORY_TOLERANCE`); a part repeated
+  in a condition is computed once per batch; batches are sorted in Arrow and hold about 40,000
+  rows (`CACHE_BATCH_ROWS`); the symbol column stays plain Python strings.
 - `cache_reader.load_with_indicators` and `python -m src.strategies.cli signals` stream the cache
   batch by batch instead of loading every stock at once.
 - Rolling windows, shifts and the WMA use one pass over the whole column when each stock's rows

@@ -19,6 +19,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -186,7 +187,10 @@ def _row_groups_holding(file: pq.ParquetFile, symbols: Sequence[str] | None) -> 
 
 
 def iter_stock_batches(
-    columns: Sequence[str] | None = None, symbols: Sequence[str] | None = None
+    columns: Sequence[str] | None = None,
+    symbols: Sequence[str] | None = None,
+    until: Any = None,
+    last_rows: int | None = None,
 ) -> Iterator[pd.DataFrame]:
     """The cache a batch of WHOLE stocks at a time, each batch sorted by symbol, then date.
 
@@ -195,6 +199,9 @@ def iter_stock_batches(
     (the whole cache is about 500 MB in pandas; one batch is a few MB). The build writes one
     batch of stocks per Parquet row group; a stock that still spills into the next row group
     is carried over, so every stock is always yielded whole. Empty if the cache is missing.
+
+    ``until``: leave out rows after this day. ``last_rows``: keep only each stock's newest
+    rows (up to ``until``), for a one-day scan that needs only that much history.
     """
     cache_path = settings.INDICATORS_CACHE_PATH
     if not cache_path.exists():
@@ -206,38 +213,71 @@ def iter_stock_batches(
         logger.warning("Could not read the indicator cache %s: %s", cache_path, exc)
         return
     wanted = None if symbols is None else pa.array(sorted(set(symbols)))
-    carried: pd.DataFrame | None = None
+    last_day = None if until is None else date_literal(file.schema_arrow, until)
+    pending: list[pa.Table] = []  # row groups read but not yielded yet
+    pending_rows = 0
     for group in groups:
         table = file.read_row_group(group, columns=_with_keys(columns))
         if wanted is not None:
             table = table.filter(pc.is_in(table["symbol"], value_set=wanted))
-        batch = table.to_pandas()
-        if carried is not None:
-            batch = pd.concat([carried, batch], ignore_index=True)
-            carried = None
-        if batch.empty:
+        if last_day is not None:
+            table = table.filter(pc.less_equal(table["date"], last_day))
+        pending.append(table)
+        pending_rows += table.num_rows
+        if pending_rows < settings.CACHE_BATCH_ROWS:
+            continue
+        batch = _sorted(pa.concat_tables(pending))
+        if batch.num_rows == 0:
+            pending, pending_rows = [], 0
             continue
         # Hold back the last stock: its rows may continue in the next row group.
-        last = batch["symbol"].iloc[-1]
-        is_last = batch["symbol"] == last
-        carried = batch[is_last]
-        if (~is_last).any():
-            yield _tidy(batch[~is_last])
-    if carried is not None and not carried.empty:
-        yield _tidy(carried)
+        is_last = pc.equal(batch["symbol"], batch["symbol"][batch.num_rows - 1])
+        held = batch.filter(is_last)
+        pending, pending_rows = [held], held.num_rows
+        if held.num_rows < batch.num_rows:
+            yield _tidy(_newest(batch.filter(pc.invert(is_last)), last_rows))
+    rest = pa.concat_tables(pending) if pending else None
+    if rest is not None and rest.num_rows:
+        yield _tidy(_newest(_sorted(rest), last_rows))
 
 
-def _tidy(batch: pd.DataFrame) -> pd.DataFrame:
-    """Dates as ``datetime.date`` and rows by stock, then day (the indicator functions need it)."""
-    batch = batch.copy()
+def _newest(table: pa.Table, last_rows: int | None) -> pa.Table:
+    """Each stock's newest ``last_rows`` rows (all of them when None); the table is sorted."""
+    if last_rows is None or table.num_rows == 0:
+        return table
+    count = table.num_rows
+    starts = np.ones(count, dtype=bool)  # True on each stock's first row
+    if count > 1:
+        symbols = table["symbol"]
+        changed = pc.not_equal(symbols.slice(1), symbols.slice(0, count - 1))
+        starts[1:] = changed.to_numpy(zero_copy_only=False)
+    first_rows = np.flatnonzero(starts)
+    ends = np.append(first_rows[1:], count)  # one past each stock's last row
+    rows_after = ends[np.cumsum(starts) - 1] - np.arange(count)  # 1 on a stock's newest row
+    if (rows_after <= last_rows).all():
+        return table
+    return table.filter(pa.array(rows_after <= last_rows))
+
+
+def _sorted(table: pa.Table) -> pa.Table:
+    """Rows by stock, then day (the indicator functions need it); sorted in Arrow, which is
+    several times faster than sorting the pandas table."""
+    return table.sort_by([("symbol", "ascending"), ("date", "ascending")])
+
+
+def _tidy(table: pa.Table) -> pd.DataFrame:
+    """The batch as pandas: dates as ``datetime.date``, symbols as plain Python strings."""
+    batch = table.drop_columns(["symbol"]).to_pandas()
+    # Plain Python strings: every indicator groups by symbol, and converting an Arrow string
+    # column to NumPy on each of those calls was a large share of a scan's time.
+    # dtype=object is needed: pandas would otherwise turn the strings back into an Arrow column.
+    symbols = pd.Series(table["symbol"].to_numpy(zero_copy_only=False), dtype=object)
+    batch.insert(table.column_names.index("symbol"), "symbol", symbols)
     dates = batch["date"]
     # A date32 column already arrives as datetime.date objects; convert only other types.
     if len(dates) and not isinstance(dates.iloc[0], dt.date):
         batch["date"] = pd.to_datetime(dates).dt.date
-    # Plain Python strings: every indicator groups by symbol, and converting an Arrow string
-    # column to NumPy on each of those calls was a large share of a scan's time.
-    batch["symbol"] = batch["symbol"].astype(object)
-    return batch.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
+    return batch
 
 
 def saved_columns() -> list[str]:
