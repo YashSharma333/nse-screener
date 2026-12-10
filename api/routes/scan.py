@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from api import scanning
+from api.limits import condition_size_message
 from api.schemas import ScanRequest, ScanResponse
 from config import settings
 from src.conditions import ConditionError, parse_condition
@@ -20,6 +21,9 @@ def post_scan(request: ScanRequest) -> dict:
     429: another scan is running (``Retry-After`` = ``API_BUSY_RETRY_SECONDS``).
     503: there is no cache yet.
     """
+    too_big = condition_size_message(request.condition)
+    if too_big:
+        raise HTTPException(status_code=422, detail=too_big)
     try:
         condition = parse_condition(request.condition)
         return scanning.run_scan(condition)

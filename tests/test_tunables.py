@@ -178,3 +178,8 @@ def test_api_busy_retry_seconds_is_a_short_wait() -> None:
 def test_api_stock_loads_max_bounds_cold_loads() -> None:
     """API_STOCK_LOADS_MAX: stock/explain loads from the cache that may run at once (1 GB)."""
     assert settings.API_STOCK_LOADS_MAX == 2
+
+
+def test_api_condition_nodes_max_is_about_ten_times_the_largest_library_tree() -> None:
+    """API_CONDITION_NODES_MAX: most parts of a posted condition (the library's largest has 82)."""
+    assert settings.API_CONDITION_NODES_MAX == 300

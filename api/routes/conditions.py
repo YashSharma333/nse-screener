@@ -14,6 +14,7 @@ from fastapi import APIRouter
 from pydantic import ValidationError
 
 from api.catalog import build_catalog
+from api.limits import condition_size_message
 from api.schemas import (
     CatalogResponse,
     CheckError,
@@ -102,6 +103,9 @@ def check_condition(request: CheckRequest) -> CheckResponse:
     body = request.condition
     if not isinstance(body, dict) or "type" not in body:
         return _failed(CheckError(path="", message=NOT_AN_OBJECT))
+    too_big = condition_size_message(body)
+    if too_big:
+        return _failed(CheckError(path="", message=too_big))
     try:
         condition = validate_condition(body)
     except ValidationError as error:

@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from api import stocks
+from api.limits import condition_size_message
 from api.schemas import ExplainRequest, ExplainResponse, StockResponse
 from config import settings
 from src.common.numbers import finite_number
@@ -54,6 +55,9 @@ def post_explain(request: ExplainRequest) -> dict[str, Any]:
     first row, so a shorter history would change its numbers).
     """
     clean = _symbol(request.symbol)
+    too_big = condition_size_message(request.condition)
+    if too_big:
+        raise HTTPException(status_code=422, detail=too_big)
     try:
         condition = parse_condition(request.condition)
         active_condition(condition)
