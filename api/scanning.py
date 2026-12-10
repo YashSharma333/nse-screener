@@ -10,13 +10,13 @@ taking the lock.
 from __future__ import annotations
 
 import logging
-import math
 import threading
 from collections import OrderedDict
 from typing import Any
 
 from api import deps
 from config import settings
+from src.common.numbers import finite_number
 from src.common.scan_limit import scan_time_limit
 from src.conditions import Node, active_condition, parse_condition
 from src.conditions.key import condition_key
@@ -67,31 +67,23 @@ def _remember(key: tuple[str, tuple[float, str]], answer: dict[str, Any]) -> Non
             _RESULTS.popitem(last=False)
 
 
-def _number(value: Any) -> float | None:
-    """A plain float, or None for a missing, NaN or infinite number (JSON cannot hold those)."""
-    if value is None:
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
-
-
 def _build_answer(result: ScanResult, day: Any) -> dict[str, Any]:
     """Turn a ``ScanResult`` into plain JSON-safe data; the DataFrame is dropped afterwards."""
     columns = [name for name in result.value_columns if name != _CHANGE_1D_NAME]
     frame = result.rows
     rows: list[dict[str, Any]] = []
     for record in frame.to_dict("records") if not frame.empty else []:
-        market_cap = _number(record.get("market_cap"))
+        market_cap = finite_number(record.get("market_cap"))
         rows.append(
             {
                 "symbol": str(record["symbol"]),
                 "series": str(record["series"]),
-                "close": _number(record.get("close")),
-                "change_1d": _number(record.get(_CHANGE_1D_NAME)),
+                "close": finite_number(record.get("close")),
+                "change_1d": finite_number(record.get(_CHANGE_1D_NAME)),
                 "market_cap_crore": (
                     None if market_cap is None else market_cap / settings.RUPEES_PER_CRORE
                 ),
-                "values": {name: _number(record.get(name)) for name in columns},
+                "values": {name: finite_number(record.get(name)) for name in columns},
             }
         )
     return {
