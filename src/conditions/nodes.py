@@ -21,6 +21,7 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from config import settings
 from src.computation.indicators.resolver import REGISTRY, ind, indicator_parameters
 
 FIELD_NAMES = ("open", "high", "low", "close", "volume", "market_cap")
@@ -162,6 +163,8 @@ class CompareNode(_Part):
     op: Literal[">", ">=", "<", "<=", "=", "!=", "crossed_above", "crossed_below"]
     left: Node
     right: Node
+    enabled: bool | None = None  # False = switched off (None = on)
+    note: str | None = Field(default=None, max_length=settings.CONDITION_TEXT_MAX)
 
     @model_validator(mode="after")
     def _both_sides_are_numbers(self) -> CompareNode:
@@ -177,6 +180,9 @@ class GroupNode(_Part):
     type: Literal["group"]
     mode: Literal["all", "any", "any_1", "any_2"]
     children: list[Node] = Field(min_length=1)
+    enabled: bool | None = None  # False = switched off (None = on)
+    label: str | None = Field(default=None, max_length=settings.CONDITION_TEXT_MAX)
+    note: str | None = Field(default=None, max_length=settings.CONDITION_TEXT_MAX)
 
     @model_validator(mode="after")
     def _children_are_true_false(self) -> GroupNode:
