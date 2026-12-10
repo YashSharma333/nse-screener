@@ -13,7 +13,7 @@ be rebuilt from the repository. Why it is set up this way:
 | `systemd/nse-nightly.service.d/override.conf` | `/etc/systemd/system/nse-nightly.service.d/` | Lower CPU and disk priority than the page; no memory cap (it peaks near 700 MB). |
 | `system/zram-generator.conf` | `/etc/systemd/zram-generator.conf` | 475 MB of compressed swap in RAM (lz4, about 4:1), used before the swapfile. |
 | `system/99-nse-memory.conf` | `/etc/sysctl.d/` | Swap settings that suit zram. |
-| `mysql/zz-nse.cnf` | `/etc/mysql/mysql.conf.d/` | 64 MB buffer pool, no binary log, 20 connections. |
+| `mysql/zz-nse.cnf` | `/etc/mysql/mysql.conf.d/` | 64 MB buffer pool, no binary log, 20 connections, 10-minute `net_write_timeout`. |
 | `nginx/site.conf.example` | `/etc/nginx/sites-available/` (edit first) | HTTPS proxy to the page; the gzip lines for `nginx.conf`. |
 
 No secrets are kept here: passwords and alert tokens live only in the server's `.env`.

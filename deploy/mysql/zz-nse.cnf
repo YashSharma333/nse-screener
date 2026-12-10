@@ -7,3 +7,6 @@ disable_log_bin
 # MySQL is busy only during the nightly update; 64 MB keeps it at about 70 MB of RAM all day.
 innodb_buffer_pool_size = 64M
 max_connections = 20
+# The nightly job reads big results at low priority and can pause in swap for over a minute;
+# the default 60 s made MySQL drop it mid-query (9 Dec 2026). Give slow readers 10 minutes.
+net_write_timeout = 600
