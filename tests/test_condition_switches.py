@@ -304,3 +304,41 @@ def test_counts_cost_no_extra_batches(counts_cache, monkeypatch: pytest.MonkeyPa
     scan(condition, on_day=DAY, with_counts=True)
 
     assert len(calls) == 2  # one streaming pass per scan, with or without the counts
+
+
+def test_active_parts_gives_each_part_with_its_pruned_form_or_none() -> None:
+    from src.conditions.paths import active_parts
+
+    tree = parse_condition(
+        {
+            "type": "group",
+            "mode": "all",
+            "children": [
+                _compare(1),
+                {
+                    "type": "group",
+                    "mode": "all",
+                    "enabled": False,
+                    "children": [_compare(2), _compare(3)],
+                },
+                {
+                    "type": "group",
+                    "mode": "all",
+                    "children": [_compare(4, enabled=False)],
+                },
+            ],
+        }
+    )
+
+    found = {path: active is not None for path, _part, active in active_parts(tree)}
+
+    # "1" is off; "1.0"/"1.1" have an off parent; "2" is on but nothing is left in it
+    assert found == {
+        "": True,
+        "0": True,
+        "1": False,
+        "1.0": False,
+        "1.1": False,
+        "2": False,
+        "2.0": False,
+    }

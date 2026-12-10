@@ -40,7 +40,7 @@ from src.conditions.describe import describe, describe_line, top_level_parts, us
 from src.conditions.evaluate import evaluate, evaluate_number
 from src.conditions.history import rows_needed
 from src.conditions.nodes import CompareNode, ConditionError, Node
-from src.conditions.paths import true_false_paths
+from src.conditions.paths import active_parts, true_false_paths
 
 
 @dataclass
@@ -243,12 +243,8 @@ def explain_tree(
         benchmarks = cache_reader.read_benchmarks()
     if not history.empty:
         history = history.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
-    on_by_path: dict[str, bool] = {}
     lines = []
-    for path, part in true_false_paths(condition):
-        parent_on = on_by_path[path.rpartition(".")[0]] if path else True
-        active = _active_or_none(part) if parent_on else None
-        on_by_path[path] = active is not None
+    for path, part, active in active_parts(condition):
         line: dict[str, Any] = {
             "path": path,
             "text": describe_line(part),
@@ -264,14 +260,6 @@ def explain_tree(
                 line["right"] = _last(evaluate_number(active.right, history, benchmarks))
         lines.append(line)
     return lines
-
-
-def _active_or_none(part: Node) -> Node | None:
-    """The part without its switched-off children, or None when nothing is left of it."""
-    try:
-        return active_condition(part)
-    except ConditionError:
-        return None
 
 
 def _last(series: pd.Series) -> float | None:
