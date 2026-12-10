@@ -8,6 +8,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- api: the read-only JSON API as a whole (health, meta, scan, scans, catalog, conditions check, stock detail, explain) is documented in README and `docs/ARCHITECTURE.md` (endpoints, the read-only-cache rule, rule paths); run it with `uvicorn api.main:app --host 127.0.0.1 --port 8000`; a remembered stock is measured at about 1.5 MB (32 entries: about 48 MB).
 - api: `GET /api/stocks/{symbol}` (bars, aligned SMA/EMA lines, facts; small per-stock LRU) and `POST /api/explain`; `/api/catalog` adds `index_fields`; the detail indicator specs move to `src/computation/stock_detail.py`; `finite_number` in `src/common/numbers.py`; `API_HISTORY_DAYS_MAX` and `API_STOCK_CACHE_ENTRIES` settings.
 - api: `GET /api/scans`, `GET /api/catalog` (generated from the engine) and `POST /api/conditions/check` (errors with rule paths, readable lines); library reading moves to `src/strategies/library.py`; `API_CHECK_ERRORS_MAX` setting; a bad `/api/scan` body answers 422 with a text detail.
 - api: `POST /api/scan` (rows of every series, rule counts, one scan at a time with 429/408/422/503, LRU result memory); `condition_key` moves to `src/conditions/key.py` and ignores labels and notes; `/api/health` stays 200 when the meta date is not a string.
