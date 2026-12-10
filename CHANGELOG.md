@@ -8,6 +8,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- api: `GET /api/scans`, `GET /api/catalog` (generated from the engine) and `POST /api/conditions/check` (errors with rule paths, readable lines); library reading moves to `src/strategies/library.py`; `API_CHECK_ERRORS_MAX` setting; a bad `/api/scan` body answers 422 with a text detail.
 - api: `POST /api/scan` (rows of every series, rule counts, one scan at a time with 429/408/422/503, LRU result memory); `condition_key` moves to `src/conditions/key.py` and ignores labels and notes; `/api/health` stays 200 when the meta date is not a string.
 - api: read-only FastAPI app (`api/`) with `/api/health` and `/api/meta`; `cache_reader.cache_token`, `src/common/scan_limit.py`, `SERIES_LABELS` and `API_STALE_DAYS` settings; the read-only test now checks `api/` too. New pins: fastapi, uvicorn, httpx (dev).
 - scan: `explain_tree` explains a condition by path (on, passed, both sides), switch-aware; two library strategies get an entry group `label`.
