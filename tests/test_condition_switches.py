@@ -46,3 +46,26 @@ def test_disabled_child_is_removed() -> None:
 def test_a_tree_with_nothing_switched_off_comes_back_as_the_same_object() -> None:
     tree = parse_condition(_group([_compare(">"), _group([_compare(">")])]))
     assert active_condition(tree) is tree
+
+
+def test_disabled_group_is_ignored_with_everything_inside_it() -> None:
+    off_group = _group([_compare("<"), _compare(">")], enabled=False)  # an "on" child inside
+    tree = parse_condition(_group([_compare(">"), off_group]))
+    assert active_condition(tree) == parse_condition(_group([_compare(">")]))
+
+
+def test_pruning_reaches_nested_groups_and_keeps_mode_label_and_note() -> None:
+    inner = _group(
+        [_compare(">"), _compare("<", enabled=False)], mode="any", label="Trend", note="why"
+    )
+    tree = parse_condition(_group([_compare(">"), inner], label="Top"))
+    expected_inner = _group([_compare(">")], mode="any", label="Trend", note="why")
+    assert active_condition(tree) == parse_condition(
+        _group([_compare(">"), expected_inner], label="Top")
+    )
+
+
+def test_a_group_left_with_no_children_is_removed() -> None:
+    emptied = _group([_compare("<", enabled=False)])
+    tree = parse_condition(_group([_compare(">"), emptied]))
+    assert active_condition(tree) == parse_condition(_group([_compare(">")]))

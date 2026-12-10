@@ -6,7 +6,7 @@ evaluates (scans, "why it matched", strategy signals, backtests) skips the same 
 
 from __future__ import annotations
 
-from src.conditions.nodes import GroupNode, Node
+from src.conditions.nodes import ConditionError, GroupNode, Node
 
 
 def is_on(node: Node) -> bool:
@@ -19,10 +19,26 @@ def active_condition(node: Node) -> Node:
 
     A tree with nothing switched off comes back as the same object.
     """
+    pruned = _prune(node)
+    if pruned is None:
+        raise ConditionError("Every rule is switched off")
+    return pruned
+
+
+def _prune(node: Node) -> Node | None:
+    """``node`` without its switched-off parts, or None when nothing of it is left."""
     if not isinstance(node, GroupNode):
         return node
-    kept = [child for child in node.children if is_on(child)]
-    if len(kept) == len(node.children):
+    kept = []
+    changed = False
+    for child in node.children:
+        pruned = _prune(child) if is_on(child) else None
+        changed = changed or pruned is not child
+        if pruned is not None:
+            kept.append(pruned)
+    if not kept:
+        return None
+    if not changed:
         return node
     return GroupNode.model_validate(
         {
