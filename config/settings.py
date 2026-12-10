@@ -63,7 +63,8 @@ CONDITION_TEXT_MAX: int = 200
 # ---------------------------------------------------------------------------
 # Scanner page (ui/Dashboard.py)
 # ---------------------------------------------------------------------------
-# How many different scans the page remembers (each result is small: the matching rows only).
+# How many different scans the page and the API remember (each result is small: the matching rows
+# only; one worst-case API answer is about 4 MB, so 16 entries are about 64 MB at most).
 SCAN_CACHE_ENTRIES: int = 16
 # At most this many "values the condition used" columns next to the matches.
 SCAN_VALUE_COLUMNS_MAX: int = 8

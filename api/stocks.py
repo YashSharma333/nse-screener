@@ -1,10 +1,10 @@
 """One stock's detail for the API, remembered in a small LRU.
 
 Memory (1 GB server): a load reads only that one symbol. What is remembered is the plain-list
-detail (at most ``API_HISTORY_DAYS_MAX`` bars of 6 columns plus 3 indicator lines; measured at
-about 1.5 MB per stock for 2600 bars), never a DataFrame, and at most
-``API_STOCK_CACHE_ENTRIES`` stocks (16 stocks: about 24 MB at most). Every request slices
-the remembered detail to its own ``days``, so a different ``days`` never reloads the stock.
+detail (at most ``API_HISTORY_DAYS_MAX`` bars of 6 columns plus 3 indicator lines), never a
+DataFrame, and at most ``API_STOCK_CACHE_ENTRIES`` stocks (the measured size is in the comment of
+that setting). At most ``API_STOCK_LOADS_MAX`` cold loads run at once. Every request slices the
+remembered detail to its own ``days``, so a different ``days`` never reloads the stock.
 """
 
 from __future__ import annotations
