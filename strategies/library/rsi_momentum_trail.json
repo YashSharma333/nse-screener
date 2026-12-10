@@ -8,6 +8,7 @@
     "condition": {
       "type": "group",
       "mode": "all",
+      "label": "RSI momentum entry",
       "children": [
         {"type": "compare", "op": ">", "left": {"type": "indicator", "name": "ema", "params": {"length": 20}, "days_ago": 0}, "right": {"type": "indicator", "name": "sma", "params": {"length": 50}, "days_ago": 0}},
         {"type": "compare", "op": ">", "left": {"type": "indicator", "name": "sma", "params": {"length": 50}, "days_ago": 0}, "right": {"type": "indicator", "name": "sma", "params": {"length": 200}, "days_ago": 0}},

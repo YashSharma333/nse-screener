@@ -79,6 +79,8 @@ def test_number_parts_still_reject_the_new_fields() -> None:
 
 LIBRARY = sorted(Path("strategies/library").glob("*.json"))
 NEW_KEYS = ("enabled", "note", "label")
+# Its spec hash is pinned below, so it stays without labels.
+UNLABELLED = "swing_momentum_2r.json"
 
 
 def _keys(value: object) -> set[str]:
@@ -94,7 +96,8 @@ def test_library_strategies_serialize_without_the_new_keys() -> None:
     assert LIBRARY
     for path in LIBRARY:
         text = StrategySpec.from_json(path).to_json()
-        for key in NEW_KEYS:
+        # A library file may carry group labels (display only); nothing else is new.
+        for key in NEW_KEYS if path.name == UNLABELLED else ("enabled", "note"):
             assert f'"{key}"' not in text, (path, key)
 
 

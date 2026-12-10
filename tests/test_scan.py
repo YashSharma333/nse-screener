@@ -518,3 +518,31 @@ def test_explain_tree_numbers_are_plain_floats(cache) -> None:
     assert type(lines[1]["right"]) is float
     assert type(lines[1]["passed"]) is bool
     json.dumps(lines)
+
+
+def _strip_labels(node: dict) -> dict:
+    """The same tree without any group label."""
+    out = {key: value for key, value in node.items() if key != "label"}
+    if "children" in out:
+        out["children"] = [_strip_labels(child) for child in out["children"]]
+    return out
+
+
+@pytest.mark.parametrize(
+    "path", sorted(Path("strategies/library").glob("*.json")), ids=lambda p: p.name
+)
+def test_library_labels_do_not_change_scan_results(cache, path: Path) -> None:
+    raw = json.loads(path.read_text())["entry"]["condition"]
+    labelled = parse_condition(raw)
+    plain = parse_condition(_strip_labels(raw))
+
+    with_labels = scan(labelled, on_day=DAYS[-1], with_counts=True)
+    without = scan(plain, on_day=DAYS[-1], with_counts=True)
+
+    pd.testing.assert_frame_equal(
+        with_labels.rows.reset_index(drop=True), without.rows.reset_index(drop=True)
+    )
+    # The fake prices match no library rule set as a whole, so also compare how many stocks
+    # pass each rule: that is what would move if a label leaked into the evaluation.
+    assert with_labels.part_counts == without.part_counts
+    assert any(n for per_series in with_labels.part_counts.values() for n in per_series.values())
