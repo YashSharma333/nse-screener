@@ -96,16 +96,30 @@ Agents never merge.
 
 ```python
 def test_new_fields_parse_and_round_trip():
-    tree = {"type": "group", "mode": "all", "label": "Trend", "note": "core",
-            "children": [{"type": "compare", "op": ">", "enabled": False, "note": "x",
-                          "left": {"type": "field", "name": "close"},
-                          "right": {"type": "number", "value": 1}}]}
+    tree = {
+        "type": "group",
+        "mode": "all",
+        "label": "Trend",
+        "note": "core",
+        "children": [
+            {
+                "type": "compare",
+                "op": ">",
+                "enabled": False,
+                "note": "x",
+                "left": {"type": "field", "name": "close"},
+                "right": {"type": "number", "value": 1},
+            }
+        ],
+    }
     assert condition_to_dict(parse_condition(tree)) == tree
+
 
 def test_library_files_dump_unchanged():
     for path in Path("strategies/library").glob("*.json"):
         raw = json.loads(path.read_text())["entry"]["condition"]
         assert condition_to_dict(parse_condition(raw)) == raw  # new None fields never appear
+
 
 def test_label_too_long_is_rejected():
     with pytest.raises(ConditionError):
