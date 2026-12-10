@@ -223,3 +223,60 @@ def test_series_stocks(counts_cache) -> None:
     assert counted.series_stocks == {"EQ": 4, "SM": 3}
     assert scan(condition, on_day=DAY).series_stocks == {}
     assert scan(condition, on_day=DAY).part_counts == {}
+
+
+def test_part_counts_by_series(counts_cache) -> None:
+    condition = parse_condition(
+        {"type": "group", "mode": "all", "children": [_compare(100), _compare(10)]}
+    )
+
+    result = scan(condition, on_day=DAY, with_counts=True)
+
+    # Each part counts on its own; every series on the day shows up, also with 0.
+    assert result.part_counts["0"] == {"EQ": 2, "SM": 0}
+    assert result.part_counts["1"] == {"EQ": 4, "SM": 3}
+    assert result.part_counts[""] == {"EQ": 2, "SM": 0}
+    assert len(result.rows) == 2
+
+
+def test_part_counts_skip_disabled(counts_cache) -> None:
+    condition = parse_condition(
+        {
+            "type": "group",
+            "mode": "all",
+            "children": [
+                _compare(100),
+                {
+                    "type": "group",
+                    "mode": "any",
+                    "children": [_compare(1, enabled=False), _compare(60), _compare(10)],
+                },
+                {"type": "group", "mode": "all", "enabled": False, "children": [_compare(1)]},
+            ],
+        }
+    )
+
+    result = scan(condition, on_day=DAY, with_counts=True)
+
+    assert set(result.part_counts) == {"", "0", "1", "1.1", "1.2"}
+    assert result.part_counts["1.1"] == {"EQ": 2, "SM": 0}
+    # A group counts with its off child dropped: "any of 60 / 10" leaves every stock true.
+    assert result.part_counts["1"] == {"EQ": 4, "SM": 3}
+
+
+def test_a_group_with_every_child_off_is_left_out_not_a_crash(counts_cache) -> None:
+    condition = parse_condition(
+        {
+            "type": "group",
+            "mode": "all",
+            "children": [
+                _compare(100),
+                {"type": "group", "mode": "all", "children": [_compare(1, enabled=False)]},
+            ],
+        }
+    )
+
+    result = scan(condition, on_day=DAY, with_counts=True)
+
+    assert set(result.part_counts) == {"", "0"}
+    assert result.part_counts["0"] == {"EQ": 2, "SM": 0}
