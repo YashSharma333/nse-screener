@@ -228,6 +228,13 @@ CROSSCHECK_TOLERANCE_PCT: float = 1.0
 # moves more than this on its ex-day (0.22 = just above a 20% circuit limit, so a split followed
 # by a normal upper-circuit day is not listed).
 CONTINUITY_MAX_MOVE: float = 0.22
+# The continuity check reads only the stored rows from this many calendar days before each event
+# date to MAX_DAYS_TO_EX_DAY after it (not the whole history: that took 7 minutes and over 1 GB of
+# swap on the 1 GB server). A stock with no row in that window (a long suspension) gets its one
+# previous row read separately, so the answer is the same as reading everything.
+CONTINUITY_LOOKBACK_DAYS: int = 30
+# Events per query when reading those windows (keeps each SQL statement a modest size).
+CONTINUITY_EVENTS_PER_QUERY: int = 200
 
 # NSE keeps main-board and SME stocks in separate corporate-action lists. Both are needed: with
 # only "equities" every SME split and bonus (ENSER, CHAVDA, REMUS ...) was missing.
