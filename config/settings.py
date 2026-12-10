@@ -76,6 +76,17 @@ SCAN_TIME_LIMIT_SECONDS: float = 120
 SCAN_TIME_LIMIT_MIN_SECONDS: float = 60
 # Series ticked by default in the scanner's universe filter.
 SCAN_DEFAULT_SERIES: tuple[str, ...] = ("EQ",)
+# Readable name of each series code, shown by the API (/api/meta) in the universe filter.
+SERIES_LABELS: dict[str, str] = {
+    "EQ": "Equity",
+    "BE": "Trade-to-trade (BE)",
+    "BZ": "Trade-to-trade (BZ)",
+    "SM": "SME",
+    "ST": "SME (trade-for-trade)",
+}
+# /api/health reports "stale" when the data is more than this many calendar days old. Four days
+# covers a weekend plus one market holiday.
+API_STALE_DAYS: int = 4
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
 RUPEES_PER_CRORE: int = 10_000_000
 

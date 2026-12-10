@@ -27,6 +27,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from config import settings
+from src.common.scan_limit import scan_time_limit as _scan_time_limit
 from src.computation import cache_reader
 from src.computation.indicators.resolver import IndicatorSpec, ind
 from src.conditions import ConditionError, Node, condition_to_dict, parse_condition
@@ -82,16 +83,8 @@ def saved_scans() -> dict[str, Node]:
 
 
 def scan_time_limit() -> float:
-    """The page's time limit per scan in seconds, read from settings when a scan runs."""
-    limit = float(settings.SCAN_TIME_LIMIT_SECONDS)
-    if limit < settings.SCAN_TIME_LIMIT_MIN_SECONDS:
-        logger.warning(
-            "SCAN_TIME_LIMIT_SECONDS=%g is below the minimum; using %g s",
-            limit,
-            settings.SCAN_TIME_LIMIT_MIN_SECONDS,
-        )
-        return float(settings.SCAN_TIME_LIMIT_MIN_SECONDS)
-    return limit
+    """The page's time limit per scan in seconds (the rule is in ``src.common.scan_limit``)."""
+    return _scan_time_limit()
 
 
 def condition_key(condition: Node) -> str:

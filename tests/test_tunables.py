@@ -131,3 +131,15 @@ def test_crosscheck_tolerance_comes_from_settings(
 def test_condition_text_max_limits_labels_and_notes() -> None:
     """CONDITION_TEXT_MAX is the longest label or note a rule or group may carry."""
     assert settings.CONDITION_TEXT_MAX == 200
+
+
+def test_series_labels_name_every_regular_series() -> None:
+    """SERIES_LABELS is what the API shows for each series code in the universe filter."""
+    assert set(settings.SERIES_LABELS) == set(settings.REGULAR_SERIES)
+    assert settings.SERIES_LABELS["EQ"] == "Equity"
+    assert settings.SERIES_LABELS["SM"] == "SME"
+
+
+def test_api_stale_days_covers_a_weekend_plus_one_holiday() -> None:
+    """API_STALE_DAYS: days of age after which /api/health says the data is stale."""
+    assert settings.API_STALE_DAYS == 4
