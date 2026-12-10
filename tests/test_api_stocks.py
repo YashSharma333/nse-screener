@@ -298,3 +298,41 @@ def test_explain_does_not_ask_for_the_detail_indicator_columns(
 
     assert asked == [[]]
     assert response.json() == expected
+
+
+def test_cold_loads_run_at_most_api_stock_loads_max_at_once(
+    cache_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Waiting loads queue behind the limit; none is rejected and all finish."""
+    import threading
+    import time
+
+    running = 0
+    peak = 0
+    lock = threading.Lock()
+    real = cache_reader.load_with_indicators
+
+    def slow(specs: Any, **kwargs: Any) -> pd.DataFrame:
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.2)
+        with lock:
+            running -= 1
+        return real(specs, **kwargs)
+
+    monkeypatch.setattr(stocks.deps.cache_reader, "load_with_indicators", slow)
+    results: list[int] = []
+    threads = [
+        threading.Thread(target=lambda s=s: results.append(len(stocks.load_history(s))))
+        for s in ("AAA", "BBB", "AAA", "BBB", "M&M", "AAA")
+    ]
+
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(results) == 6
+    assert peak == settings.API_STOCK_LOADS_MAX

@@ -101,6 +101,9 @@ API_STOCK_DAYS_DEFAULT: int = 250
 API_SYMBOL_MAX_LENGTH: int = 20
 # Retry-After (seconds) of the 429 answer sent while another scan is running.
 API_BUSY_RETRY_SECONDS: int = 5
+# At most this many stock/explain loads read the cache at once (each cold load holds about 10-20 MB
+# for a moment); more requests wait their turn instead of being refused.
+API_STOCK_LOADS_MAX: int = 2
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
 RUPEES_PER_CRORE: int = 10_000_000
 

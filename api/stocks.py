@@ -35,6 +35,11 @@ _DETAILS: OrderedDict[tuple[str, tuple[float, str]], dict[str, Any]] = OrderedDi
 _DETAILS_LOCK = threading.Lock()  # guards the dict only (never held while reading the cache)
 
 
+# KEEP: cold loads queue here so a burst of requests cannot hold many row groups in memory at once.
+# Cache hits never take it. Sized once at import from API_STOCK_LOADS_MAX.
+_LOAD_SLOTS = threading.BoundedSemaphore(max(1, settings.API_STOCK_LOADS_MAX))
+
+
 class UnknownSymbolError(Exception):
     """The symbol is not in the cache; the API answers 404."""
 
@@ -62,7 +67,8 @@ def load_history(symbol: str, specs: Any = DETAIL_INDICATORS) -> pd.DataFrame:
     """
     if deps.cache_reader.latest_day() is None:
         raise deps.NoDataError
-    history = deps.cache_reader.load_with_indicators(specs, symbols=[symbol])
+    with _LOAD_SLOTS:
+        history = deps.cache_reader.load_with_indicators(specs, symbols=[symbol])
     if history.empty:
         raise UnknownSymbolError(symbol)
     return history

@@ -173,3 +173,8 @@ def test_api_symbol_max_length_covers_the_longest_nse_symbol() -> None:
 def test_api_busy_retry_seconds_is_a_short_wait() -> None:
     """API_BUSY_RETRY_SECONDS: the Retry-After of the 429 sent while another scan runs."""
     assert settings.API_BUSY_RETRY_SECONDS == 5
+
+
+def test_api_stock_loads_max_bounds_cold_loads() -> None:
+    """API_STOCK_LOADS_MAX: stock/explain loads from the cache that may run at once (1 GB)."""
+    assert settings.API_STOCK_LOADS_MAX == 2
