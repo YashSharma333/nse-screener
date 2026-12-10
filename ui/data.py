@@ -16,7 +16,6 @@ remembered function, so Streamlit never remembers it and the page shows why it s
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import threading
@@ -57,25 +56,8 @@ DETAIL_INDICATORS = (SMA_50, SMA_200, EMA_20, RSI_14, HIGH_252, LOW_252, VOLUME_
 
 
 def get_cache_invalidation_token() -> tuple[float, str]:
-    """Compute a lightweight cache invalidation token: (parquet_mtime, meta_sha256)."""
-    cache_path = settings.INDICATORS_CACHE_PATH
-    meta_path = cache_path.with_suffix(".meta.json")
-
-    mtime = 0.0
-    if cache_path.exists():
-        try:
-            mtime = cache_path.stat().st_mtime
-        except OSError:
-            mtime = 0.0
-
-    meta_hash = "missing"
-    if meta_path.exists():
-        try:
-            meta_hash = hashlib.sha256(meta_path.read_bytes()).hexdigest()
-        except OSError:
-            meta_hash = "error"
-
-    return mtime, meta_hash
+    """The cache token (file time, meta hash); the rule lives in ``cache_reader.cache_token``."""
+    return cache_reader.cache_token()
 
 
 def get_data_date() -> str | None:

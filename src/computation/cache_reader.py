@@ -13,6 +13,7 @@ the tests can point it at a temporary folder.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import logging
 from collections.abc import Iterable, Iterator, Sequence
@@ -49,6 +50,32 @@ def read_meta() -> dict[str, Any]:
     except (OSError, json.JSONDecodeError) as exc:
         logger.warning("Could not read %s: %s", meta_path, exc)
         return {}
+
+
+def cache_token() -> tuple[float, str]:
+    """A cheap token that changes when the cache is rebuilt: (cache file mtime, meta sha256).
+
+    Callers (the UI and the API) keep results only while the token is unchanged. Reads the small
+    meta file only, never the Parquet data. Missing files give ``0.0`` and ``"missing"``.
+    """
+    cache_path = settings.INDICATORS_CACHE_PATH
+    meta_path = _meta_path(cache_path)
+
+    mtime = 0.0
+    if cache_path.exists():
+        try:
+            mtime = cache_path.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+
+    meta_hash = "missing"
+    if meta_path.exists():
+        try:
+            meta_hash = hashlib.sha256(meta_path.read_bytes()).hexdigest()
+        except OSError:
+            meta_hash = "error"
+
+    return mtime, meta_hash
 
 
 def read_data_date() -> str | None:
