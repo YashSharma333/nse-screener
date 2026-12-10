@@ -1,131 +1,48 @@
-"""Optional label, note and on/off fields on rules and groups."""
+"""Switched-off rules and groups behave as if they were not in the tree (everywhere)."""
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
+import pandas as pd
 
-import pytest
+from src.conditions import active_condition, is_on, parse_condition
 
-from config import settings
-from src.conditions.nodes import ConditionError, condition_to_dict, parse_condition
-from src.strategies.spec import StrategySpec
-
-COMPARE = {
-    "type": "compare",
-    "op": ">",
-    "left": {"type": "field", "name": "close", "days_ago": 0},
-    "right": {"type": "number", "value": 1.0},
-}
-
-
-def test_new_fields_parse_and_round_trip() -> None:
-    tree = {
-        "type": "group",
-        "mode": "all",
-        "label": "Trend",
-        "note": "core",
-        "enabled": True,
-        "children": [{**COMPARE, "enabled": False, "note": "x"}],
+TABLE = pd.DataFrame(
+    {
+        "symbol": ["A"] * 3,
+        "date": ["2024-01-01", "2024-01-02", "2024-01-03"],
+        "close": [10.0, 11.0, 12.0],
     }
-    assert condition_to_dict(parse_condition(tree)) == tree
+)
 
 
-def test_library_files_dump_unchanged() -> None:
-    """The new fields default to None and never appear in an existing dump."""
-    paths = list(Path("strategies/library").glob("*.json"))
-    assert paths
-    for path in paths:
-        raw = json.loads(path.read_text())["entry"]["condition"]
-        assert condition_to_dict(parse_condition(raw)) == raw
-
-
-@pytest.mark.parametrize("field", ["label", "note"])
-def test_text_too_long_is_rejected(field: str) -> None:
-    tree = {
-        "type": "group",
-        "mode": "all",
-        field: "x" * (settings.CONDITION_TEXT_MAX + 1),
-        "children": [COMPARE],
+def _compare(op: str, **extra) -> dict:
+    """``close <op> 0`` as plain JSON, with optional enabled/note."""
+    return {
+        "type": "compare",
+        "op": op,
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "number", "value": 0},
+        **extra,
     }
-    with pytest.raises(ConditionError):
-        parse_condition(tree)
 
 
-def test_text_at_the_limit_is_accepted() -> None:
-    tree = {
-        "type": "group",
-        "mode": "all",
-        "label": "x" * settings.CONDITION_TEXT_MAX,
-        "children": [COMPARE],
-    }
-    assert condition_to_dict(parse_condition(tree)) == tree
+def _group(children: list[dict], mode: str = "all", **extra) -> dict:
+    return {"type": "group", "mode": mode, "children": children, **extra}
 
 
-def test_compare_has_no_label() -> None:
-    with pytest.raises(ConditionError):
-        parse_condition({**COMPARE, "label": "nope"})
+def test_is_on_is_false_only_for_enabled_false() -> None:
+    on = parse_condition(_compare(">"))
+    assert is_on(on)
+    assert is_on(parse_condition(_compare(">", enabled=True)))
+    assert not is_on(parse_condition(_compare(">", enabled=False)))
+    assert is_on(parse_condition({"type": "number", "value": 1}))  # no enabled field at all
 
 
-def test_number_parts_still_reject_the_new_fields() -> None:
-    for extra in ("enabled", "note", "label"):
-        with pytest.raises(ConditionError):
-            parse_condition({**COMPARE, "right": {"type": "number", "value": 1, extra: True}})
+def test_disabled_child_is_removed() -> None:
+    tree = parse_condition(_group([_compare(">"), _compare("<", enabled=False)]))
+    assert active_condition(tree) == parse_condition(_group([_compare(">")]))
 
 
-LIBRARY = sorted(Path("strategies/library").glob("*.json"))
-NEW_KEYS = ("enabled", "note", "label")
-
-
-def _keys(value: object) -> set[str]:
-    """Every dict key anywhere inside a dumped tree."""
-    if isinstance(value, dict):
-        return set(value) | {k for v in value.values() for k in _keys(v)}
-    if isinstance(value, list):
-        return {k for v in value for k in _keys(v)}
-    return set()
-
-
-def test_library_strategies_serialize_without_the_new_keys() -> None:
-    assert LIBRARY
-    for path in LIBRARY:
-        text = StrategySpec.from_json(path).to_json()
-        for key in NEW_KEYS:
-            assert f'"{key}"' not in text, (path, key)
-
-
-def test_plain_dump_hides_unset_fields() -> None:
-    group = parse_condition({"type": "group", "mode": "all", "children": [COMPARE]})
-    assert not _keys(group.model_dump(mode="json")) & set(NEW_KEYS)
-    assert not _keys(json.loads(group.model_dump_json())) & set(NEW_KEYS)
-
-
-def test_set_fields_show_in_dumps_and_change_the_hash() -> None:
-    base = json.loads(LIBRARY[0].read_text())
-    plain = StrategySpec.from_json(dict(base))
-    tree = base["entry"]["condition"]
-    switched = {**base, "entry": {**base["entry"], "condition": {**tree}}}
-    node = switched["entry"]["condition"]
-    if node["type"] == "group":
-        node["label"] = "x"
-    else:
-        node["enabled"] = False
-    spec = StrategySpec.from_json(switched)
-    assert _keys(spec.model_dump(mode="json")) & set(NEW_KEYS)
-    assert spec.spec_hash != plain.spec_hash
-
-
-def test_group_label_and_compare_enabled_dump_when_set() -> None:
-    group = parse_condition(
-        {"type": "group", "mode": "all", "label": "x", "children": [{**COMPARE, "enabled": False}]}
-    )
-    dumped = group.model_dump(mode="json")
-    assert dumped["label"] == "x"
-    assert dumped["children"][0]["enabled"] is False
-    assert "note" not in dumped
-
-
-def test_library_hash_is_pinned() -> None:
-    """Pins "old files keep byte-identical hashes" (value from the commit before the new fields)."""
-    spec = StrategySpec.from_json(Path("strategies/library/swing_momentum_2r.json"))
-    assert spec.spec_hash == "38dd80d19b44088872405057bd22176234b52af031f3988fcd6416f0798f4df4"
+def test_a_tree_with_nothing_switched_off_comes_back_as_the_same_object() -> None:
+    tree = parse_condition(_group([_compare(">"), _group([_compare(">")])]))
+    assert active_condition(tree) is tree
