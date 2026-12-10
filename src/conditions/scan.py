@@ -85,8 +85,10 @@ def scan(
     this many seconds (None: no limit). A scan whose last batch ends late still returns.
     """
     started = time.perf_counter()
-    values = dict(values or {})
-    active = active_condition(condition)  # switched-off parts are not read, nor evaluated
+    # Switched-off parts are pruned once here, so they are not read (rows_needed) either;
+    # evaluate and evaluate_number prune again, which costs nothing when there is nothing to prune.
+    values = {name: active_condition(part) for name, part in (values or {}).items()}
+    active = active_condition(condition)
     if benchmarks is None and (
         uses_index(active) or any(uses_index(part) for part in values.values())
     ):

@@ -5,7 +5,14 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from src.conditions import ConditionError, active_condition, evaluate, is_on, parse_condition
+from src.conditions import (
+    ConditionError,
+    active_condition,
+    evaluate,
+    evaluate_number,
+    is_on,
+    parse_condition,
+)
 from src.conditions.scan import rows_needed_for
 
 TABLE = pd.DataFrame(
@@ -13,6 +20,14 @@ TABLE = pd.DataFrame(
         "symbol": ["A"] * 3,
         "date": ["2024-01-01", "2024-01-02", "2024-01-03"],
         "close": [10.0, 11.0, 12.0],
+    }
+)
+
+TABLE5 = pd.DataFrame(
+    {
+        "symbol": ["A"] * 8,
+        "date": [f"2024-01-0{day}" for day in range(1, 9)],
+        "close": [10.0 + day for day in range(8)],
     }
 )
 
@@ -139,3 +154,63 @@ def test_rows_needed_ignores_disabled() -> None:
     tree = parse_condition(_group([_compare(">"), off_sma]))
     assert rows_needed_for([tree]) > 1  # the plain tree still reads 200 rows
     assert rows_needed_for([active_condition(tree)]) == 1
+
+
+def _count_window(source: dict, length: int = 5) -> dict:
+    return {"type": "window", "stat": "count", "length": length, "source": source}
+
+
+def _count_at_least(source: dict, minimum: int = 3, **extra) -> dict:
+    return {
+        "type": "compare",
+        "op": ">=",
+        "left": _count_window(source),
+        "right": {"type": "number", "value": minimum},
+        **extra,
+    }
+
+
+def test_a_switched_off_rule_inside_a_count_source_is_ignored() -> None:
+    inner = _group([_compare(">"), _compare("<", enabled=False)])
+    tree = parse_condition(_group([_count_at_least(inner), _compare(">")]))
+    # inner is close>0 only: the count over 5 days is 5 on every row from the 5th day on
+    assert evaluate(tree, TABLE5).iloc[4:].all()
+    expected = parse_condition(_group([_count_at_least(_group([_compare(">")])), _compare(">")]))
+    assert active_condition(tree) == expected
+
+
+def test_a_switched_off_sma_inside_a_count_source_is_not_counted_in_rows_needed() -> None:
+    off_sma = {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "indicator", "name": "sma", "params": {"length": 200}},
+        "enabled": False,
+    }
+    tree = parse_condition(_group([_count_at_least(_group([_compare(">"), off_sma]))]))
+    assert rows_needed_for([active_condition(tree)]) == 5
+
+
+def test_evaluate_number_skips_switched_off_rules_in_a_count_window() -> None:
+    inner = _group([_compare(">"), _compare("<", enabled=False)])
+    window = parse_condition(_count_window(inner))
+    assert evaluate_number(window, TABLE5).iloc[4:].eq(5).all()
+
+
+def test_a_group_emptied_inside_a_count_source_raises() -> None:
+    inner = _group([_compare("<", enabled=False)])
+    tree = parse_condition(_group([_count_at_least(inner)]))
+    with pytest.raises(ConditionError, match="Every rule is switched off in a count filter"):
+        active_condition(tree)
+
+
+def test_a_switched_off_compare_as_the_window_source_itself_is_ignored() -> None:
+    tree = parse_condition(_count_at_least(_compare(">", enabled=True)))
+    off_source = parse_condition(_count_at_least(_compare(">", enabled=False)))
+    assert active_condition(off_source) is off_source  # the switch means nothing there
+    assert evaluate(off_source, TABLE5).equals(evaluate(tree, TABLE5))
+
+
+def test_a_number_root_is_pruned_and_never_raises_for_being_off() -> None:
+    plain = parse_condition({"type": "field", "name": "close"})
+    assert active_condition(plain) is plain

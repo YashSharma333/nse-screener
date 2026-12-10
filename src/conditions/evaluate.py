@@ -121,6 +121,7 @@ def evaluate_number(
     """The number a number part gives for every row of ``table`` (NaN = unknown)."""
     if node.kind == TRUE_FALSE:
         raise ConditionError("evaluate_number needs a number part, got a true/false condition")
+    node = active_condition(node)  # same pruning as evaluate, so values and conditions agree
     return _value(node, _Data(table, benchmarks, {} if memo is None else memo))
 
 
