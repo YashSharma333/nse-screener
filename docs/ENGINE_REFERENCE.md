@@ -48,7 +48,15 @@ explain(node, history)  # per top-level part of one stock's newest row: text, pa
 ```
 
 `describe(part)` (`src/conditions/describe.py`) writes a part in plain words, for example
-`EMA(close, 20) > SMA(close, 50)`.
+`EMA(close, 20) > SMA(close, 50)`; a group with a label reads `Trend: all of 2 parts`, and
+`describe_line(part)` adds ` (off)` to a switched-off part.
+
+`scan(..., on_day=day, with_counts=True)` also fills, in the same single pass over the cache,
+`result.series_stocks` (stocks of each series with a row on the day) and `result.part_counts`
+(`{path: {series: stocks passing that part on its own}}`). Paths come from
+`true_false_paths(node)` in `src/conditions/paths.py`: the root is `""`, children `"0"`, `"1.0"`.
+Switched-off parts, parts below an off group and groups with every child off are absent. Both
+fields are `{}` without `with_counts`.
 
 ### The parts
 
