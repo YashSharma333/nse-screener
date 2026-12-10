@@ -104,3 +104,34 @@ def test_fast_wma_equals_the_per_stock_weighted_average(length: int) -> None:
         .sort_index()
     )
     np.testing.assert_allclose(fast, reference, rtol=1e-12, atol=1e-12)
+
+
+def test_a_stocks_rolling_std_does_not_depend_on_the_stocks_before_it() -> None:
+    """Regression: the fast std ran pandas' running sums down the whole column, so the error
+    built up over a long stock leaked into the next one, and its Bollinger bands changed with
+    the batch it was computed in (ELGIEQUIP failed the cache check on 10 Dec 2026)."""
+    walk = np.random.default_rng(0).normal(0, 300, 3000).cumsum() / 5
+    long_stock = pd.DataFrame({"symbol": "LONG", "value": np.round(3000 + walk, 2)})
+    drift = np.random.default_rng(11).normal(0, 0.01, 60).cumsum() / 10
+    alone = pd.DataFrame({"symbol": "CHEAP", "value": np.round(0.5 + drift, 2)})
+    mixed = pd.concat([long_stock, alone], ignore_index=True)
+
+    std_alone = roll(alone, alone["value"], 20, "std").to_numpy()
+    std_mixed = roll(mixed, mixed["value"], 20, "std").to_numpy()[len(long_stock) :]
+
+    assert std_alone[19] == 0.0  # 20 equal closes: no spread at all
+    np.testing.assert_array_equal(std_mixed, std_alone)
+
+
+def test_fast_rolling_std_is_each_windows_own_sample_std() -> None:
+    df = _table()
+    df["value"] = df["value"] * 1_000 + 50_000  # large level, small spread: hard for running sums
+
+    fast = roll(df, df["value"], 5, "std").to_numpy()
+
+    expected = np.full(len(df), np.nan)
+    for _, rows in df.groupby("symbol", sort=False).indices.items():
+        values = df["value"].to_numpy()[rows]
+        for end in range(4, len(rows)):
+            expected[rows[end]] = np.std(values[end - 4 : end + 1], ddof=1)
+    np.testing.assert_allclose(fast, expected, rtol=1e-12, atol=0)

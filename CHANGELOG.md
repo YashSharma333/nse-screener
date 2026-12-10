@@ -45,6 +45,11 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
   `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules.
 
 ### Fixed
+- Bollinger bands depended on which other stocks were computed with them: the fast rolling std
+  kept pandas' running sums down the whole column, so rounding error built up over one stock
+  carried into the next (up to 1.5% of the band width on a cheap stock; a flat price showed a
+  band). Each 20-day window is now computed from its own values, so the cache, the health check
+  and a scan give the same number. `INDICATORS_SCHEMA_VERSION` 8 rebuilds the cache.
 - The adjustment continuity check (nightly step 7 and `--data-health`) read the whole 10-year
   price history of every stock with an event, about 2 million rows: 7 to 18 minutes and over 1 GB
   of swap on the 1 GB server, and the cause of the failed nightly run of 9 Dec 2026. It now reads

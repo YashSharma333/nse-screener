@@ -56,7 +56,8 @@ OUTPUT_CHOICES = {
 
 # Bumped schema version whenever columns or formulas change
 # 7: renamed stocks are one series under their current name (CL-39)
-INDICATORS_SCHEMA_VERSION = 7
+# 8: rolling std (Bollinger bands) computed per window, no error carried between stocks
+INDICATORS_SCHEMA_VERSION = 8
 
 
 # ===========================================================================

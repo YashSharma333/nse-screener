@@ -96,8 +96,8 @@ def test_the_precompute_list_is_the_approved_fifteen_resolver_names() -> None:
     assert [spec.column for spec in settings.PRECOMPUTED_INDICATORS] == APPROVED_COLUMNS
 
 
-def test_schema_version_is_seven() -> None:
-    assert INDICATORS_SCHEMA_VERSION == 7
+def test_schema_version_is_eight() -> None:
+    assert INDICATORS_SCHEMA_VERSION == 8
 
 
 # ---------------------------------------------------------------------------

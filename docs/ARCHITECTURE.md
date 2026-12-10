@@ -157,7 +157,7 @@ listed in `.env.example`, never the values.
   20, 50, 200; EMA of close 9, 10, 20, 50, 200; Bollinger Bands (20, 2) upper and lower; SMA of
   volume 20 and 50; RSI 14; the prior-day 252-day high and low. Everything else is computed on
   demand by `cache_reader.load_with_indicators`, which never writes the cache.
-- `INDICATORS_SCHEMA_VERSION` (now 7, in `src/computation/indicators/calculator.py`) is bumped
+- `INDICATORS_SCHEMA_VERSION` (now 8, in `src/computation/indicators/calculator.py`) is bumped
   whenever cached columns or their formulas change.
 - Every shift and rolling window runs inside one stock; a value on day `t` uses data up to the
   close of `t` only. Because each stock's rows are together, rolling, shift and WMA run as one pass

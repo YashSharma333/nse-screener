@@ -113,13 +113,42 @@ def roll(
     if position is not None:
         # Fast path: one rolling over the whole column; the first length-1 rows of each stock
         # would reach into the previous stock, so they are unknown (as in a per-stock rolling).
-        rolled = getattr(values.reset_index(drop=True).rolling(length, min_periods=length), stat)()
-        result = rolled.to_numpy(dtype=float, copy=True)
+        if stat == "std":
+            result = _window_std(values.to_numpy(dtype=float, na_value=np.nan), length)
+        else:
+            rolled = values.reset_index(drop=True).rolling(length, min_periods=length)
+            result = getattr(rolled, stat)().to_numpy(dtype=float, copy=True)
         result[position < length - 1] = np.nan
         return pd.Series(result, index=df.index)
     window = values.groupby(stock_keys(df), sort=False)
     rolled = window.rolling(length, min_periods=length if min_periods is None else min_periods)
     return in_table_order(df, getattr(rolled, stat)())
+
+
+# Windows per block in _window_std: about 16 MB of float64 at a time on the 1 GB server.
+_STD_CHUNK_VALUES = 2_000_000
+
+
+def _window_std(values: np.ndarray, length: int) -> np.ndarray:
+    """Sample std (ddof=1) of every ``length``-row window ending at each row; NaN before.
+
+    Each window is computed on its own, from its own values only. pandas' rolling std keeps
+    running sums down the column, so its rounding error carries from one stock into the next:
+    a stock's Bollinger bands then depended on which other stocks were in the batch. Values
+    are measured from the window's first value, so a window of equal values is exactly 0.
+    """
+    result = np.full(len(values), np.nan)
+    if length < 2 or len(values) < length:
+        return result  # one value has no sample spread (pandas gives NaN too)
+    windows = np.lib.stride_tricks.sliding_window_view(values, length)
+    step = max(1, _STD_CHUNK_VALUES // length)
+    for start in range(0, len(windows), step):
+        block = windows[start : start + step]
+        shifted = block - block[:, :1]
+        deviation = shifted - shifted.mean(axis=1, keepdims=True)
+        variance = np.einsum("ij,ij->i", deviation, deviation) / (length - 1)
+        result[start + length - 1 : start + length - 1 + len(block)] = np.sqrt(variance)
+    return result
 
 
 def ewm(df: pd.DataFrame, series: pd.Series, **kwargs: float | bool | int) -> pd.Series:
