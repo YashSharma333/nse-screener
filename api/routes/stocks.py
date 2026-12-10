@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 from api import stocks
 from api.limits import condition_size_message
-from api.schemas import ExplainRequest, ExplainResponse, StockResponse
+from api.schemas import ErrorResponse, ExplainRequest, ExplainResponse, StockResponse
 from config import settings
 from src.common.numbers import finite_number
 from src.conditions import ConditionError, active_condition, parse_condition
@@ -26,7 +26,11 @@ def _symbol(text: str) -> str:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.get("/stocks/{symbol}", response_model=StockResponse)
+@router.get(
+    "/stocks/{symbol}",
+    response_model=StockResponse,
+    responses={code: {"model": ErrorResponse} for code in (404, 422, 503)},
+)
 def get_stock(symbol: str, days: int | None = None) -> dict[str, Any]:
     """The newest ``days`` bars of one stock, indicator lines aligned to them, and facts.
 
@@ -47,7 +51,11 @@ def get_stock(symbol: str, days: int | None = None) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=UNKNOWN_SYMBOL) from exc
 
 
-@router.post("/explain", response_model=ExplainResponse)
+@router.post(
+    "/explain",
+    response_model=ExplainResponse,
+    responses={code: {"model": ErrorResponse} for code in (404, 422, 503)},
+)
 def post_explain(request: ExplainRequest) -> dict[str, Any]:
     """One line per rule of the condition, judged on the stock's newest day.
 

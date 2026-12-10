@@ -6,14 +6,18 @@ from fastapi import APIRouter, HTTPException
 
 from api import scanning
 from api.limits import condition_size_message
-from api.schemas import ScanRequest, ScanResponse
+from api.schemas import ErrorResponse, ScanRequest, ScanResponse
 from config import settings
 from src.conditions import ConditionError, parse_condition
 
 router = APIRouter()
 
 
-@router.post("/scan", response_model=ScanResponse)
+@router.post(
+    "/scan",
+    response_model=ScanResponse,
+    responses={code: {"model": ErrorResponse} for code in (408, 422, 429, 503)},
+)
 def post_scan(request: ScanRequest) -> dict:
     """Run one scan. A plain ``def`` route: FastAPI runs it in its thread pool.
 

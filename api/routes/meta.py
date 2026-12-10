@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter
 
 from api import deps
-from api.schemas import HealthResponse, MetaResponse, SeriesInfo
+from api.schemas import ErrorResponse, HealthResponse, MetaResponse, SeriesInfo
 from config import settings
 from src.common.scan_limit import scan_time_limit
 
@@ -47,7 +47,7 @@ def _build_meta(date_text: str) -> MetaResponse:
     )
 
 
-@router.get("/meta", response_model=MetaResponse)
+@router.get("/meta", response_model=MetaResponse, responses={503: {"model": ErrorResponse}})
 def meta() -> MetaResponse:
     """What the scanner page needs before the first scan; 503 until the cache exists.
 

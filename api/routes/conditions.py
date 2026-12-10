@@ -10,7 +10,8 @@ import itertools
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
 from api.catalog import build_catalog
@@ -33,6 +34,8 @@ from src.strategies.library import read_library
 router = APIRouter()
 
 NOT_AN_OBJECT = "A condition is an object with a type"
+NOT_JSON = "The body is not valid JSON"
+BAD_CHECK_BODY = "The body must be an object with a 'condition'"
 
 
 def condition_lines(condition: Any) -> list[ConditionLine]:
@@ -97,10 +100,34 @@ def get_catalog() -> dict[str, Any]:
     return build_catalog()
 
 
-@router.post("/conditions/check", response_model=CheckResponse)
-def check_condition(request: CheckRequest) -> CheckResponse:
-    """Validate a condition tree and describe each of its rules; always status 200."""
-    body = request.condition
+@router.post(
+    "/conditions/check",
+    response_model=CheckResponse,
+    # The body is read by hand (see below), so the request schema is stated here.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": CheckRequest.model_json_schema()}},
+        }
+    },
+)
+async def check_condition(request: Request) -> CheckResponse:
+    """Validate a condition tree and describe each of its rules; always status 200.
+
+    The body is read here, not by FastAPI, so a body that is not JSON, not an object or has no
+    ``condition`` is an ``ok: false`` answer like any other mistake, never a 422.
+    """
+    try:
+        body = await request.json()
+    except ValueError:  # invalid JSON, or bytes that are not text
+        return _failed(CheckError(path="", message=NOT_JSON))
+    if not isinstance(body, dict) or "condition" not in body:
+        return _failed(CheckError(path="", message=BAD_CHECK_BODY))
+    return await run_in_threadpool(_check, body["condition"])
+
+
+def _check(body: Any) -> CheckResponse:
+    """The answer for one condition (any JSON)."""
     if not isinstance(body, dict) or "type" not in body:
         return _failed(CheckError(path="", message=NOT_AN_OBJECT))
     too_big = condition_size_message(body)

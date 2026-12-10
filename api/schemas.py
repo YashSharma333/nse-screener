@@ -7,6 +7,12 @@ from typing import Any
 from pydantic import BaseModel
 
 
+class ErrorResponse(BaseModel):
+    """Every error answer of the API (404, 408, 422, 429, 500, 503): one readable sentence."""
+
+    detail: str
+
+
 class HealthResponse(BaseModel):
     """Is the API up, and how old is the data."""
 
