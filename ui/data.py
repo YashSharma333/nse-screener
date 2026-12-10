@@ -28,7 +28,17 @@ import streamlit as st
 from config import settings
 from src.common.scan_limit import scan_time_limit as _scan_time_limit
 from src.computation import cache_reader
-from src.computation.indicators.resolver import IndicatorSpec, ind
+from src.computation.indicators.resolver import IndicatorSpec
+from src.computation.stock_detail import (  # noqa: F401  (the detail specs live in src; the UI keeps the names)
+    DETAIL_INDICATORS,
+    EMA_20,
+    HIGH_252,
+    LOW_252,
+    RSI_14,
+    SMA_50,
+    SMA_200,
+    VOLUME_AVERAGE_20,
+)
 from src.conditions import ConditionError, Node, parse_condition
 from src.conditions.key import condition_key
 from src.conditions.scan import ScanResult, ScanTimeLimitError, explain, scan, value_parts
@@ -44,16 +54,6 @@ CHANGE_1D = "% 1D"
 _CHANGE_1D_PART = parse_condition(
     {"type": "indicator", "name": "percent_change", "params": {"length": 1}}
 )
-
-# The latest values the stock detail shows; all of them are saved in the cache.
-SMA_50 = ind("sma", length=50)
-SMA_200 = ind("sma", length=200)
-EMA_20 = ind("ema", length=20)
-RSI_14 = ind("rsi", length=14)
-HIGH_252 = ind("window", source="high", length=252, stat="max", days_ago=1)
-LOW_252 = ind("window", source="low", length=252, stat="min", days_ago=1)
-VOLUME_AVERAGE_20 = ind("sma", source="volume", length=20)
-DETAIL_INDICATORS = (SMA_50, SMA_200, EMA_20, RSI_14, HIGH_252, LOW_252, VOLUME_AVERAGE_20)
 
 
 def get_cache_invalidation_token() -> tuple[float, str]:
