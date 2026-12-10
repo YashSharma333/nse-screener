@@ -331,4 +331,6 @@ system allocator for both; gzip in nginx for the page's scripts. Every file is k
 about 70 MB; a deploy costs about 15 s of downtime; the page's main script is 136 KB instead of
 443 KB. The page no longer has to stop during the nightly job (the old memory-budget rule). The
 nightly job's memory cap proposed in the audit (550 MB) was rejected: it would throttle a job that
-needs 700 MB. A reboot test on 9 Dec 2026 proved that the files load at boot.
+needs 700 MB. A reboot test on 9 Dec 2026 proved that the files load at boot. On 10 Dec 2026
+MySQL's `net_write_timeout` went from 60 s to 600 s: the low-priority nightly job paused in swap
+for over a minute mid-read and MySQL dropped it (#195).

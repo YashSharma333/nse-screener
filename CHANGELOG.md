@@ -11,53 +11,54 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - Time limit per scan on the scanner page (decision 27): `SCAN_TIME_LIMIT_SECONDS` (120 s, never
   below `SCAN_TIME_LIMIT_MIN_SECONDS` = 60), checked between batches. A stopped scan shows why and
   is never remembered; the CLI and scans over every day have no limit
-  (`scan(..., time_limit_seconds=)`, `ScanTimeLimitError`).
+  (`scan(..., time_limit_seconds=)`, `ScanTimeLimitError`) (#193).
 - `deploy/`: the server's systemd units and their memory and priority settings, the zram and swap
   settings, MySQL's configuration, an nginx template and step-by-step notes to rebuild the server
-  and deploy a merged pull request (decision 32).
-- README: developing on a laptop against a copy of the server's cache, within the server's limits.
+  and deploy a merged pull request (decision 32) (#192).
+- README: developing on a laptop against a copy of the server's cache, within the server's
+  limits (#192).
 - Scanner page replaces the Dashboard: pick a saved condition (or paste one as JSON), tick its
   parts, choose All/Any and a universe (series, minimum market cap in ₹ crore), run it on the
   newest day, select a match for its latest values and why it matched. Opening the page reads no
   Parquet; a scan reads the cache one batch of whole stocks at a time (peak about 165 MB for the
-  whole process instead of over 500 MB). Fixes #168.
+  whole process instead of over 500 MB). Fixes #168 (#190).
 - `src/conditions/scan.py` (`scan`, `explain`, `value_parts`) and `src/conditions/describe.py`;
-  `cache_reader.iter_stock_batches`, `latest_day` and `saved_columns`.
-- `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors.
+  `cache_reader.iter_stock_batches`, `latest_day` and `saved_columns` (#190).
+- `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors (#190).
 
 ### Changed
 - Server (applied on 9 Dec 2026, decision 32): zram compressed swap with matching swap settings,
   MySQL buffer pool 128 MB to 64 MB, memory limits and a 10 s stop limit for the scanner page, lower
-  CPU and disk priority for the nightly job, gzip in nginx. Database backed up first.
+  CPU and disk priority for the nightly job, gzip in nginx. Database backed up first (#192).
 - "Run scan" is about 2–4× faster (13–28 s down to about 6–7 s per saved scan on the server), with
   the same matches and values: a one-day scan reads only each stock's newest rows that its longest
   look-back needs (`src/conditions/history.py`, setting `SCAN_HISTORY_TOLERANCE`); a part repeated
   in a condition is computed once per batch; batches are sorted in Arrow and hold about 40,000
-  rows (`CACHE_BATCH_ROWS`); the symbol column stays plain Python strings.
+  rows (`CACHE_BATCH_ROWS`); the symbol column stays plain Python strings (#191).
 - `cache_reader.load_with_indicators` and `python -m src.strategies.cli signals` stream the cache
-  batch by batch instead of loading every stock at once.
+  batch by batch instead of loading every stock at once (#190).
 - Rolling windows, shifts and the WMA use one pass over the whole column when each stock's rows
-  are together (they always are in the cache), instead of a pandas groupby per call: same
-  numbers, several times faster.
-- Removed the old Dashboard table, KPI tiles, column presets and the terminal CSS theme.
+  are together (they always are in the cache), instead of a pandas groupby per call, several
+  times faster (#190). The rolling std is computed per window since #196 (see Fixed).
+- Removed the old Dashboard table, KPI tiles, column presets and the terminal CSS theme (#190).
 - Project documents split by purpose: `docs/ARCHITECTURE.md` (how it works), `docs/DECISIONS.md`
   (why), `docs/ROADMAP.md` (status and next) and this changelog replace
-  `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules.
+  `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules (#189).
 
 ### Fixed
 - Bollinger bands depended on which other stocks were computed with them: the fast rolling std
   kept pandas' running sums down the whole column, so rounding error built up over one stock
   carried into the next (up to 1.5% of the band width on a cheap stock; a flat price showed a
   band). Each 20-day window is now computed from its own values, so the cache, the health check
-  and a scan give the same number. `INDICATORS_SCHEMA_VERSION` 8 rebuilds the cache.
+  and a scan give the same number. `INDICATORS_SCHEMA_VERSION` 8 rebuilds the cache (#196).
 - The adjustment continuity check (nightly step 7 and `--data-health`) read the whole 10-year
   price history of every stock with an event, about 2 million rows: 7 to 18 minutes and over 1 GB
   of swap on the 1 GB server, and the cause of the failed nightly run of 9 Dec 2026. It now reads
   only the rows around each event (`CONTINUITY_LOOKBACK_DAYS`, `CONTINUITY_EVENTS_PER_QUERY`), with
-  the same answer.
+  the same answer: 20 s and 174 MB instead of 7 to 18 minutes (#194).
 - Nightly health check lost its MySQL connection mid-query (9 Dec 2026): the job runs at low
   priority and can pause in swap for over a minute, and MySQL drops a client that stops reading
-  for `net_write_timeout` (60 s). `deploy/mysql/zz-nse.cnf` now sets 600 s.
+  for `net_write_timeout` (60 s). `deploy/mysql/zz-nse.cnf` now sets 600 s (#195).
 
 ## December 2026
 
