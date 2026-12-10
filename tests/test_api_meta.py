@@ -5,11 +5,14 @@ from __future__ import annotations
 import datetime as dt
 import json
 
+import pyarrow.dataset as ds
+import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
 from api import deps
 from api.main import create_app
+from api.routes import meta as meta_routes
 from config import settings
 
 
@@ -24,7 +27,7 @@ def fake_cache() -> None:
 
 @pytest.fixture
 def client() -> TestClient:
-    pass
+    meta_routes.reset_meta_cache()
     return TestClient(create_app())
 
 
@@ -53,6 +56,61 @@ def test_health_is_stale_after_api_stale_days(
 ) -> None:
     _today_is(monkeypatch, today)
     assert client.get("/api/health").json()["stale"] is stale
+
+
+def test_meta_lists_series_and_defaults(client: TestClient, fake_cache: None) -> None:
+    body = client.get("/api/meta").json()
+    assert body["data_date"] == "2026-12-09"
+    assert [s["code"] for s in body["series"]] == ["EQ", "BE", "BZ", "SM", "ST"]
+    assert body["series"][0] == {"code": "EQ", "label": "Equity"}
+    assert body["default_series"] == ["EQ"]
+    assert body["time_limit_seconds"] == 120
+    assert body["value_columns_max"] == settings.SCAN_VALUE_COLUMNS_MAX
+
+
+def test_health_and_meta_read_no_parquet(
+    client: TestClient, fake_cache: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def explode(*_args, **_kwargs):
+        raise AssertionError("health and meta must not read Parquet")
+
+    monkeypatch.setattr(pq.ParquetFile, "read_row_group", explode)
+    monkeypatch.setattr(pq, "read_table", explode)
+    monkeypatch.setattr(ds, "dataset", explode)
+
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/meta").status_code == 200
+
+
+def test_meta_without_cache_is_503_and_health_still_200(client: TestClient) -> None:
+    response = client.get("/api/meta")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "No data yet: the nightly update has not built the cache."}
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["data_date"] is None
+    assert health.json()["ok"] is True
+
+
+def test_meta_is_remembered_until_the_cache_token_changes(
+    client: TestClient, fake_cache: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads: list[int] = []
+    real = deps.cache_reader.read_data_date
+
+    def counting() -> str | None:
+        reads.append(1)
+        return real()
+
+    monkeypatch.setattr(deps.cache_reader, "read_data_date", counting)
+    client.get("/api/meta")
+    client.get("/api/meta")
+    assert len(reads) == 1  # the second answer came from memory
+
+    meta_path = settings.INDICATORS_CACHE_PATH.with_suffix(".meta.json")
+    meta_path.write_text(json.dumps({"db_max_date": "2026-12-10"}))
+    assert client.get("/api/meta").json()["data_date"] == "2026-12-10"
+    assert len(reads) == 2
 
 
 def test_docs_live_under_api(client: TestClient) -> None:
