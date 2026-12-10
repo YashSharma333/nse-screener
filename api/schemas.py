@@ -131,3 +131,67 @@ class SavedScan(BaseModel):
     condition: dict[str, Any]
     lines: list[ConditionLine]
     last_count: int | None
+
+
+class Bar(BaseModel):
+    """One trading day of a stock."""
+
+    date: str
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float | None
+    volume: float | None
+
+
+class StockIndicators(BaseModel):
+    """Lines to draw over the bars: one value per bar, ``None`` where not yet defined."""
+
+    sma_50: list[float | None]
+    sma_200: list[float | None]
+    ema_20: list[float | None]
+
+
+class StockFacts(BaseModel):
+    """The newest values of a stock (same numbers as the old stock detail page)."""
+
+    high_52w: float | None
+    low_52w: float | None
+    market_cap_crore: float | None
+    avg_volume_20: float | None
+    rsi_14: float | None
+    change_1d: float | None
+
+
+class StockResponse(BaseModel):
+    """``GET /api/stocks/{symbol}``: bars oldest first, aligned indicator lines, facts."""
+
+    symbol: str
+    series: str
+    bars: list[Bar]
+    indicators: StockIndicators
+    facts: StockFacts
+
+
+class ExplainRequest(BaseModel):
+    """The body of ``POST /api/explain``."""
+
+    symbol: str
+    condition: dict[str, Any]
+
+
+class ExplainLine(BaseModel):
+    """One rule judged on the stock's newest day; ``passed`` is None for a rule switched off."""
+
+    path: str
+    text: str
+    on: bool
+    passed: bool | None
+    left: float | None
+    right: float | None
+
+
+class ExplainResponse(BaseModel):
+    """``POST /api/explain``: one line per rule, in the order of ``/api/conditions/check``."""
+
+    lines: list[ExplainLine]
