@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from config import settings
 from src.conditions.nodes import ConditionError, condition_to_dict, parse_condition
+from src.conditions.scan import scan
 from src.strategies.spec import StrategySpec
+from tests.cache_helpers import write_cache
 
 COMPARE = {
     "type": "compare",
@@ -177,3 +181,45 @@ def test_describe_label_and_off() -> None:
     assert describe_line(off) == "close > 1 (off)"
     assert describe(plain) == "any of 1 parts"
     assert describe_line(plain) == "any of 1 parts"
+
+
+DAY = date(2025, 1, 3)
+
+
+@pytest.fixture
+def counts_cache() -> None:
+    """Seven stocks over three days: 4 EQ (two close at 150, two at 50) and 3 SM (all at 50).
+
+    One EQ stock has no row on the last day, so it must not be counted for that day.
+    """
+    prices = {"A": 150, "B": 150, "C": 50, "D": 50, "X": 50, "Y": 50, "Z": 50}
+    rows = []
+    for symbol, close in prices.items():
+        for day in [date(2025, 1, 1), date(2025, 1, 2), DAY]:
+            rows.append(
+                {
+                    "symbol": symbol,
+                    "date": day,
+                    "series": "EQ" if symbol in "ABCD" else "SM",
+                    "open": close,
+                    "high": close,
+                    "low": close,
+                    "close": close,
+                    "volume": 1000.0,
+                    "market_cap": 1e10,
+                }
+            )
+    frame = pd.DataFrame(rows)
+    # Stock "E" trades only before the scan day: it must not appear in the counts.
+    gone = frame[frame["symbol"] == "D"].assign(symbol="E", date=date(2025, 1, 2))
+    write_cache(pd.concat([frame, gone.head(1)], ignore_index=True))
+
+
+def test_series_stocks(counts_cache) -> None:
+    condition = parse_condition(_compare(100))
+
+    counted = scan(condition, on_day=DAY, with_counts=True)
+
+    assert counted.series_stocks == {"EQ": 4, "SM": 3}
+    assert scan(condition, on_day=DAY).series_stocks == {}
+    assert scan(condition, on_day=DAY).part_counts == {}

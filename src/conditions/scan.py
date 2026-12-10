@@ -51,6 +51,9 @@ class ScanResult:
     seconds: float = 0.0
     day: date | None = None
     value_columns: list[str] = field(default_factory=list)
+    # Filled only by ``scan(..., with_counts=True)`` on a one-day scan; {} otherwise.
+    part_counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    series_stocks: dict[str, int] = field(default_factory=dict)
 
 
 class ScanTimeLimitError(Exception):
@@ -75,6 +78,7 @@ def scan(
     values: Mapping[str, Node] | None = None,
     benchmarks: pd.DataFrame | None = None,
     time_limit_seconds: float | None = None,
+    with_counts: bool = False,
 ) -> ScanResult:
     """Rows where ``condition`` is true, read and evaluated one batch of whole stocks at a time.
 
@@ -83,6 +87,9 @@ def scan(
     same batch, so they cost no extra read. Empty rows when the cache is missing.
     ``time_limit_seconds``: stop with ``ScanTimeLimitError`` when a new batch would start after
     this many seconds (None: no limit). A scan whose last batch ends late still returns.
+    ``with_counts`` (needs ``on_day``): also fill ``ScanResult.series_stocks``, the stocks of each
+    series that have a row on ``on_day``. The counts are added up inside the same pass, so they
+    cost no extra read and only small integer dicts stay in memory.
     """
     started = time.perf_counter()
     # Switched-off parts are pruned once here, so they are not read (rows_needed) either;
@@ -98,6 +105,8 @@ def scan(
     # A one-day scan reads only the recent rows its longest look-back needs (history.py).
     last_rows = None if on_day is None else rows_needed_for([active, *values.values()])
 
+    counting = with_counts and on_day is not None
+    series_stocks: dict[str, int] = {}
     hits: list[pd.DataFrame] = []
     stocks = 0
     batches = cache_reader.iter_stock_batches(columns=columns, until=on_day, last_rows=last_rows)
@@ -110,6 +119,9 @@ def scan(
         stocks += batch["symbol"].nunique()
         memo: dict[str, pd.Series] = {}  # parts shared by the condition and the value columns
         mask = evaluate(active, batch, benchmarks, memo)
+        if counting:
+            day_rows = batch.loc[batch["date"] == on_day]
+            _add(series_stocks, day_rows.groupby("series")["symbol"].nunique())
         if on_day is not None:
             mask &= batch["date"] == on_day
         if not mask.any():
@@ -128,7 +140,14 @@ def scan(
         seconds=time.perf_counter() - started,
         day=on_day,
         value_columns=list(values),
+        series_stocks=series_stocks,
     )
+
+
+def _add(total: dict[str, int], per_series: pd.Series) -> None:
+    """Add one batch's per-series counts to the running totals."""
+    for series, number in per_series.items():
+        total[str(series)] = total.get(str(series), 0) + int(number)
 
 
 def rows_needed_for(parts: list[Node]) -> int | None:
