@@ -30,7 +30,8 @@ from config import settings
 from src.common.scan_limit import scan_time_limit as _scan_time_limit
 from src.computation import cache_reader
 from src.computation.indicators.resolver import IndicatorSpec, ind
-from src.conditions import ConditionError, Node, condition_to_dict, parse_condition
+from src.conditions import ConditionError, Node, parse_condition
+from src.conditions.key import condition_key
 from src.conditions.scan import ScanResult, ScanTimeLimitError, explain, scan, value_parts
 from src.strategies.spec import StrategySpec
 
@@ -85,11 +86,6 @@ def saved_scans() -> dict[str, Node]:
 def scan_time_limit() -> float:
     """The page's time limit per scan in seconds (the rule is in ``src.common.scan_limit``)."""
     return _scan_time_limit()
-
-
-def condition_key(condition: Node) -> str:
-    """The condition as sorted JSON text: the same tree always gives the same cache key."""
-    return json.dumps(condition_to_dict(condition), sort_keys=True)
 
 
 @st.cache_data(max_entries=settings.SCAN_CACHE_ENTRIES, show_spinner=False)
