@@ -157,4 +157,4 @@ def test_api_history_days_max_covers_about_ten_years() -> None:
 
 def test_api_stock_cache_entries_stays_small() -> None:
     """API_STOCK_CACHE_ENTRIES: stocks whose detail the API remembers (1 GB server)."""
-    assert settings.API_STOCK_CACHE_ENTRIES == 32
+    assert settings.API_STOCK_CACHE_ENTRIES == 16

@@ -93,8 +93,8 @@ API_CHECK_ERRORS_MAX: int = 20
 # remembered per stock.
 API_HISTORY_DAYS_MAX: int = 2600
 # The API remembers the detail of this many stocks (plain lists; measured at about 1.5 MB each for
-# 2600 bars, so 32 stocks are about 48 MB at most).
-API_STOCK_CACHE_ENTRIES: int = 32
+# 2600 bars, so 16 stocks are about 24 MB at most).
+API_STOCK_CACHE_ENTRIES: int = 16
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
 RUPEES_PER_CRORE: int = 10_000_000
 
