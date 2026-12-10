@@ -89,6 +89,11 @@ SERIES_LABELS: dict[str, str] = {
 API_STALE_DAYS: int = 4
 # /api/conditions/check lists at most this many errors, so one broken tree gives a small answer.
 API_CHECK_ERRORS_MAX: int = 20
+# /api/stocks returns at most this many bars (about ten years of trading days); also caps what is
+# remembered per stock.
+API_HISTORY_DAYS_MAX: int = 2600
+# The API remembers the detail of this many stocks (plain lists, a few hundred KB each at most).
+API_STOCK_CACHE_ENTRIES: int = 32
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
 RUPEES_PER_CRORE: int = 10_000_000
 

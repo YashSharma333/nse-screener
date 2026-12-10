@@ -148,3 +148,13 @@ def test_api_stale_days_covers_a_weekend_plus_one_holiday() -> None:
 def test_api_check_errors_max_keeps_the_check_answer_small() -> None:
     """API_CHECK_ERRORS_MAX: most errors /api/conditions/check lists for one condition."""
     assert settings.API_CHECK_ERRORS_MAX == 20
+
+
+def test_api_history_days_max_covers_about_ten_years() -> None:
+    """API_HISTORY_DAYS_MAX: most bars /api/stocks returns (about ten years of trading days)."""
+    assert settings.API_HISTORY_DAYS_MAX == 2600
+
+
+def test_api_stock_cache_entries_stays_small() -> None:
+    """API_STOCK_CACHE_ENTRIES: stocks whose detail the API remembers (1 GB server)."""
+    assert settings.API_STOCK_CACHE_ENTRIES == 32
