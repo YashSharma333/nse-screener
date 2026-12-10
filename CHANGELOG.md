@@ -29,6 +29,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors (#190).
 
 ### Changed
+- docs: decision 27 no longer says the page stops during the nightly job (decision 32).
 - Server (applied on 9 Dec 2026, decision 32): zram compressed swap with matching swap settings,
   MySQL buffer pool 128 MB to 64 MB, memory limits and a 10 s stop limit for the scanner page, lower
   CPU and disk priority for the nightly job, gzip in nginx. Database backed up first (#192).

@@ -268,8 +268,9 @@ server features are off in static export; chosen first for marketability, droppe
 **Context.** The dashboard should open from any device without a VPN.
 **Decision.** A public HTTPS tunnel on the server in front of the web app, with no login; the SSH
 tunnel stays the fallback. Accepted risk: the data is market data and the app is read-only.
-**Consequences.** Anything that can be expensive (a scan) runs one at a time with a time limit, and
-the web app stops during the nightly job. A scan on the page stops after
+**Consequences.** Anything that can be expensive (a scan) runs one at a time with a time limit. The
+web app no longer stops during the nightly job: both run together under memory limits
+([decision 32](#32-the-server-is-tuned-for-1-gb-of-ram)). A scan on the page stops after
 `SCAN_TIME_LIMIT_SECONDS` (120 s, never below 60; saved scans take 6–14 s), checked between batches
 with no threads or signals; a stopped scan shows a message and is never remembered. Scans over
 every day (CLI, backtests) have no limit.
