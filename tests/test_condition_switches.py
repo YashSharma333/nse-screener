@@ -129,3 +129,36 @@ def test_library_hash_is_pinned() -> None:
     """Pins "old files keep byte-identical hashes" (value from the commit before the new fields)."""
     spec = StrategySpec.from_json(Path("strategies/library/swing_momentum_2r.json"))
     assert spec.spec_hash == "38dd80d19b44088872405057bd22176234b52af031f3988fcd6416f0798f4df4"
+
+
+def _compare(value: float, **extra: object) -> dict:
+    """A ``close > value`` rule."""
+    return {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close", "days_ago": 0},
+        "right": {"type": "number", "value": value},
+        **extra,
+    }
+
+
+def test_true_false_paths_order() -> None:
+    from src.conditions.paths import true_false_paths
+
+    tree = parse_condition(
+        {
+            "type": "group",
+            "mode": "all",
+            "children": [
+                _compare(1),
+                {
+                    "type": "group",
+                    "mode": "all",
+                    "children": [_compare(2, enabled=False), _compare(3)],
+                },
+            ],
+        }
+    )
+
+    assert [path for path, _part in true_false_paths(tree)] == ["", "0", "1", "1.0", "1.1"]
+    assert true_false_paths(tree)[0][1] is tree
