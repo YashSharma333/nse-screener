@@ -26,7 +26,8 @@ def data_date() -> str | None:
     """The trading day of the cache from the meta file only, or None without a cache."""
     if not settings.INDICATORS_CACHE_PATH.exists():
         return None
-    return cache_reader.read_data_date()
+    value = cache_reader.read_data_date()
+    return value if isinstance(value, str) else None  # a damaged meta file must not break health
 
 
 def is_stale(date_text: str | None) -> bool:
@@ -38,6 +39,6 @@ def is_stale(date_text: str | None) -> bool:
         return True
     try:
         age = (today() - dt.date.fromisoformat(date_text)).days
-    except ValueError:
+    except (TypeError, ValueError):
         return True
     return age > settings.API_STALE_DAYS

@@ -116,3 +116,20 @@ def test_meta_is_remembered_until_the_cache_token_changes(
 def test_docs_live_under_api(client: TestClient) -> None:
     assert client.get("/api/openapi.json").status_code == 200
     assert client.get("/api/docs").status_code == 200
+
+
+@pytest.mark.parametrize("bad_date", [20261209, ["2026-12-09"], {"a": 1}], ids=str)
+def test_health_stays_200_when_the_meta_date_is_not_a_string(
+    client: TestClient, bad_date: object
+) -> None:
+    cache_path = settings.INDICATORS_CACHE_PATH
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text("not read by the API")
+    cache_path.with_suffix(".meta.json").write_text(json.dumps({"db_max_date": bad_date}))
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "data_date": None, "stale": True}
+
+
+def test_is_stale_tolerates_a_non_string_date() -> None:
+    assert deps.is_stale(20261209) is True  # type: ignore[arg-type]
