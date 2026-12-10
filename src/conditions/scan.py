@@ -36,7 +36,7 @@ import pandas as pd
 from config import settings
 from src.computation import cache_reader
 from src.conditions.active import active_condition, is_on
-from src.conditions.describe import describe, top_level_parts, uses_index
+from src.conditions.describe import describe, describe_line, top_level_parts, uses_index
 from src.conditions.evaluate import evaluate, evaluate_number
 from src.conditions.history import rows_needed
 from src.conditions.nodes import CompareNode, ConditionError, Node
@@ -225,6 +225,53 @@ def explain(
             line["right"] = _last(evaluate_number(part.right, history, benchmarks))
         lines.append(line)
     return lines
+
+
+def explain_tree(
+    condition: Node, history: pd.DataFrame, benchmarks: pd.DataFrame | None = None
+) -> list[dict[str, Any]]:
+    """For the LAST row of one stock's ``history``: one line per true/false part (see
+    ``true_false_paths``), switched-off parts included, in the same order.
+
+    A line is ``{path, text, on, passed, left, right}``. ``on`` is True when the part and all
+    its parents are switched on and (for a group) something is left after pruning. ``passed``
+    judges the part on its own (its parents are not applied) and is None when it is off or
+    there is no history. ``left``/``right`` are the compare's two sides (None for groups, off
+    parts, and a side that has no value).
+    """
+    if benchmarks is None and uses_index(condition):
+        benchmarks = cache_reader.read_benchmarks()
+    if not history.empty:
+        history = history.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
+    on_by_path: dict[str, bool] = {}
+    lines = []
+    for path, part in true_false_paths(condition):
+        parent_on = on_by_path[path.rpartition(".")[0]] if path else True
+        active = _active_or_none(part) if parent_on else None
+        on_by_path[path] = active is not None
+        line: dict[str, Any] = {
+            "path": path,
+            "text": describe_line(part),
+            "on": active is not None,
+            "passed": None,
+            "left": None,
+            "right": None,
+        }
+        if active is not None and not history.empty:
+            line["passed"] = bool(evaluate(active, history, benchmarks).iloc[-1])
+            if isinstance(active, CompareNode):
+                line["left"] = _last(evaluate_number(active.left, history, benchmarks))
+                line["right"] = _last(evaluate_number(active.right, history, benchmarks))
+        lines.append(line)
+    return lines
+
+
+def _active_or_none(part: Node) -> Node | None:
+    """The part without its switched-off children, or None when nothing is left of it."""
+    try:
+        return active_condition(part)
+    except ConditionError:
+        return None
 
 
 def _last(series: pd.Series) -> float | None:

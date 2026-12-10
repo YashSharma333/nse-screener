@@ -22,7 +22,7 @@ from src.computation import cache_reader
 from src.computation.indicators.resolver import ind
 from src.conditions import evaluate, parse_condition
 from src.conditions.describe import describe, iter_parts, top_level_parts, uses_index
-from src.conditions.scan import ScanTimeLimitError, explain, scan, value_parts
+from src.conditions.scan import ScanTimeLimitError, explain, explain_tree, scan, value_parts
 
 SYMBOLS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
 DAYS = list(pd.bdate_range("2025-01-01", periods=80).date)
@@ -407,3 +407,114 @@ def test_scan_reads_no_more_rows_than_the_switched_on_rules_need(
     assert asked == [1]
     assert result.stocks_scanned == len(SYMBOLS)
     assert len(result.rows) == len(SYMBOLS)  # close > 0 holds for every stock
+
+
+# ---------------------------------------------------------------------------
+# explain_tree (by path, switch-aware)
+# ---------------------------------------------------------------------------
+def _close_over(value: float, **extra: object) -> dict:
+    return {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "number", "value": value},
+        **extra,
+    }
+
+
+def _group(mode: str, *children: dict, **extra: object) -> dict:
+    return {"type": "group", "mode": mode, "children": list(children), **extra}
+
+
+def test_explain_tree_paths_and_values(cache) -> None:
+    tree = parse_condition(
+        _group(
+            "all",
+            _close_over(1),
+            _close_over(1e9, enabled=False),
+            _group("any", _close_over(1e9), _close_over(0)),
+        )
+    )
+    history = cache[cache["symbol"] == "AAA"]
+
+    lines = explain_tree(tree, history)
+
+    assert [line["path"] for line in lines] == ["", "0", "1", "2", "2.0", "2.1"]
+    assert all(set(line) == {"path", "text", "on", "passed", "left", "right"} for line in lines)
+    assert [line["passed"] for line in lines] == [True, True, None, True, False, True]
+    assert [line["on"] for line in lines] == [True, True, False, True, True, True]
+    last_close = float(history.sort_values("date")["close"].iloc[-1])
+    assert lines[1]["left"] == pytest.approx(last_close)
+    assert lines[1]["right"] == 1.0
+    assert lines[4]["right"] == 1e9
+    assert lines[0]["left"] is None and lines[3]["right"] is None
+    assert lines[2]["left"] is None and lines[2]["right"] is None
+
+
+def test_explain_tree_group_with_every_child_off(cache) -> None:
+    tree = parse_condition(
+        _group(
+            "all",
+            _close_over(1),
+            _group("any", _close_over(1, enabled=False), _close_over(2, enabled=False)),
+        )
+    )
+
+    lines = explain_tree(tree, cache[cache["symbol"] == "AAA"])
+
+    assert [(line["path"], line["on"], line["passed"]) for line in lines] == [
+        ("", True, True),
+        ("0", True, True),
+        ("1", False, None),
+        ("1.0", False, None),
+        ("1.1", False, None),
+    ]
+
+
+def test_explain_tree_children_of_an_off_group_are_off(cache) -> None:
+    tree = parse_condition(
+        _group("all", _close_over(1), _group("any", _close_over(1), _close_over(2), enabled=False))
+    )
+
+    lines = explain_tree(tree, cache[cache["symbol"] == "AAA"])
+
+    assert [(line["on"], line["passed"]) for line in lines] == [
+        (True, True),
+        (True, True),
+        (False, None),
+        (False, None),
+        (False, None),
+    ]
+    assert all(line["left"] is None for line in lines[2:])
+
+
+def test_explain_tree_a_nan_side_is_none(cache) -> None:
+    tree = parse_condition(_group("all", _close_over(1)))
+    history = cache[cache["symbol"] == "AAA"].copy()
+    history.loc[history.index[-1], "close"] = np.nan
+
+    line = explain_tree(tree, history)[1]
+
+    assert line["left"] is None
+    assert line["right"] == 1.0
+    assert line["passed"] is False
+
+
+def test_explain_tree_empty_history_has_no_verdicts(cache) -> None:
+    tree = parse_condition(_group("all", _close_over(1), _close_over(2, enabled=False)))
+
+    lines = explain_tree(tree, cache.iloc[0:0])
+
+    assert [line["path"] for line in lines] == ["", "0", "1"]
+    assert all(line["passed"] is None and line["left"] is None for line in lines)
+
+
+def test_explain_tree_numbers_are_plain_floats(cache) -> None:
+    tree = parse_condition(_group("all", _close_over(1)))
+
+    lines = explain_tree(tree, cache[cache["symbol"] == "AAA"])
+
+    assert type(lines[1]["left"]) is float
+    assert type(lines[1]["right"]) is float
+    assert type(lines[1]["passed"]) is bool
+    json.dumps(lines)
