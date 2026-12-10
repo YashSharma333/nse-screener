@@ -9,6 +9,7 @@ import pytest
 
 from config import settings
 from src.conditions.nodes import ConditionError, condition_to_dict, parse_condition
+from src.strategies.spec import StrategySpec
 
 COMPARE = {
     "type": "compare",
@@ -70,3 +71,61 @@ def test_number_parts_still_reject_the_new_fields() -> None:
     for extra in ("enabled", "note", "label"):
         with pytest.raises(ConditionError):
             parse_condition({**COMPARE, "right": {"type": "number", "value": 1, extra: True}})
+
+
+LIBRARY = sorted(Path("strategies/library").glob("*.json"))
+NEW_KEYS = ("enabled", "note", "label")
+
+
+def _keys(value: object) -> set[str]:
+    """Every dict key anywhere inside a dumped tree."""
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in _keys(v)}
+    if isinstance(value, list):
+        return {k for v in value for k in _keys(v)}
+    return set()
+
+
+def test_library_strategies_serialize_without_the_new_keys() -> None:
+    assert LIBRARY
+    for path in LIBRARY:
+        text = StrategySpec.from_json(path).to_json()
+        for key in NEW_KEYS:
+            assert f'"{key}"' not in text, (path, key)
+
+
+def test_plain_dump_hides_unset_fields() -> None:
+    group = parse_condition({"type": "group", "mode": "all", "children": [COMPARE]})
+    assert not _keys(group.model_dump(mode="json")) & set(NEW_KEYS)
+    assert not _keys(json.loads(group.model_dump_json())) & set(NEW_KEYS)
+
+
+def test_set_fields_show_in_dumps_and_change_the_hash() -> None:
+    base = json.loads(LIBRARY[0].read_text())
+    plain = StrategySpec.from_json(dict(base))
+    tree = base["entry"]["condition"]
+    switched = {**base, "entry": {**base["entry"], "condition": {**tree}}}
+    node = switched["entry"]["condition"]
+    if node["type"] == "group":
+        node["label"] = "x"
+    else:
+        node["enabled"] = False
+    spec = StrategySpec.from_json(switched)
+    assert _keys(spec.model_dump(mode="json")) & set(NEW_KEYS)
+    assert spec.spec_hash != plain.spec_hash
+
+
+def test_group_label_and_compare_enabled_dump_when_set() -> None:
+    group = parse_condition(
+        {"type": "group", "mode": "all", "label": "x", "children": [{**COMPARE, "enabled": False}]}
+    )
+    dumped = group.model_dump(mode="json")
+    assert dumped["label"] == "x"
+    assert dumped["children"][0]["enabled"] is False
+    assert "note" not in dumped
+
+
+def test_library_hash_is_pinned() -> None:
+    """Pins "old files keep byte-identical hashes" (value from the commit before the new fields)."""
+    spec = StrategySpec.from_json(Path("strategies/library/swing_momentum_2r.json"))
+    assert spec.spec_hash == "38dd80d19b44088872405057bd22176234b52af031f3988fcd6416f0798f4df4"

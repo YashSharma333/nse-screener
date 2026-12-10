@@ -19,7 +19,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 
 from config import settings
 from src.computation.indicators.resolver import REGISTRY, ind, indicator_parameters
@@ -155,7 +164,23 @@ class FuncNode(_Part):
         return self
 
 
-class CompareNode(_Part):
+class _Switchable(_Part):
+    """Parts with optional ``enabled``, ``note`` and ``label``; unset ones never appear in a dump.
+
+    Keeps every dump (and so a strategy's hash) of an old condition identical to what it was
+    before these fields existed.
+    """
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_extras(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        for key in ("enabled", "note", "label"):
+            if key in data and data[key] is None:
+                del data[key]
+        return data
+
+
+class CompareNode(_Switchable):
     """Two number parts compared; true, false (or unknown, which counts as false)."""
 
     kind: ClassVar[str] = TRUE_FALSE
@@ -173,7 +198,7 @@ class CompareNode(_Part):
         return self
 
 
-class GroupNode(_Part):
+class GroupNode(_Switchable):
     """True/false parts combined: all, any (at least 1), any_1 (exactly 1), any_2 (at least 2)."""
 
     kind: ClassVar[str] = TRUE_FALSE
