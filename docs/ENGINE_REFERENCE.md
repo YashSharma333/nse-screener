@@ -64,11 +64,15 @@ Every part is an object with a `"type"`. A part gives either a **number** per st
 | `window` | number | `stat` (max, min, sum, mean, count), `length`, `source` (any part; a true/false part for count), `days_ago` |
 | `math` | number | `op` (`+ - * /`), `left`, `right` |
 | `func` | number | `name` (abs, sqrt, log, log10, floor, ceil, round, square), `arg` |
-| `compare` | true/false | `op` (`> >= < <= = !=`, `crossed_above`, `crossed_below`), `left`, `right` |
-| `group` | true/false | `mode`, `children` |
+| `compare` | true/false | `op` (`> >= < <= = !=`, `crossed_above`, `crossed_below`), `left`, `right`, optional `note`, `enabled` |
+| `group` | true/false | `mode`, `children`, optional `label`, `note`, `enabled` |
 
 Defaults are in the tool: `days_ago` is 0, an indicator's numbers keep the defaults of its function
 (`sma` is length 20 on the close). A saved file holds every field, so it says everything.
+
+The optional `label`, `note` (each at most `CONDITION_TEXT_MAX` = 200 characters) and `enabled` fields
+have no effect on evaluation yet. A part that leaves them out dumps without them, so old files keep
+the same hash.
 
 #### Group modes
 
