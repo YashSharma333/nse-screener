@@ -128,6 +128,7 @@ for f in indicators.parquet indicators.meta.json benchmarks.parquet; do
   ssh <server> "sudo cat /home/nse/nse-screener/data/processed/$f" > "data/processed/$f"
 done
 streamlit run ui/Dashboard.py
+uvicorn api.main:app --port 8000   # the read-only API; docs at http://localhost:8000/api/docs
 ```
 
 Refresh the copy after a nightly update when you need the newest day. A laptop is several times

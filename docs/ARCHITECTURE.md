@@ -97,6 +97,7 @@ alert when either fails (section 8).
 | `scripts/` | `data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`, `backup_db.sh`, `nightly_update.sh`, `run_app.sh`, `mcp_*.sh`. |
 | `migrations/versions/` | Alembic 001 to 013 (head `e1f2a3b4c5d6`). |
 | `ui/` | `Dashboard.py` (the scanner page), `data.py`, `components/` (condition panel, results, stock detail, stock inspector). |
+| `api/` | Read-only FastAPI app (`api/main.py`, `deps.py`, `schemas.py`, `routes/`): `/api/health` and `/api/meta` so far. See "API" below. |
 | `tests/` | Offline tests only (SQLite and `tmp_path`), one file per module. |
 
 ## 5. Data rules
@@ -220,6 +221,10 @@ limited to 650 MB; the nightly job runs at lower CPU and disk priority and has n
 would only push it into swap). Scans run one at a time and stop after `SCAN_TIME_LIMIT_SECONDS`
 (120 s). Deploy a merged pull request as described in
 [`deploy/README.md`](../deploy/README.md) (about 15 s of downtime).
+
+### API
+
+`api/` is a thin read-only HTTP layer over the same engine the scanner page uses (run: `uvicorn api.main:app --port 8000`). It reads only the Parquet cache and its small meta file, never MySQL: it may not import `src.db`, `src.ingestion` or `src.etl` (`tests/test_ui_read_only.py` checks `api/` as well as `ui/`). Every route sits under `/api`; docs are at `/api/docs`. `/api/health` always answers 200 (`stale` after `API_STALE_DAYS` days); `/api/meta` answers 503 until the cache exists and is remembered until `cache_reader.cache_token()` changes. No CORS and no login: nginx serves the page and the API from one origin.
 
 ## 10. Security model
 

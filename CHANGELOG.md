@@ -8,6 +8,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- api: read-only FastAPI app (`api/`) with `/api/health` and `/api/meta`; `cache_reader.cache_token`, `src/common/scan_limit.py`, `SERIES_LABELS` and `API_STALE_DAYS` settings; the read-only test now checks `api/` too. New pins: fastapi, uvicorn, httpx (dev).
 - scan: `explain_tree` explains a condition by path (on, passed, both sides), switch-aware; two library strategies get an entry group `label`.
 - scan: `with_counts=True` gives, per series, the stocks passing each rule and group (`part_counts`) and the stocks trading on the day (`series_stocks`), in the same pass; `describe` shows group labels.
 - conditions: optional `label`, `note` and `enabled` fields on groups and rules (`CONDITION_TEXT_MAX`).
