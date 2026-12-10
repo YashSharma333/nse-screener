@@ -1,0 +1,77 @@
+"""``POST /api/conditions/check``: is this condition valid, and how does it read.
+
+Reads no market data. A mistake in the condition is an answer (``ok`` false with the mistakes),
+never an HTTP error: the rule builder calls this on every edit.
+"""
+
+from __future__ import annotations
+
+import itertools
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import ValidationError
+
+from api.schemas import CheckError, CheckRequest, CheckResponse, ConditionLine
+from config import settings
+from src.conditions import ConditionError, active_condition
+from src.conditions.describe import describe_line
+from src.conditions.nodes import validate_condition
+from src.conditions.paths import active_parts
+
+router = APIRouter()
+
+NOT_AN_OBJECT = "A condition is an object with a type"
+
+
+def condition_lines(condition: Any) -> list[ConditionLine]:
+    """One line per true/false part of a valid tree, switched-off parts included."""
+    return [
+        ConditionLine(path=path, text=describe_line(part), on=active is not None)
+        for path, part, active in active_parts(condition)
+    ]
+
+
+def _path(loc: tuple[int | str, ...]) -> str:
+    """Only the list indexes that directly follow "children", joined by "." ("1.0")."""
+    return ".".join(
+        str(step)
+        for before, step in itertools.pairwise(loc)
+        if before == "children" and isinstance(step, int)
+    )
+
+
+def _errors(error: ValidationError) -> list[CheckError]:
+    """One error per distinct (path, message), at most ``API_CHECK_ERRORS_MAX``."""
+    seen: set[tuple[str, str]] = set()
+    errors: list[CheckError] = []
+    for item in error.errors():
+        key = (_path(item["loc"]), item["msg"].removeprefix("Value error, "))
+        if key in seen:
+            continue
+        seen.add(key)
+        errors.append(CheckError(path=key[0], message=key[1]))
+        if len(errors) >= settings.API_CHECK_ERRORS_MAX:
+            break
+    return errors
+
+
+def _failed(*errors: CheckError) -> CheckResponse:
+    return CheckResponse(ok=False, lines=[], errors=list(errors))
+
+
+@router.post("/conditions/check", response_model=CheckResponse)
+def check_condition(request: CheckRequest) -> CheckResponse:
+    """Validate a condition tree and describe each of its rules; always status 200."""
+    body = request.condition
+    if not isinstance(body, dict) or "type" not in body:
+        return _failed(CheckError(path="", message=NOT_AN_OBJECT))
+    try:
+        condition = validate_condition(body)
+    except ValidationError as error:
+        return CheckResponse(ok=False, lines=[], errors=_errors(error))
+    try:
+        active_condition(condition)
+    except ConditionError as exc:
+        return _failed(CheckError(path="", message=str(exc)))
+    return CheckResponse(ok=True, lines=condition_lines(condition), errors=[])

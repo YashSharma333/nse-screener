@@ -251,6 +251,15 @@ def parse_condition(data: Mapping[str, Any]) -> Node:
         raise ConditionError(describe_errors(error)) from error
 
 
+def validate_condition(data: Any) -> Node:
+    """Like ``parse_condition`` but raises pydantic's ``ValidationError`` as it is.
+
+    The error keeps ``loc`` (the place of each mistake in the tree), which a caller that shows
+    the mistakes next to the rules needs; ``parse_condition`` flattens it into one text.
+    """
+    return _NODE_ADAPTER.validate_python(data)
+
+
 def condition_to_dict(node: Node) -> dict[str, Any]:
     """The tree as plain JSON data (every default filled in, nothing left out)."""
     return node.model_dump(mode="json", exclude_none=True)

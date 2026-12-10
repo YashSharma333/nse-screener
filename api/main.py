@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from api import deps
-from api.routes import meta, scan
+from api.routes import conditions, meta, scan
 
 
 def _no_data(_request: Request, _exc: deps.NoDataError) -> JSONResponse:
@@ -24,6 +24,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(deps.NoDataError, _no_data)
     app.include_router(meta.router, prefix="/api")
     app.include_router(scan.router, prefix="/api")
+    app.include_router(conditions.router, prefix="/api")
     return app
 
 

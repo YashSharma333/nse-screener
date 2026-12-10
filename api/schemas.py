@@ -59,3 +59,32 @@ class ScanResponse(BaseModel):
     value_columns: list[str]
     rows: list[ScanRow]
     part_counts: dict[str, dict[str, int]]
+
+
+class CheckRequest(BaseModel):
+    """The body of ``POST /api/conditions/check``: any JSON (a wrong shape is an answer)."""
+
+    condition: Any
+
+
+class ConditionLine(BaseModel):
+    """One true/false part of a condition: its place, readable text and whether it counts."""
+
+    path: str
+    text: str
+    on: bool
+
+
+class CheckError(BaseModel):
+    """One mistake: ``path`` is the rule's place ("1.0"; "" for the whole condition)."""
+
+    path: str
+    message: str
+
+
+class CheckResponse(BaseModel):
+    """The answer of a condition check; mistakes are data here, the status is always 200."""
+
+    ok: bool
+    lines: list[ConditionLine]
+    errors: list[CheckError]
