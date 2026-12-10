@@ -45,6 +45,11 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
   `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules.
 
 ### Fixed
+- The adjustment continuity check (nightly step 7 and `--data-health`) read the whole 10-year
+  price history of every stock with an event, about 2 million rows: 7 to 18 minutes and over 1 GB
+  of swap on the 1 GB server, and the cause of the failed nightly run of 9 Dec 2026. It now reads
+  only the rows around each event (`CONTINUITY_LOOKBACK_DAYS`, `CONTINUITY_EVENTS_PER_QUERY`), with
+  the same answer.
 - Nightly health check lost its MySQL connection mid-query (9 Dec 2026): the job runs at low
   priority and can pause in swap for over a minute, and MySQL drops a client that stops reading
   for `net_write_timeout` (60 s). `deploy/mysql/zz-nse.cnf` now sets 600 s.
