@@ -45,6 +45,7 @@ result = scan(node, on_day=day, values=value_parts(node))  # on_day=None: every 
 result.rows  # matching rows (prices plus one column per value part)
 result.stocks_scanned  # how many stocks were read
 explain(node, history)  # per top-level part of one stock's newest row: text, passed, both sides
+explain_tree(node, history)  # the same by path, switch-aware (see below)
 ```
 
 `describe(part)` (`src/conditions/describe.py`) writes a part in plain words, for example
@@ -57,6 +58,14 @@ explain(node, history)  # per top-level part of one stock's newest row: text, pa
 `true_false_paths(node)` in `src/conditions/paths.py`: the root is `""`, children `"0"`, `"1.0"`.
 Switched-off parts, parts below an off group and groups with every child off are absent. Both
 fields are `{}` without `with_counts`.
+
+`explain_tree(node, history, benchmarks=None)` (`src/conditions/scan.py`) is the by-path version of
+`explain` and is what the API's explain call returns. For the newest row of one stock it gives one
+dict per `true_false_paths` entry, in that order, switched-off parts included:
+`{path, text, on, passed, left, right}`. `on` is True when the part and all its parents are on and
+(for a group) something is left after pruning. `passed` judges the part on its own (parents are not
+applied) and is None when it is off or the history is empty. `left`/`right` are a compare's two
+sides as plain floats (None for groups, off parts and NaN). `explain` stays for the Streamlit page.
 
 ### The parts
 
@@ -78,9 +87,12 @@ Every part is an object with a `"type"`. A part gives either a **number** per st
 Defaults are in the tool: `days_ago` is 0, an indicator's numbers keep the defaults of its function
 (`sma` is length 20 on the close). A saved file holds every field, so it says everything.
 
-The optional `label`, `note` (each at most `CONDITION_TEXT_MAX` = 200 characters) and `enabled` fields
-have no effect on evaluation yet. A part that leaves them out dumps without them, so old files keep
-the same hash.
+The optional `label` (groups only), `note` (each at most `CONDITION_TEXT_MAX` = 200 characters) and
+`enabled` fields: `label` and `note` are display text only; `enabled: false` switches a rule or group
+off, so every scan, explanation and backtest skips it. A part that leaves them out dumps without
+them, so old files keep the same hash. The library files `rsi_momentum_trail.json` and
+`swing_volume_atr_trail.json` carry an entry group label; `swing_momentum_2r.json` stays unlabelled
+because its spec hash is pinned by a test.
 
 #### Group modes
 
