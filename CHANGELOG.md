@@ -44,6 +44,13 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
   (why), `docs/ROADMAP.md` (status and next) and this changelog replace
   `docs/PROJECT_BLUEPRINT.md`. CLAUDE.md keeps only the agent rules.
 
+### Fixed
+- The adjustment continuity check (nightly step 7 and `--data-health`) read the whole 10-year
+  price history of every stock with an event, about 2 million rows: 7 to 18 minutes and over 1 GB
+  of swap on the 1 GB server, and the cause of the failed nightly run of 9 Dec 2026. It now reads
+  only the rows around each event (`CONTINUITY_LOOKBACK_DAYS`, `CONTINUITY_EVENTS_PER_QUERY`), with
+  the same answer.
+
 ## December 2026
 
 ### Added
