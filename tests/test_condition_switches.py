@@ -280,3 +280,24 @@ def test_a_group_with_every_child_off_is_left_out_not_a_crash(counts_cache) -> N
 
     assert set(result.part_counts) == {"", "0"}
     assert result.part_counts["0"] == {"EQ": 2, "SM": 0}
+
+
+def test_counts_cost_no_extra_batches(counts_cache, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.computation import cache_reader
+
+    calls: list[int] = []
+    original = cache_reader.iter_stock_batches
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(cache_reader, "iter_stock_batches", counting)
+    condition = parse_condition(
+        {"type": "group", "mode": "all", "children": [_compare(100), _compare(10)]}
+    )
+
+    scan(condition, on_day=DAY)
+    scan(condition, on_day=DAY, with_counts=True)
+
+    assert len(calls) == 2  # one streaming pass per scan, with or without the counts
