@@ -268,9 +268,9 @@ def test_the_cache_adjusts_from_raw_prices_and_events(tmp_path) -> None:
 
 
 def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> None:
-    """Schema version is 7; a cache with version 4 is rebuilt (for real, from a small SQLite
+    """Schema version is 8; a cache with version 4 is rebuilt (for real, from a small SQLite
     database) and its metadata then carries the new version."""
-    assert INDICATORS_SCHEMA_VERSION == 7
+    assert INDICATORS_SCHEMA_VERSION == 8
 
     cache_file = tmp_path / "cache" / "indicators.parquet"
     meta_file = cache_file.with_suffix(".meta.json")
@@ -300,7 +300,7 @@ def test_indicator_schema_version_bumped_and_cache_rebuilds(tmp_path: Path) -> N
         )
 
     updated_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-    assert updated_meta["indicators_schema_version"] == 7
+    assert updated_meta["indicators_schema_version"] == 8
     assert "AAA" in set(pd.read_parquet(cache_file)["symbol"])  # really rebuilt
 
 

@@ -297,7 +297,7 @@ INDICATOR_WARMUP_BARS = 300
 ### 2. Sidecar Metadata & Automatic Invalidation
 
 The Parquet cache at `data/processed/indicators.parquet` is paired with a metadata sidecar `indicators.meta.json`:
-* Stores `indicators_schema_version` (`INDICATORS_SCHEMA_VERSION` in `src/computation/indicators/calculator.py`, now 7) and `indicator_history_years = 2`.
+* Stores `indicators_schema_version` (`INDICATORS_SCHEMA_VERSION` in `src/computation/indicators/calculator.py`, now 8) and `indicator_history_years = 2`.
 * Tracks database states: `db_max_date`, `adj_factors_count`, `adj_factors_max_detected_at`, and `benchmark_max_date`.
 * Whenever new daily prices are ingested, corporate actions are added, or settings change, the system automatically detects cache staleness and recomputes the indicator snapshot seamlessly.
 
