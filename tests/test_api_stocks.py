@@ -277,3 +277,24 @@ def test_explain_values_are_json_safe(client: TestClient, cache_file: Path) -> N
 
     json.dumps(response.json(), allow_nan=False)
     assert not math.isnan(response.json()["lines"][0]["left"])
+
+
+def test_explain_does_not_ask_for_the_detail_indicator_columns(
+    client: TestClient, cache_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Explain reads the history for the rule's own numbers, not the stock page's lines."""
+    tree = {"type": "group", "mode": "all", "children": [_compare(">")]}
+    expected = _explain(client, "AAA", tree).json()
+    asked: list[list[Any]] = []
+    real = cache_reader.load_with_indicators
+
+    def spy(specs: Any, **kwargs: Any) -> pd.DataFrame:
+        asked.append(list(specs))
+        return real(specs, **kwargs)
+
+    monkeypatch.setattr(stocks.deps.cache_reader, "load_with_indicators", spy)
+
+    response = _explain(client, "AAA", tree)
+
+    assert asked == [[]]
+    assert response.json() == expected

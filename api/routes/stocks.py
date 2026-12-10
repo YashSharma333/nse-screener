@@ -55,7 +55,7 @@ def post_explain(request: ExplainRequest) -> dict[str, Any]:
     try:
         condition = parse_condition(request.condition)
         active_condition(condition)
-        history = stocks.load_history(clean)
+        history = stocks.load_history(clean, specs=())
         lines = explain_tree(condition, history)
     except ConditionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
