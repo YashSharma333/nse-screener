@@ -260,3 +260,29 @@ def test_the_memory_keeps_at_most_scan_cache_entries(
     assert len(scanning._RESULTS) == 2
     scanning.run_scan(trees[0])  # the oldest was dropped, so it scans again
     assert counting.calls == 4
+
+
+def test_an_unexpected_error_frees_the_lock_and_is_a_500(
+    cache_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    meta_routes.reset_meta_cache()
+    scanning.reset_scan_cache()
+    broken = _CountingScan(scanning.scan, RuntimeError("boom"))
+    monkeypatch.setattr(scanning, "scan", broken)
+    quiet = TestClient(create_app(), raise_server_exceptions=False)
+
+    assert _post(quiet, ABOVE).status_code == 500
+    assert not scanning._SCAN_LOCK.locked()
+
+    monkeypatch.setattr(scanning, "scan", _CountingScan(scanning.scan.real))
+    assert _post(quiet, ABOVE).status_code == 200  # not 429: nothing holds the lock
+
+
+@pytest.mark.parametrize("body", [[1, 2], "text", {}, {"condition": "x"}, {"condition": None}])
+def test_a_bad_scan_body_is_a_422_with_a_text_detail(client: TestClient, body: Any) -> None:
+    response = client.post("/api/scan", json=body)
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert isinstance(detail, str)
+    assert detail == "The body must be an object with a 'condition' that is an object"
