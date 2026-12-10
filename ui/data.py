@@ -24,7 +24,6 @@ from typing import Any
 
 import pandas as pd
 import streamlit as st
-from pydantic import ValidationError
 
 from config import settings
 from src.common.scan_limit import scan_time_limit as _scan_time_limit
@@ -33,7 +32,7 @@ from src.computation.indicators.resolver import IndicatorSpec, ind
 from src.conditions import ConditionError, Node, parse_condition
 from src.conditions.key import condition_key
 from src.conditions.scan import ScanResult, ScanTimeLimitError, explain, scan, value_parts
-from src.strategies.spec import StrategySpec
+from src.strategies.library import read_library
 
 logger = logging.getLogger(__name__)
 
@@ -72,13 +71,7 @@ def get_data_date() -> str | None:
 def saved_scans() -> dict[str, Node]:
     """Saved conditions to pick from: the entry condition of every strategy in the library."""
     scans: dict[str, Node] = {}
-    folder = Path(settings.STRATEGY_LIBRARY_DIR)
-    for path in sorted(folder.glob("*.json")) if folder.exists() else []:
-        try:
-            spec = StrategySpec.from_json(path)
-        except (OSError, ValueError, ValidationError) as exc:
-            logger.warning("Skipping strategy file %s: %s", path, exc)
-            continue
+    for _stem, spec in read_library(Path(settings.STRATEGY_LIBRARY_DIR)):
         scans[spec.name] = spec.entry.condition
     return scans
 
