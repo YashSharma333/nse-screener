@@ -143,3 +143,8 @@ def test_series_labels_name_every_regular_series() -> None:
 def test_api_stale_days_covers_a_weekend_plus_one_holiday() -> None:
     """API_STALE_DAYS: days of age after which /api/health says the data is stale."""
     assert settings.API_STALE_DAYS == 4
+
+
+def test_api_check_errors_max_keeps_the_check_answer_small() -> None:
+    """API_CHECK_ERRORS_MAX: most errors /api/conditions/check lists for one condition."""
+    assert settings.API_CHECK_ERRORS_MAX == 20

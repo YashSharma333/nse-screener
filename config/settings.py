@@ -87,6 +87,8 @@ SERIES_LABELS: dict[str, str] = {
 # /api/health reports "stale" when the data is more than this many calendar days old. Four days
 # covers a weekend plus one market holiday.
 API_STALE_DAYS: int = 4
+# /api/conditions/check lists at most this many errors, so one broken tree gives a small answer.
+API_CHECK_ERRORS_MAX: int = 20
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
 RUPEES_PER_CRORE: int = 10_000_000
 
