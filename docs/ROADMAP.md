@@ -26,7 +26,7 @@ ones that block a phase.
 |---|---|---|---|
 | N-2 | **Finish the server**: a reboot test (done 9 Dec 2026: zram, swap and service settings came back), two green nights in a row from 10 Dec 2026 (the 9 Dec run failed its health check; `journalctl -u nse-nightly`), a daily server backup including the holiday files, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done), `deploy/` (done) | [decisions 22 to 24, 32](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
 | N-2b | **Scanner follow-ups**: a time limit per scan (decision 27; done: `SCAN_TIME_LIMIT_SECONDS`, 120 s); run the saved scans right after the nightly update so they open instantly; reuse the indicator columns the cache already stores | — | small; each its own PR |
-| N-3 | **API and new frontend**: FastAPI JSON API (read-only, one scan at a time), Next.js static export with TradingView Lightweight Charts (screener table, stock chart, saved-condition scans), public tunnel in front; then remove Streamlit | one green night | [decisions 26, 27](DECISIONS.md#26-nextjs-static-export-over-a-fastapi-json-api) |
+| N-3 | **API and new frontend**: FastAPI JSON API (read-only, one scan at a time), React + Vite frontend with TradingView Lightweight Charts (screener table, stock chart, saved-condition scans) and a rule builder (P11 folded in), public tunnel in front; then remove Streamlit | one green night | [decisions 26, 27](DECISIONS.md#26-react--vite-static-build-over-a-fastapi-json-api); [design](superpowers/specs/2026-12-09-frontend-design.md) |
 | N-4 | VWAP indicators: rolling N-day VWAP from typical price x volume (no new data) or exact daily VWAP (needs traded value: new column, migration, re-download) | when asked | |
 | P4 | History backend, run-parameter recording, reconciliation with the maintainer's Chartink history, look-ahead and determinism tests, RS Rating (1 to 99) and more benchmarks | N-2 | acceptance = the Chartink scan (ENGINE_REFERENCE) |
 | P5 | **Backtest engine**: signals to trades to equity curve, under the locked rules | P4 | [decision 16](DECISIONS.md#16-backtest-rules-are-locked); dividends as cash (#183), costs recorded per run (#140) |
@@ -34,7 +34,7 @@ ones that block a phase.
 | P7 | Analytics: CAGR, max drawdown, Sharpe, Sortino, expectancy, MAE/MFE, survivorship flag | P5 | |
 | P8 | UI for backtests and the strategy lifecycle | N-3, P5, P7 | |
 | P10 | Fundamentals for stocks that pass scans (quota-aware, cached) | N-2 | |
-| P11 | Condition builder UI (Chartink-style) | N-3 | the condition tree JSON is the API format |
+| P11 | Condition builder UI (Chartink-style) | N-3 | folded into N-3; the condition tree JSON is the API format |
 
 ## Known risks and open items
 

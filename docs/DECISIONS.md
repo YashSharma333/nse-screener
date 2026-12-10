@@ -33,7 +33,7 @@ Status: **Accepted** (in force), **Superseded** (replaced; kept for history).
 | 23 | [One nightly run with dead-man and failure alerts](#23-one-nightly-run-with-dead-man-and-failure-alerts) | 2026-12-07 | Accepted |
 | 24 | [Backups stay on the server](#24-backups-stay-on-the-server) | 2026-12-07 | Accepted |
 | 25 | [Streamlit for now, kept minimal](#25-streamlit-for-now-kept-minimal) | 2026-11-23 | Superseded by 26 |
-| 26 | [Next.js static export over a FastAPI JSON API](#26-nextjs-static-export-over-a-fastapi-json-api) | 2026-12-07 | Accepted |
+| 26 | [React + Vite static build over a FastAPI JSON API](#26-react--vite-static-build-over-a-fastapi-json-api) | 2026-12-09 | Accepted |
 | 27 | [Dashboard reachable through a public tunnel](#27-dashboard-reachable-through-a-public-tunnel) | 2026-12-07 | Accepted |
 | 28 | [Agents never merge; one task, one branch, one PR](#28-agents-never-merge-one-task-one-branch-one-pr) | 2026-11-23 | Accepted |
 | 29 | [Offline tests that move with the code](#29-offline-tests-that-move-with-the-code) | 2026-11-23 | Accepted |
@@ -252,15 +252,16 @@ Telegram message; the job exits with the failed step's code.
 **Decision.** The Streamlit dashboard was made read-only and trimmed, not polished.
 **Status.** Superseded by decision 26.
 
-## 26. Next.js static export over a FastAPI JSON API
+## 26. React + Vite static build over a FastAPI JSON API
 
 **Context.** Streamlit is heavy for a 1 GB server and limited for charts and a condition builder.
-**Decision.** A FastAPI JSON layer over the Parquet cache and saved conditions, and a Next.js
+**Decision.** A FastAPI JSON layer over the Parquet cache and saved conditions, and a React + Vite
 (TypeScript) frontend with TradingView Lightweight Charts, built on the laptop and deployed as a
-static export: no Node process runs on the server; FastAPI is the only API. Streamlit is removed
-once the new frontend matches it.
-**Consequences.** The API follows decision 19 (read-only). Considered: React + Vite (simpler, less
-marketable).
+static build: no Node process runs on the server; FastAPI is the only API. Streamlit is removed
+once the new frontend matches it. Design:
+[frontend design](superpowers/specs/2026-12-09-frontend-design.md).
+**Consequences.** The API follows decision 19 (read-only). Considered: Next.js static export (its
+server features are off in static export; chosen first for marketability, dropped 2026-12-09).
 
 ## 27. Dashboard reachable through a public tunnel
 
