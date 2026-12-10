@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
-from src.conditions import active_condition, is_on, parse_condition
+from src.conditions import ConditionError, active_condition, is_on, parse_condition
 
 TABLE = pd.DataFrame(
     {
@@ -69,3 +70,39 @@ def test_a_group_left_with_no_children_is_removed() -> None:
     emptied = _group([_compare("<", enabled=False)])
     tree = parse_condition(_group([_compare(">"), emptied]))
     assert active_condition(tree) == parse_condition(_group([_compare(">")]))
+
+
+def test_every_rule_off_raises() -> None:
+    all_off = parse_condition(_group([_compare(">", enabled=False)]))
+    with pytest.raises(ConditionError, match="Every rule is switched off"):
+        active_condition(all_off)
+    with pytest.raises(ConditionError, match="Every rule is switched off"):
+        active_condition(parse_condition(_compare(">", enabled=False)))  # an off root
+    nested = parse_condition(_group([_group([_compare(">", enabled=False)])]))
+    with pytest.raises(ConditionError, match="Every rule is switched off"):
+        active_condition(nested)
+
+
+def test_any_2_with_one_left_raises() -> None:
+    tree = parse_condition(
+        _group([_compare(">"), _compare("<", enabled=False), _compare(">=")], mode="any_2")
+    )
+    assert len(active_condition(tree).children) == 2  # two left is still fine
+    tree = parse_condition(
+        _group(
+            [_compare(">"), _compare("<", enabled=False), _compare(">=", enabled=False)],
+            mode="any_2",
+        )
+    )
+    with pytest.raises(ConditionError, match="at least 2") as caught:
+        active_condition(tree)
+    assert str(caught.value).startswith("Group root: ")
+
+
+def test_the_error_names_the_group_by_its_place_in_the_original_tree() -> None:
+    squeezed = _group([_compare(">"), _compare("<", enabled=False)], mode="any_2")
+    # the first child is a group that is switched off entirely: indexes still count it
+    first = _group([_compare(">")], enabled=False)
+    deep = parse_condition(_group([first, _group([_compare(">"), squeezed])]))
+    with pytest.raises(ConditionError, match=r"^Group 1\.1: .*at least 2"):
+        active_condition(deep)
