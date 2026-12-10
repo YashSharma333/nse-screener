@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from src.computation.indicators.resolver import indicator_parameters
+from src.conditions.active import is_on
 from src.conditions.nodes import (
     CompareNode,
     FieldNode,
@@ -60,8 +61,14 @@ def describe(node: Node) -> str:
             op = _COMPARE_WORDS.get(node.op, node.op)
             return f"{describe(node.left)} {op} {describe(node.right)}"
         case GroupNode():
-            return f"{_GROUP_WORDS[node.mode]} {len(node.children)} parts"
+            words = f"{_GROUP_WORDS[node.mode]} {len(node.children)} parts"
+            return f"{node.label}: {words}" if node.label else words
     return str(node)
+
+
+def describe_line(part: Node) -> str:
+    """``describe(part)`` for a list of rules: a switched-off part gets `` (off)`` added."""
+    return describe(part) if is_on(part) else f"{describe(part)} (off)"
 
 
 def _indicator(node: IndicatorNode) -> str:

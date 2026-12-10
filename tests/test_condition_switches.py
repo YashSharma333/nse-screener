@@ -162,3 +162,18 @@ def test_true_false_paths_order() -> None:
 
     assert [path for path, _part in true_false_paths(tree)] == ["", "0", "1", "1.0", "1.1"]
     assert true_false_paths(tree)[0][1] is tree
+
+
+def test_describe_label_and_off() -> None:
+    from src.conditions.describe import describe, describe_line
+
+    group = parse_condition(
+        {"type": "group", "mode": "all", "label": "Trend", "children": [_compare(1), _compare(2)]}
+    )
+    off = parse_condition(_compare(1, enabled=False))
+    plain = parse_condition({"type": "group", "mode": "any", "children": [_compare(1)]})
+
+    assert describe_line(group) == "Trend: all of 2 parts"
+    assert describe_line(off) == "close > 1 (off)"
+    assert describe(plain) == "any of 1 parts"
+    assert describe_line(plain) == "any of 1 parts"
