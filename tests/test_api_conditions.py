@@ -244,3 +244,47 @@ def test_every_catalog_entry_is_valid(
     for mode in catalog["group_modes"]:
         children = [_compare(1), _compare(2)]
         parse_condition({"type": "group", "mode": mode, "children": children})
+
+
+def _write_strategy(folder: Any, stem: str, name: str, description: str) -> None:
+    from src.strategies.spec import StrategySpec
+
+    template = next(settings.STRATEGY_LIBRARY_DIR.glob("*.json"))
+    spec = StrategySpec.from_json(template).model_copy(
+        update={"name": name, "description": description}
+    )
+    (folder / f"{stem}.json").write_text(spec.to_json())
+
+
+def test_scans_lists_library_with_lines(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from src.conditions import condition_to_dict
+    from src.strategies.library import read_library
+
+    _write_strategy(tmp_path, "b_second", "Second Scan", "Another idea")
+    _write_strategy(tmp_path, "a_first", "First Scan", "An idea")
+    (tmp_path / "broken.json").write_text("{not json")
+    monkeypatch.setattr(settings, "STRATEGY_LIBRARY_DIR", tmp_path)
+
+    response = client.get("/api/scans")
+
+    assert response.status_code == 200
+    scans = response.json()
+    assert [(s["id"], s["name"], s["description"]) for s in scans] == [
+        ("a_first", "First Scan", "An idea"),
+        ("b_second", "Second Scan", "Another idea"),
+    ]
+    entry = dict(read_library(tmp_path))["a_first"].entry.condition
+    assert scans[0]["condition"] == condition_to_dict(entry)
+    assert scans[0]["lines"][0]["path"] == ""
+    assert all({"path", "text", "on"} == set(line) for line in scans[0]["lines"])
+    assert scans[0]["last_count"] is None
+
+
+def test_scans_of_a_missing_library_is_empty(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setattr(settings, "STRATEGY_LIBRARY_DIR", tmp_path / "nope")
+
+    assert client.get("/api/scans").json() == []

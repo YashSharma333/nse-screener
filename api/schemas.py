@@ -119,3 +119,14 @@ class CatalogResponse(BaseModel):
     math_ops: list[str]
     compare_ops: list[str]
     group_modes: list[str]
+
+
+class SavedScan(BaseModel):
+    """One scan of the strategy library: its entry condition, as a tree and as readable lines."""
+
+    id: str
+    name: str
+    description: str
+    condition: dict[str, Any]
+    lines: list[ConditionLine]
+    last_count: int | None

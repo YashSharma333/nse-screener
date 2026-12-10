@@ -7,6 +7,7 @@ never an HTTP error: the rule builder calls this on every edit.
 from __future__ import annotations
 
 import itertools
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
@@ -19,12 +20,14 @@ from api.schemas import (
     CheckRequest,
     CheckResponse,
     ConditionLine,
+    SavedScan,
 )
 from config import settings
-from src.conditions import ConditionError, active_condition
+from src.conditions import ConditionError, active_condition, condition_to_dict
 from src.conditions.describe import describe_line
 from src.conditions.nodes import validate_condition
 from src.conditions.paths import active_parts
+from src.strategies.library import read_library
 
 router = APIRouter()
 
@@ -65,6 +68,26 @@ def _errors(error: ValidationError) -> list[CheckError]:
 
 def _failed(*errors: CheckError) -> CheckResponse:
     return CheckResponse(ok=False, lines=[], errors=list(errors))
+
+
+@router.get("/scans", response_model=list[SavedScan])
+def get_scans() -> list[SavedScan]:
+    """The scans of the strategy library (each strategy's entry condition), ordered by file name.
+
+    A broken file is skipped with a warning. ``last_count`` stays None until nightly results
+    are stored (roadmap N-2b).
+    """
+    return [
+        SavedScan(
+            id=stem,
+            name=spec.name,
+            description=spec.description,
+            condition=condition_to_dict(spec.entry.condition),
+            lines=condition_lines(spec.entry.condition),
+            last_count=None,
+        )
+        for stem, spec in read_library(Path(settings.STRATEGY_LIBRARY_DIR))
+    ]
 
 
 @router.get("/catalog", response_model=CatalogResponse, response_model_exclude_none=True)
