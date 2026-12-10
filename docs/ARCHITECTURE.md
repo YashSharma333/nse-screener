@@ -224,7 +224,20 @@ would only push it into swap). Scans run one at a time and stop after `SCAN_TIME
 
 ### API
 
-`api/` is a thin read-only HTTP layer over the same engine the scanner page uses (run: `uvicorn api.main:app --port 8000`). It reads only the Parquet cache and its small meta file, never MySQL: it may not import `src.db`, `src.ingestion` or `src.etl` (`tests/test_ui_read_only.py` checks `api/` as well as `ui/`). Every route sits under `/api`; docs are at `/api/docs`. `/api/health` always answers 200 (`stale` after `API_STALE_DAYS` days); `/api/meta` answers 503 until the cache exists and is remembered until `cache_reader.cache_token()` changes. No CORS and no login: nginx serves the page and the API from one origin.
+| Endpoint | What it does |
+|---|---|
+| `GET /api/health` | Always 200: `ok`, `data_date` (null without a cache), `stale`. |
+| `GET /api/meta` | Cache meta (data date, counts, series labels); 503 until the cache exists. |
+| `POST /api/scan` | Scans the newest day with a condition tree; rows, `part_counts`, `series_stocks`. |
+| `GET /api/scans` | The saved strategy library, with each entry condition and readable lines. |
+| `GET /api/catalog` | What the rule builder's picker offers, generated from the engine. |
+| `POST /api/conditions/check` | Validates a tree: `ok` with readable lines, or `errors` with paths. |
+| `GET /api/stocks/{symbol}` | One stock's bars, SMA/EMA lines and latest facts. |
+| `POST /api/explain` | Which rules of a tree pass for one stock, by path. |
+
+Rules: `api/` reads only the Parquet cache and its meta file (never MySQL, never writes). A **path** names a part of a condition tree: the root is `""`, children are `"0"`, `"1.0"` (list indexes after `children`); the format and `true_false_paths` are in [ENGINE_REFERENCE.md](ENGINE_REFERENCE.md). `seconds` in a scan answer is the duration of the original scan, also when the answer is served from the result memory. A symbol that is not in the cache (a 404) is never remembered, so probing odd symbols cannot fill the stock memory.
+
+`api/` is a thin read-only HTTP layer over the same engine the scanner page uses (run: `uvicorn api.main:app --host 127.0.0.1 --port 8000`; it needs the cache under `data/processed/`, and without one every data route answers 503). It reads only the Parquet cache and its small meta file, never MySQL: it may not import `src.db`, `src.ingestion` or `src.etl` (`tests/test_ui_read_only.py` checks `api/` as well as `ui/`). Every route sits under `/api`; docs are at `/api/docs`. `/api/health` always answers 200 (`stale` after `API_STALE_DAYS` days); `/api/meta` answers 503 until the cache exists and is remembered until `cache_reader.cache_token()` changes. No CORS and no login: nginx serves the page and the API from one origin.
 
 `POST /api/scan` (`api/scanning.py`, `api/routes/scan.py`) takes `{"condition": tree}` and scans the newest day with `with_counts=True`. The answer holds the rows of every series (the page filters), `series_stocks`, `part_counts` per rule path, and the value columns of the switched-on compares (at most `SCAN_VALUE_COLUMNS_MAX`). One scan runs at a time: a busy lock answers 429 with `Retry-After: 5` (the lock is taken without waiting); the time limit answers 408; a bad tree or one with every rule switched off answers 422 with a text detail; no cache answers 503. Finished answers (plain rows, never DataFrames) are kept in an LRU of `SCAN_CACHE_ENTRIES`, keyed by the condition (`src/conditions/key.py`: labels and notes ignored, switches kept) and the cache token, and are served without taking the lock. A stopped or failed scan is never stored.
 
