@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from src.conditions import ConditionError, active_condition, is_on, parse_condition
+from src.conditions import ConditionError, active_condition, evaluate, is_on, parse_condition
 
 TABLE = pd.DataFrame(
     {
@@ -106,3 +106,22 @@ def test_the_error_names_the_group_by_its_place_in_the_original_tree() -> None:
     deep = parse_condition(_group([first, _group([_compare(">"), squeezed])]))
     with pytest.raises(ConditionError, match=r"^Group 1\.1: .*at least 2"):
         active_condition(deep)
+
+
+def test_disabled_child_is_ignored_by_evaluate() -> None:
+    tree = parse_condition(_group([_compare(">"), _compare("<", enabled=False)]))
+    assert evaluate(tree, TABLE).all()
+    without_switch = parse_condition(_group([_compare(">"), _compare("<")]))
+    assert not evaluate(without_switch, TABLE).any()
+
+
+def test_disabled_group_is_ignored_by_evaluate() -> None:
+    off_group = _group([_compare("<")], enabled=False)  # would be false on every row
+    tree = parse_condition(_group([_compare(">"), off_group]))
+    assert evaluate(tree, TABLE).all()
+
+
+def test_evaluate_of_a_tree_with_every_rule_off_raises() -> None:
+    tree = parse_condition(_group([_compare(">", enabled=False)]))
+    with pytest.raises(ConditionError, match="Every rule is switched off"):
+        evaluate(tree, TABLE)

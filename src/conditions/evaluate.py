@@ -31,6 +31,7 @@ import pandas as pd
 from src.computation.indicators.grouped import shift
 from src.computation.indicators.price_helpers import ratio, window_stat
 from src.computation.indicators.resolver import REGISTRY
+from src.conditions.active import active_condition
 from src.conditions.groups import combine
 from src.conditions.nodes import (
     TRUE_FALSE,
@@ -106,6 +107,7 @@ def evaluate(
     """
     if node.kind != TRUE_FALSE:
         raise ConditionError(f"evaluate needs a true/false condition, got a {node.kind} part")
+    node = active_condition(node)  # switched-off rules and groups are not in the tree
     answer = _value(node, _Data(table, benchmarks, {} if memo is None else memo))
     return answer.fillna(False).astype(bool)
 
