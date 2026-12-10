@@ -22,6 +22,9 @@ from tests.cache_helpers import write_cache
 from ui import data as ui_data
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
+API_DIR = UI_DIR.parent / "api"
+# Both read-only layers: the Streamlit page and the HTTP API.
+READ_ONLY_DIRS = (UI_DIR, API_DIR)
 
 # Modules the UI must never import: they open the database, download files or write the cache.
 FORBIDDEN_MODULES = ("src.db", "src.ingestion", "src.etl")
@@ -40,15 +43,16 @@ def _imported_modules(path: Path) -> list[str]:
     return names
 
 
-def test_ui_never_imports_db() -> None:
-    ui_files = sorted(UI_DIR.rglob("*.py"))
-    assert len(ui_files) > 5, "the UI files were not found, so this test would prove nothing"
+@pytest.mark.parametrize("folder", READ_ONLY_DIRS, ids=lambda path: path.name)
+def test_read_only_layers_never_import_db(folder: Path) -> None:
+    files = sorted(folder.rglob("*.py"))
+    assert len(files) > 3, "the files were not found, so this test would prove nothing"
 
     offenders = []
-    for path in ui_files:
+    for path in files:
         for module in _imported_modules(path):
             if any(module == bad or module.startswith(bad + ".") for bad in FORBIDDEN_MODULES):
-                offenders.append(f"{path.relative_to(UI_DIR.parent)} imports {module}")
+                offenders.append(f"{path.relative_to(folder.parent)} imports {module}")
 
     assert offenders == []
 
@@ -57,10 +61,11 @@ PIPELINE_NAMES = ("run_daily_update", "src.etl.daily_update")
 
 
 def test_ui_has_no_pipeline_call() -> None:
-    """No UI file may import the 9-step daily update, so no button can start it (CL-07)."""
+    """No UI or API file may import the 9-step daily update, so no button can start it (CL-07)."""
     offenders = [
-        f"{path.relative_to(UI_DIR.parent)} imports {module}"
-        for path in sorted(UI_DIR.rglob("*.py"))
+        f"{path.relative_to(folder.parent)} imports {module}"
+        for folder in READ_ONLY_DIRS
+        for path in sorted(folder.rglob("*.py"))
         for module in _imported_modules(path)
         if any(name in module for name in PIPELINE_NAMES)
     ]
