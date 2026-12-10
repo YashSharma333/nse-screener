@@ -161,7 +161,10 @@ listed in `.env.example`, never the values.
   whenever cached columns or their formulas change.
 - Every shift and rolling window runs inside one stock; a value on day `t` uses data up to the
   close of `t` only. Because each stock's rows are together, rolling, shift and WMA run as one pass
-  over the whole column and blank each stock's first rows (`grouped.row_in_stock`).
+  over the whole column and blank each stock's first rows (`grouped.row_in_stock`). The rolling
+  std (Bollinger bands) computes each window from its own values (`grouped._window_std`): pandas'
+  running sums would carry rounding error from one stock into the next, so a stock's value would
+  depend on the batch it was computed in.
 - Each Parquet row group holds whole stocks (one build batch). Readers that need many stocks use
   `cache_reader.iter_stock_batches`, one batch at a time, so the whole cache is never one
   DataFrame; a scan of every stock peaks at about 225 MB for the whole process. A one-day scan
@@ -195,7 +198,9 @@ A systemd timer (`nse-nightly.timer`, once a day at 23:59 IST) starts `nse-night
 runs `scripts/nightly_update.sh` as `nse`: `--update`, then `--data-health`. Success pings a
 dead-man check (healthchecks.io), which alerts by email when no ping arrives; a failed step pings
 its `/fail` address and sends a Telegram message, and the job exits with that step's code. A late
-NSE file is picked up the next night (data rule 3). Server backups: `scripts/backup_db.sh` (DB
+NSE file is picked up the next night (data rule 3). The job's long reads can pause in swap, so
+MySQL waits up to 10 minutes for a slow reader (`net_write_timeout`, `deploy/mysql/zz-nse.cnf`).
+Server backups: `scripts/backup_db.sh` (DB
 dump, newest 5 kept).
 
 ### Memory budget on the server

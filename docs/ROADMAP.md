@@ -6,7 +6,7 @@ when in [CHANGELOG.md](../CHANGELOG.md). The backlog of smaller items is the lis
 [open GitHub issues](https://github.com/YashSharma333/nse-screener/issues); this file names only the
 ones that block a phase.
 
-**Last updated:** 9 Dec 2026.
+**Last updated:** 10 Dec 2026.
 
 ## Status now
 
@@ -16,7 +16,7 @@ ones that block a phase.
 | Cleanup programme (CL-00 to CL-43) | Done (30 Nov 2026). |
 | Adjusted-price accuracy | Done: rights formula for every rights issue, 96 demergers and other special cases as reviewed overrides (PRs #184 to #186). |
 | N-1 Database decision | Done: MySQL stays ([decision 20](DECISIONS.md#20-keep-mysql)). |
-| N-2 Server | In progress: data restored and current (data health PASS), alerts work, the nightly timer is live, the scanner page is live behind nginx, memory tuned for 1 GB (decision 32) and every configuration file is in `deploy/`. Left: see below. |
+| N-2 Server | In progress: data restored and current, alerts work (they caught the failed health check of 9 Dec 2026, fixed by PRs #194 to #196), the nightly timer is live, the scanner page is live behind nginx, memory tuned for 1 GB (decision 32) and every configuration file is in `deploy/`. Left: see below. |
 | Scanner page | Live: scanner-first page (decision 30); one-day scans read only the history they need, about 6–14 s on the server (decision 31); a scan on the page stops after 120 s (decision 27). |
 | Backtest engine | Not started. |
 
@@ -24,7 +24,7 @@ ones that block a phase.
 
 | # | Work | Depends on | Notes |
 |---|---|---|---|
-| N-2 | **Finish the server**: a reboot test (done 9 Dec 2026: zram, swap and service settings came back), two green nights with the new priorities (`journalctl -u nse-nightly`), a daily server backup including the holiday files, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done), `deploy/` (done) | [decisions 22 to 24, 32](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
+| N-2 | **Finish the server**: a reboot test (done 9 Dec 2026: zram, swap and service settings came back), two green nights in a row from 10 Dec 2026 (the 9 Dec run failed its health check; `journalctl -u nse-nightly`), a daily server backup including the holiday files, retire the laptop database, real-data checks (golden check, read-only MCP) pointed at the server | staging (done), `deploy/` (done) | [decisions 22 to 24, 32](DECISIONS.md#22-production-runs-on-a-small-cloud-vm) |
 | N-2b | **Scanner follow-ups**: a time limit per scan (decision 27; done: `SCAN_TIME_LIMIT_SECONDS`, 120 s); run the saved scans right after the nightly update so they open instantly; reuse the indicator columns the cache already stores | — | small; each its own PR |
 | N-3 | **API and new frontend**: FastAPI JSON API (read-only, one scan at a time), Next.js static export with TradingView Lightweight Charts (screener table, stock chart, saved-condition scans), public tunnel in front; then remove Streamlit | one green night | [decisions 26, 27](DECISIONS.md#26-nextjs-static-export-over-a-fastapi-json-api) |
 | N-4 | VWAP indicators: rolling N-day VWAP from typical price x volume (no new data) or exact daily VWAP (needs traded value: new column, migration, re-download) | when asked | |
@@ -49,6 +49,8 @@ ones that block a phase.
 5. **Memory on the server:** 1 GB of RAM. The nightly job peaks near 700 MB and leans on swap
    (zram first, then the network swapfile); the page is protected and limited (decision 32). New
    features must stream the cache in batches and be measured on the server, not only on a laptop.
+   A check that read 2 million rows at once took 7 to 18 minutes there and failed the 9 Dec run
+   (#194): read only the rows a check needs.
 6. **Chartink differences:** on 8 Dec 2026 a scan matched 23 of Chartink's 24 stocks. The 24th,
    CCAVENUE, is a Chartink error: it did not adjust the 1:10 share consolidation of 13 Oct 2026, so
    its averages mix ~₹14 and ~₹130 prices (its SMA 50 showed 92.32). Our adjusted prices match
