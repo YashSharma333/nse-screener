@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from api import scanning
 from api.schemas import ScanRequest, ScanResponse
+from config import settings
 from src.conditions import ConditionError, parse_condition
 
 router = APIRouter()
@@ -16,7 +17,8 @@ def post_scan(request: ScanRequest) -> dict:
     """Run one scan. A plain ``def`` route: FastAPI runs it in its thread pool.
 
     422: the tree is invalid or has every rule switched off. 408: the scan hit the time limit.
-    429: another scan is running (``Retry-After: 5``). 503: there is no cache yet.
+    429: another scan is running (``Retry-After`` = ``API_BUSY_RETRY_SECONDS``).
+    503: there is no cache yet.
     """
     try:
         condition = parse_condition(request.condition)
@@ -26,4 +28,8 @@ def post_scan(request: ScanRequest) -> dict:
     except scanning.ScanTimeLimitError as exc:
         raise HTTPException(status_code=408, detail=str(exc)) from exc
     except scanning.ScanBusyError as exc:
-        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": "5"}) from exc
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": str(settings.API_BUSY_RETRY_SECONDS)},
+        ) from exc

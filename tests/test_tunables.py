@@ -158,3 +158,18 @@ def test_api_history_days_max_covers_about_ten_years() -> None:
 def test_api_stock_cache_entries_stays_small() -> None:
     """API_STOCK_CACHE_ENTRIES: stocks whose detail the API remembers (1 GB server)."""
     assert settings.API_STOCK_CACHE_ENTRIES == 16
+
+
+def test_api_stock_days_default_is_about_one_trading_year() -> None:
+    """API_STOCK_DAYS_DEFAULT: bars /api/stocks returns when ``days`` is not given."""
+    assert settings.API_STOCK_DAYS_DEFAULT == 250
+
+
+def test_api_symbol_max_length_covers_the_longest_nse_symbol() -> None:
+    """API_SYMBOL_MAX_LENGTH: longest symbol the API accepts (NSE's longest is about 10)."""
+    assert settings.API_SYMBOL_MAX_LENGTH == 20
+
+
+def test_api_busy_retry_seconds_is_a_short_wait() -> None:
+    """API_BUSY_RETRY_SECONDS: the Retry-After of the 429 sent while another scan runs."""
+    assert settings.API_BUSY_RETRY_SECONDS == 5

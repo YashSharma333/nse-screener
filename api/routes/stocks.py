@@ -26,13 +26,15 @@ def _symbol(text: str) -> str:
 
 
 @router.get("/stocks/{symbol}", response_model=StockResponse)
-def get_stock(symbol: str, days: int = 250) -> dict[str, Any]:
+def get_stock(symbol: str, days: int | None = None) -> dict[str, Any]:
     """The newest ``days`` bars of one stock, indicator lines aligned to them, and facts.
 
     404: unknown symbol. 422: odd symbol or ``days`` outside 1..``API_HISTORY_DAYS_MAX``.
     503: there is no cache yet.
     """
     clean = _symbol(symbol)
+    if days is None:
+        days = settings.API_STOCK_DAYS_DEFAULT
     if not 1 <= days <= settings.API_HISTORY_DAYS_MAX:
         raise HTTPException(
             status_code=422,

@@ -95,6 +95,12 @@ API_HISTORY_DAYS_MAX: int = 2600
 # The API remembers the detail of this many stocks (plain lists; measured at about 1.5 MB each for
 # 2600 bars, so 16 stocks are about 24 MB at most).
 API_STOCK_CACHE_ENTRIES: int = 16
+# /api/stocks returns this many bars when the request gives no ``days`` (about one trading year).
+API_STOCK_DAYS_DEFAULT: int = 250
+# The API accepts symbols up to this long (the longest NSE symbol is about 10 characters).
+API_SYMBOL_MAX_LENGTH: int = 20
+# Retry-After (seconds) of the 429 answer sent while another scan is running.
+API_BUSY_RETRY_SECONDS: int = 5
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
 RUPEES_PER_CRORE: int = 10_000_000
 

@@ -21,14 +21,12 @@ from config import settings
 from src.computation.stock_detail import DETAIL_INDICATORS, build_stock_detail
 
 __all__ = [
-    "SYMBOL_MAX_LENGTH",
     "UnknownSymbolError",
     "clean_symbol",
     "load_history",
     "stock_detail",
 ]
 
-SYMBOL_MAX_LENGTH = 20  # the longest NSE symbol is about 10 characters
 # NSE symbols: letters and digits, plus & (M&M), - (BAJAJ-AUTO) and _.
 _SYMBOL = re.compile(r"[A-Z0-9&_-]+")
 
@@ -44,8 +42,10 @@ class UnknownSymbolError(Exception):
 def clean_symbol(text: str) -> str:
     """Strip and upper-case a symbol; ``ValueError`` if empty, too long or with odd characters."""
     symbol = text.strip().upper()
-    if not symbol or len(symbol) > SYMBOL_MAX_LENGTH or not _SYMBOL.fullmatch(symbol):
-        raise ValueError(f"Symbol must be 1 to {SYMBOL_MAX_LENGTH} letters, digits, &, - or _")
+    if not symbol or len(symbol) > settings.API_SYMBOL_MAX_LENGTH or not _SYMBOL.fullmatch(symbol):
+        raise ValueError(
+            f"Symbol must be 1 to {settings.API_SYMBOL_MAX_LENGTH} letters, digits, &, - or _"
+        )
     return symbol
 
 
