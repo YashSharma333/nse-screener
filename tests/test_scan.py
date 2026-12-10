@@ -373,3 +373,37 @@ def test_describe_crossings_and_functions() -> None:
 def test_latest_day_comes_from_the_meta_file(cache) -> None:
     assert cache_reader.latest_day() == DAYS[-1]
     assert isinstance(cache_reader.latest_day(), date)
+
+
+def test_scan_reads_no_more_rows_than_the_switched_on_rules_need(
+    cache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A switched-off sma(200) rule must not make the one-day scan read 200 rows per stock."""
+    close_positive = {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "number", "value": 0},
+    }
+    off_sma = {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "indicator", "name": "sma", "params": {"length": 200}},
+        "enabled": False,
+    }
+    tree = parse_condition({"type": "group", "mode": "all", "children": [close_positive, off_sma]})
+    asked: list[int | None] = []
+    real = cache_reader.iter_stock_batches
+
+    def spy(**kwargs):
+        asked.append(kwargs["last_rows"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(cache_reader, "iter_stock_batches", spy)
+
+    result = scan(tree, on_day=DAYS[-1])
+
+    assert asked == [1]
+    assert result.stocks_scanned == len(SYMBOLS)
+    assert len(result.rows) == len(SYMBOLS)  # close > 0 holds for every stock

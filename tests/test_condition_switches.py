@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from src.conditions import ConditionError, active_condition, evaluate, is_on, parse_condition
+from src.conditions.scan import rows_needed_for
 
 TABLE = pd.DataFrame(
     {
@@ -125,3 +126,16 @@ def test_evaluate_of_a_tree_with_every_rule_off_raises() -> None:
     tree = parse_condition(_group([_compare(">", enabled=False)]))
     with pytest.raises(ConditionError, match="Every rule is switched off"):
         evaluate(tree, TABLE)
+
+
+def test_rows_needed_ignores_disabled() -> None:
+    off_sma = {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "indicator", "name": "sma", "params": {"length": 200}},
+        "enabled": False,
+    }
+    tree = parse_condition(_group([_compare(">"), off_sma]))
+    assert rows_needed_for([tree]) > 1  # the plain tree still reads 200 rows
+    assert rows_needed_for([active_condition(tree)]) == 1

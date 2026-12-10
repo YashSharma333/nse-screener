@@ -35,6 +35,7 @@ import pandas as pd
 
 from config import settings
 from src.computation import cache_reader
+from src.conditions.active import active_condition
 from src.conditions.describe import describe, top_level_parts, uses_index
 from src.conditions.evaluate import evaluate, evaluate_number
 from src.conditions.history import rows_needed
@@ -85,14 +86,15 @@ def scan(
     """
     started = time.perf_counter()
     values = dict(values or {})
+    active = active_condition(condition)  # switched-off parts are not read, nor evaluated
     if benchmarks is None and (
-        uses_index(condition) or any(uses_index(part) for part in values.values())
+        uses_index(active) or any(uses_index(part) for part in values.values())
     ):
         benchmarks = cache_reader.read_benchmarks()
     saved = set(cache_reader.saved_columns())
     columns = [name for name in settings.CACHE_BASE_COLUMNS if name in saved]
     # A one-day scan reads only the recent rows its longest look-back needs (history.py).
-    last_rows = None if on_day is None else rows_needed_for([condition, *values.values()])
+    last_rows = None if on_day is None else rows_needed_for([active, *values.values()])
 
     hits: list[pd.DataFrame] = []
     stocks = 0
@@ -105,7 +107,7 @@ def scan(
             raise ScanTimeLimitError(time_limit_seconds, elapsed, stocks)
         stocks += batch["symbol"].nunique()
         memo: dict[str, pd.Series] = {}  # parts shared by the condition and the value columns
-        mask = evaluate(condition, batch, benchmarks, memo)
+        mask = evaluate(active, batch, benchmarks, memo)
         if on_day is not None:
             mask &= batch["date"] == on_day
         if not mask.any():
