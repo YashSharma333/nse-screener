@@ -113,6 +113,7 @@ class CatalogResponse(BaseModel):
 
     fields: list[str]
     indexes: list[str]
+    index_fields: list[str]
     indicators: list[CatalogIndicator]
     window_stats: list[str]
     functions: list[str]

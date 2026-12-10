@@ -160,6 +160,10 @@ def test_catalog_has_engine_indicators_only(client: TestClient) -> None:
     assert "value" not in names
 
 
+def test_catalog_index_fields_come_from_the_engine(client: TestClient) -> None:
+    assert _catalog(client)["index_fields"] == ["open", "high", "low", "close"]
+
+
 def test_catalog_indicator_shape(client: TestClient) -> None:
     macd = next(i for i in _catalog(client)["indicators"] if i["name"] == "macd")
 
@@ -217,8 +221,10 @@ def test_every_catalog_entry_is_valid(
     assert catalog["fields"] and catalog["indexes"] and catalog["indicators"]
     for name in catalog["fields"]:
         compare({"type": "field", "name": name})
+    assert catalog["index_fields"]
     for index in catalog["indexes"]:
-        compare({"type": "index", "index": index})
+        for field in catalog["index_fields"]:
+            compare({"type": "index", "index": index, "name": field})
     for item in catalog["indicators"]:
         defaults = {
             p["name"]: p["default"]

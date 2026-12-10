@@ -19,6 +19,7 @@ from src.conditions.nodes import (
     FieldNode,
     FuncNode,
     GroupNode,
+    IndexNode,
     MathNode,
     WindowNode,
 )
@@ -44,6 +45,7 @@ def build_catalog() -> dict[str, Any]:
     return {
         "fields": _choices(FieldNode, "name"),
         "indexes": _indexes(),
+        "index_fields": _choices(IndexNode, "name"),
         "indicators": [item for item in describe_indicators() if item["name"] in INDICATOR_NAMES],
         "window_stats": _choices(WindowNode, "stat"),
         "functions": _choices(FuncNode, "name"),
