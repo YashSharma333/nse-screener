@@ -142,3 +142,105 @@ def test_check_reads_no_cache(client: TestClient, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(cache_reader, "iter_stock_batches", boom)
 
     assert _check(client, _group(_compare(1)))["ok"] is True
+
+
+def _catalog(client: TestClient) -> dict[str, Any]:
+    response = client.get("/api/catalog")
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_catalog_has_engine_indicators_only(client: TestClient) -> None:
+    from src.conditions.nodes import INDICATOR_NAMES
+
+    names = [item["name"] for item in _catalog(client)["indicators"]]
+
+    assert names == list(INDICATOR_NAMES)
+    assert "window" not in names
+    assert "value" not in names
+
+
+def test_catalog_indicator_shape(client: TestClient) -> None:
+    macd = next(i for i in _catalog(client)["indicators"] if i["name"] == "macd")
+
+    assert macd["summary"]
+    assert macd["outputs"] == ["line", "signal", "histogram"]
+    assert {"name": "fast", "type": "int", "default": 12} in macd["parameters"]
+
+
+def test_catalog_indexes_are_empty_without_the_benchmarks_file(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setattr(settings, "BENCHMARKS_CACHE_PATH", tmp_path / "none.parquet")
+
+    assert _catalog(client)["indexes"] == []
+
+
+def test_catalog_indexes_come_from_the_benchmarks_file(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    import pandas as pd
+
+    path = tmp_path / "benchmarks.parquet"
+    pd.DataFrame(
+        {
+            "index_code": ["NIFTY 500", "NIFTY 50", "NIFTY 500"],
+            "date": ["2026-12-01", "2026-12-01", "2026-12-02"],
+            "close": [1.0, 2.0, 3.0],
+        }
+    ).to_parquet(path)
+    monkeypatch.setattr(settings, "BENCHMARKS_CACHE_PATH", path)
+
+    assert _catalog(client)["indexes"] == ["NIFTY 50", "NIFTY 500"]
+
+
+def test_every_catalog_entry_is_valid(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """A minimal valid compare for EACH entry: the guard against a hand-typed list drifting."""
+    import pandas as pd
+
+    from src.conditions import parse_condition
+
+    path = tmp_path / "benchmarks.parquet"
+    pd.DataFrame({"index_code": ["NIFTY 50"], "date": ["2026-12-01"], "close": [1.0]}).to_parquet(
+        path
+    )
+    monkeypatch.setattr(settings, "BENCHMARKS_CACHE_PATH", path)
+    catalog = _catalog(client)
+    one = {"type": "number", "value": 1}
+    close = {"type": "field", "name": "close"}
+
+    def compare(left: dict[str, Any], op: str = ">", right: dict[str, Any] = one) -> None:
+        parse_condition({"type": "compare", "op": op, "left": left, "right": right})
+
+    assert catalog["fields"] and catalog["indexes"] and catalog["indicators"]
+    for name in catalog["fields"]:
+        compare({"type": "field", "name": name})
+    for index in catalog["indexes"]:
+        compare({"type": "index", "index": index})
+    for item in catalog["indicators"]:
+        defaults = {
+            p["name"]: p["default"]
+            for p in item["parameters"]
+            if "default" in p and p["name"] != "source"
+        }
+        compare({"type": "indicator", "name": item["name"], "params": defaults})
+        for output in item["outputs"]:
+            compare({"type": "indicator", "name": item["name"], "params": {"output": output}})
+        for parameter in item["parameters"]:
+            for choice in parameter.get("choices", []):
+                params = {parameter["name"]: choice}
+                compare({"type": "indicator", "name": item["name"], "params": params})
+    for stat in catalog["window_stats"]:
+        source = _compare(1) if stat == "count" else close
+        compare({"type": "window", "stat": stat, "length": 5, "source": source})
+    for function in catalog["functions"]:
+        compare({"type": "func", "name": function, "arg": close})
+    for op in catalog["math_ops"]:
+        compare({"type": "math", "op": op, "left": close, "right": one})
+    for op in catalog["compare_ops"]:
+        compare(close, op)
+    for mode in catalog["group_modes"]:
+        children = [_compare(1), _compare(2)]
+        parse_condition({"type": "group", "mode": mode, "children": children})

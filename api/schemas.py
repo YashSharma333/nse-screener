@@ -88,3 +88,34 @@ class CheckResponse(BaseModel):
     ok: bool
     lines: list[ConditionLine]
     errors: list[CheckError]
+
+
+class CatalogParameter(BaseModel):
+    """One number of an indicator the user may set."""
+
+    name: str
+    type: str
+    default: Any = None
+    choices: list[str] | None = None
+
+
+class CatalogIndicator(BaseModel):
+    """One indicator the rule builder may offer."""
+
+    name: str
+    summary: str
+    parameters: list[CatalogParameter]
+    outputs: list[str]
+
+
+class CatalogResponse(BaseModel):
+    """Everything the rule builder's "+" picker may offer; all of it comes from the engine."""
+
+    fields: list[str]
+    indexes: list[str]
+    indicators: list[CatalogIndicator]
+    window_stats: list[str]
+    functions: list[str]
+    math_ops: list[str]
+    compare_ops: list[str]
+    group_modes: list[str]

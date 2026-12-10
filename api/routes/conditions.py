@@ -12,7 +12,14 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import ValidationError
 
-from api.schemas import CheckError, CheckRequest, CheckResponse, ConditionLine
+from api.catalog import build_catalog
+from api.schemas import (
+    CatalogResponse,
+    CheckError,
+    CheckRequest,
+    CheckResponse,
+    ConditionLine,
+)
 from config import settings
 from src.conditions import ConditionError, active_condition
 from src.conditions.describe import describe_line
@@ -58,6 +65,12 @@ def _errors(error: ValidationError) -> list[CheckError]:
 
 def _failed(*errors: CheckError) -> CheckResponse:
     return CheckResponse(ok=False, lines=[], errors=list(errors))
+
+
+@router.get("/catalog", response_model=CatalogResponse, response_model_exclude_none=True)
+def get_catalog() -> dict[str, Any]:
+    """What the rule builder may offer. Reads only the small benchmarks file."""
+    return build_catalog()
 
 
 @router.post("/conditions/check", response_model=CheckResponse)
