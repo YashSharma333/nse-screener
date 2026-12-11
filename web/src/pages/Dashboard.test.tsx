@@ -1,4 +1,4 @@
-import { act, renderHook, screen, within } from '@testing-library/react'
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, vi } from 'vitest'
 import { ApiError } from '@/api/errors'
@@ -167,5 +167,33 @@ describe('Dashboard', () => {
     ok([saved(1), saved(2)])
     renderAt(<Dashboard />)
     for (const b of screen.getAllByRole('button')) expect(b).toHaveAccessibleName()
+  })
+  it('says how many library scans could not be shown', () => {
+    ok([saved(1), saved(2, { condition: { type: 'bogus' } })])
+    renderAt(<Dashboard />)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('1 library scan could not be shown.')).toBeInTheDocument()
+  })
+  it('does not claim there are no scans when all library scans were skipped', () => {
+    ok([saved(1, { condition: 5 }), saved(2, { condition: null })])
+    renderAt(<Dashboard />)
+    expect(screen.getByText('2 library scans could not be shown.')).toBeInTheDocument()
+    expect(screen.queryByText(/No scans yet/)).toBeNull()
+  })
+  it('moves focus to the search box after a confirmed delete', async () => {
+    const { result } = renderHook(() => useMyScans())
+    act(() => {
+      result.current.add('Doomed', '', cmp(1))
+    })
+    ok([saved(1)])
+    renderAt(<Dashboard />)
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Doomed' }))
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }),
+    )
+    expect(screen.queryByRole('article', { name: 'Doomed' })).toBeNull()
+    await waitFor(() => {
+      expect(screen.getByRole('searchbox', { name: 'Search scans' })).toHaveFocus()
+    })
   })
 })

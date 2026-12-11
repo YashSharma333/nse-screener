@@ -32,12 +32,16 @@ export default function Dashboard() {
   const { scans: mine, problem, exportAll } = useMyScans()
   const [importing, setImporting] = useState(false)
 
-  const cards = useMemo(() => {
+  const { cards, skipped } = useMemo(() => {
     const out: CardScan[] = []
+    let skipped = 0
     for (const s of library.data ?? []) {
-      // A library condition this app cannot read is left out rather than shown half-working.
+      // A library condition this app cannot read is left out (and counted) rather than shown half-working.
       const tree = parseTree(s.condition)
-      if (!tree.ok) continue
+      if (!tree.ok) {
+        skipped += 1
+        continue
+      }
       out.push({
         kind: 'library',
         id: s.id,
@@ -58,12 +62,12 @@ export default function Dashboard() {
         condition: s.condition,
       })
     }
-    return out
+    return { cards: out, skipped }
   }, [library.data, mine])
 
   const loading = library.isPending
   const failed = library.isError
-  const empty = !loading && !failed && cards.length === 0
+  const empty = !loading && !failed && cards.length === 0 && skipped === 0
 
   return (
     <div className="grid gap-4">
@@ -115,6 +119,11 @@ export default function Dashboard() {
             Retry
           </Button>
         </div>
+      )}
+      {skipped > 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {String(skipped)} library {skipped === 1 ? 'scan' : 'scans'} could not be shown.
+        </p>
       )}
       {loading && <SkeletonCards />}
       {empty && (
