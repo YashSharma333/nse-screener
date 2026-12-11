@@ -67,29 +67,32 @@ export function ScanCard({ scan, dataDate }: Props) {
 
   const mine = scan.kind === 'mine'
   const off = offCount(scan)
+  const day = formatDayShort(dataDate)
   const last =
     typeof scan.lastCount === 'number'
-      ? `${String(scan.lastCount)} on ${formatDayShort(dataDate)}`
+      ? day === '—'
+        ? String(scan.lastCount)
+        : `${String(scan.lastCount)} on ${day}`
       : 'not run yet'
 
   function copy() {
     if (mine) {
-      const copy = duplicate(scan.id)
-      if (copy === null) {
+      const duplicated = duplicate(scan.id)
+      if (duplicated === null) {
         messages.push('error', 'That scan could not be copied because it no longer exists.')
         return
       }
-      void navigate(`/scan/${copy.id}`)
+      void navigate(`/scan/${duplicated.id}`)
       return
     }
     // The store keeps the copy in memory even when the browser refuses to save it.
-    const copy = add(
+    const created = add(
       `Copy of ${scan.name}`.slice(0, MAX_NAME),
       scan.description,
       scan.condition,
       scan.id,
     )
-    void navigate(`/scan/${copy.id}`)
+    void navigate(`/scan/${created.id}`)
   }
 
   function download() {
@@ -124,6 +127,7 @@ export function ScanCard({ scan, dataDate }: Props) {
         <Button
           variant="ghost"
           size="sm"
+          aria-label={`${expanded ? 'Hide' : 'Show'} rules for ${scan.name}`}
           aria-expanded={expanded}
           aria-controls={rulesId}
           onClick={() => {

@@ -1,6 +1,5 @@
 import { act, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { beforeEach, vi } from 'vitest'
 import { __resetForTests, useMyScans } from '@/store/myScans'
 import { cmp, sampleTree } from '@/model/fixtures'
@@ -34,6 +33,18 @@ beforeEach(() => {
 })
 
 describe('library card', () => {
+  it('shows only the number when the data date is unknown', () => {
+    renderAt(<ScanCard scan={libScan(1, { lastCount: 42 })} dataDate={null} />)
+    expect(screen.getByText('42')).toBeInTheDocument()
+    expect(screen.queryByText(/on —/)).toBeNull()
+  })
+  it('gives each Show rules button its own name', () => {
+    renderAt(<ScanCard scan={libScan(1)} dataDate={null} />)
+    expect(screen.getByRole('button', { name: 'Show rules for Library scan 1' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
   it('shows badge, name, description and "not run yet"', () => {
     renderAt(<ScanCard scan={libScan(1)} dataDate="2026-12-08" />)
     const card = screen.getByRole('article', { name: 'Library scan 1' })
@@ -134,9 +145,9 @@ describe('My card', () => {
       isPending: false,
     }
     renderAt(<ScanCard scan={mineScan} dataDate={null} />)
-    expect(check.calls.every((c) => !c)).toBe(true)
+    expect(check.calls).toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: /show rules/i }))
-    expect(check.calls.at(-1)).toBe(true)
+    expect(check.calls).toHaveLength(1)
     expect(screen.getByText('rule text here')).toBeInTheDocument()
   })
   it('says the rules could not be read when the check fails or is not ok', async () => {
@@ -153,15 +164,15 @@ describe('My card', () => {
 })
 
 describe('My card delete and copy', () => {
-  const store = renderHook(() => useMyScans()).result
-  function Harness() {
-    const [id] = useState(() => {
-      let made = ''
-      act(() => {
-        made = store.current.add('Mine one', 'my desc', cmp(5)).id
-      })
-      return made
+  let id = ''
+  beforeEach(() => {
+    const store = renderHook(() => useMyScans())
+    act(() => {
+      id = store.result.current.add('Mine one', 'my desc', cmp(5)).id
     })
+    store.unmount()
+  })
+  function Harness() {
     return (
       <>
         <Count />

@@ -50,6 +50,7 @@ describe('ScanList', () => {
     expect(screen.getAllByRole('article')).toHaveLength(25)
     expect(screen.getByText('Showing 25 of 25')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(screen.getByText('Showing 25 of 25')).toHaveFocus()
   })
   it('every button has an accessible name', () => {
     renderAt(<ScanList scans={[libScan(1), libScan(2)]} dataDate={null} />)
