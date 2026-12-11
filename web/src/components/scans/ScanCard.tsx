@@ -45,8 +45,17 @@ function Lines({ lines }: { lines: NonNullable<CardScan['lines']> }) {
 function MyRules({ scan }: { scan: CardScan }) {
   const check = useCheckLines(scan.condition, true)
   if (check.isPending) return <p className="text-sm text-muted-foreground">Reading the rules…</p>
-  if (check.isError || !check.data.ok)
+  if (check.isError)
     return <p className="text-sm text-muted-foreground">Could not read the rules just now.</p>
+  if (!check.data.ok) {
+    // The check answered but refused this condition: a lasting fault, so say what it found.
+    const message = check.data.errors[0]?.message
+    return (
+      <p className="text-sm text-red-700 dark:text-red-400">
+        {message ?? 'These rules are not valid.'}
+      </p>
+    )
+  }
   return <Lines lines={check.data.lines} />
 }
 

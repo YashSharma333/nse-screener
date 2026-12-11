@@ -180,6 +180,17 @@ describe('My card', () => {
     await userEvent.click(screen.getByRole('button', { name: /show rules/i }))
     expect(screen.getByText('Could not read the rules just now.')).toBeInTheDocument()
   })
+  it('shows the first check error when the answer is not ok', async () => {
+    check.value = {
+      data: { ok: false, errors: [{ path: '0', message: 'Unknown field "foo"' }], lines: [] },
+      isError: false,
+      isPending: false,
+    }
+    renderAt(<ScanCard scan={mineScan} dataDate={null} />)
+    await userEvent.click(screen.getByRole('button', { name: /show rules/i }))
+    expect(screen.getByText('Unknown field "foo"')).toBeInTheDocument()
+    expect(screen.queryByText('Could not read the rules just now.')).toBeNull()
+  })
   it('Edit opens the scan without ?run', async () => {
     renderAt(<ScanCard scan={mineScan} dataDate={null} />)
     await userEvent.click(screen.getByRole('button', { name: /^Edit/ }))
