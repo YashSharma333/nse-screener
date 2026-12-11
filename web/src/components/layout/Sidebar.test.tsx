@@ -22,4 +22,13 @@ describe('Sidebar', () => {
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(nav).toHaveClass('fixed', 'bottom-0', 'md:static')
   })
+  it.each(['/', '/scan/x', '/scan/new'])('marks Scans active on %s', (path) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'Scans' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Watchlist' })).not.toHaveAttribute('aria-current')
+  })
 })

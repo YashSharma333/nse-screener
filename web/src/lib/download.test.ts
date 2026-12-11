@@ -1,4 +1,4 @@
-import { downloadText, jsonFileName } from './download'
+import { csvFileName, downloadText, jsonFileName } from './download'
 
 describe('jsonFileName', () => {
   it('lowercases and keeps only a-z, 0-9 and dashes', () => {
@@ -26,5 +26,16 @@ describe('downloadText', () => {
     vi.useRealTimers()
     expect(document.querySelector('a[download]')).toBeNull()
     click.mockRestore()
+  })
+})
+
+describe('csvFileName', () => {
+  it('joins the scan name and the day', () => {
+    expect(csvFileName('RSI Momentum + Trail!', '2026-12-08')).toBe(
+      'rsi-momentum-trail-2026-12-08.csv',
+    )
+  })
+  it('falls back for an empty name and drops odd day characters', () => {
+    expect(csvFileName('₹', '../x')).toBe('scan.csv')
   })
 })
