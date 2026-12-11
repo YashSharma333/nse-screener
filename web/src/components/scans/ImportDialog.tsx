@@ -11,6 +11,8 @@ import {
 import { useMessages } from '@/hooks/useMessages'
 import { useMyScans } from '@/store/myScans'
 
+const MAX_FILE = 1_000_000
+
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -37,6 +39,10 @@ export function ImportDialog({ open, onOpenChange }: Props) {
     e.preventDefault()
     let source = text
     if (file !== null) {
+      if (file.size > MAX_FILE) {
+        setError('That file is too large for a scan')
+        return
+      }
       try {
         source = await file.text()
       } catch {
@@ -89,6 +95,7 @@ export function ImportDialog({ open, onOpenChange }: Props) {
               }}
             />
           </label>
+          <p className="text-xs text-muted-foreground">A chosen file replaces any pasted text.</p>
           {error !== null && (
             <p role="alert" className="text-sm text-red-700 dark:text-red-400">
               {error}
