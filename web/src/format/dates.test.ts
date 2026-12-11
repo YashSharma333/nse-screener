@@ -6,4 +6,12 @@ describe('formatDay', () => {
     expect(formatDay('2026-12-08')).toBe('Tue 8 Dec 2026')
     expect(formatDay('2026-01-01')).toBe('Thu 1 Jan 2026')
   })
+  it('returns a dash for invalid input', () => {
+    for (const bad of ['garbage', '2026-13-01', '2026-02-31', '', undefined, null, 20261208]) {
+      expect(formatDay(bad)).toBe('—')
+    }
+  })
+  it('accepts a timestamp-style string by its date part', () => {
+    expect(formatDay('2026-12-08T10:00:00')).toBe('Tue 8 Dec 2026')
+  })
 })
