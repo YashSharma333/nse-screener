@@ -20,6 +20,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - conditions: a switched-off rule or group (`enabled: false`) is skipped in every scan, "why it matched", strategy signal and backtest (`active_condition`); a scan reads only the rows the switched-on rules need.
 - docs: frontend design (React + Vite over FastAPI) and backend plan; decision 26 now picks
   React + Vite instead of Next.js.
+- docs: web app plan (plan 2 of 3): React app, rule builder, stock drawer and watchlist.
 - Time limit per scan on the scanner page (decision 27): `SCAN_TIME_LIMIT_SECONDS` (120 s, never
   below `SCAN_TIME_LIMIT_MIN_SECONDS` = 60), checked between batches. A stopped scan shows why and
   is never remembered; the CLI and scans over every day have no limit
