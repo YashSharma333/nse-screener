@@ -1,0 +1,242 @@
+// My scans: conditions the user saved in this browser (localStorage), with import and export.
+import { useSyncExternalStore } from 'react'
+import { isTrueFalse, parseTree, type Node } from '../model/tree'
+import { createListStore } from './storage'
+
+/** A saved scan: a named condition kept in this browser. */
+export type MyScan = {
+  id: string
+  name: string
+  description: string
+  condition: Node
+  createdAt: string
+  updatedAt: string
+  copiedFrom?: string
+}
+
+/** What update() may change; the condition is checked again with parseTree. */
+export type MyScanPatch = Partial<Pick<MyScan, 'name' | 'description' | 'condition'>>
+
+export type ImportResult = { ok: true; scan: MyScan } | { ok: false; message: string }
+
+export const MAX_NAME = 100
+export const MAX_DESCRIPTION = 500
+const MAX_FILE = 1_000_000
+const DEFAULT_NAME = 'Imported scan'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function newId(): string {
+  return `my-${globalThis.crypto.randomUUID()}`
+}
+
+function now(): string {
+  return new Date().toISOString()
+}
+
+/** Reads one stored entry; null when any field is wrong (the entry is then dropped). */
+function readStored(entry: unknown): MyScan | null {
+  if (!isRecord(entry)) return null
+  const { id, name, description, createdAt, updatedAt, copiedFrom } = entry
+  if (typeof id !== 'string' || typeof name !== 'string' || typeof description !== 'string')
+    return null
+  if (typeof createdAt !== 'string' || typeof updatedAt !== 'string') return null
+  if (copiedFrom !== undefined && typeof copiedFrom !== 'string') return null
+  const tree = parseTree(entry.condition)
+  if (!tree.ok) return null
+  const scan: MyScan = { id, name, description, condition: tree.tree, createdAt, updatedAt }
+  if (copiedFrom !== undefined) scan.copiedFrom = copiedFrom
+  return scan
+}
+
+const store = createListStore<MyScan>({
+  key: 'nse.myScans.v1',
+  field: 'scans',
+  what: 'saved scans',
+  parse: (raw) => {
+    const items: MyScan[] = []
+    for (const entry of raw) {
+      const scan = readStored(entry)
+      if (scan !== null) items.push(scan)
+    }
+    return { items, dropped: raw.length - items.length }
+  },
+})
+
+interface Draft {
+  name: string
+  description: string
+  condition: Node
+}
+type DraftResult = ({ ok: true } & Draft) | { ok: false; message: string }
+
+function textField(value: unknown, field: string, max: number): string | { message: string } {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') return { message: `The ${field} must be text` }
+  if (value.length > max)
+    return {
+      message: `The ${field} is too long (${String(value.length)} characters; the limit is ${String(max)})`,
+    }
+  return value
+}
+
+/** Turns a strategy file, a backup entry or a bare condition into a checked draft. */
+function toDraft(value: unknown): DraftResult {
+  if (!isRecord(value)) return { ok: false, message: 'This is not a scan (expected an object)' }
+  let raw: unknown
+  let name: unknown
+  let description: unknown
+  if (typeof value.type === 'string') {
+    raw = value // a bare condition tree
+  } else {
+    name = value.name
+    description = value.description
+    const entry = value.entry
+    raw = isRecord(entry) ? entry.condition : value.condition
+    if (raw === undefined) return { ok: false, message: 'No condition found in this file' }
+  }
+  const n = textField(name, 'name', MAX_NAME)
+  if (typeof n !== 'string') return { ok: false, message: n.message }
+  const d = textField(description, 'description', MAX_DESCRIPTION)
+  if (typeof d !== 'string') return { ok: false, message: d.message }
+  const tree = parseTree(raw)
+  if (!tree.ok) return { ok: false, message: tree.message }
+  if (!isTrueFalse(tree.tree))
+    return { ok: false, message: 'The top of a scan must be a rule or a group' }
+  return {
+    ok: true,
+    name: n.trim() === '' ? DEFAULT_NAME : n,
+    description: d,
+    condition: tree.tree,
+  }
+}
+
+function build(draft: Draft, copiedFrom?: string): MyScan {
+  const stamp = now()
+  const scan: MyScan = {
+    id: newId(),
+    name: draft.name,
+    description: draft.description,
+    condition: draft.condition,
+    createdAt: stamp,
+    updatedAt: stamp,
+  }
+  if (copiedFrom !== undefined) scan.copiedFrom = copiedFrom
+  return scan
+}
+
+/** Saves a new scan and returns it. */
+function add(name: string, description: string, condition: Node, copiedFrom?: string): MyScan {
+  const scan = build({ name, description, condition }, copiedFrom)
+  store.mutate((items) => ({ items: [...items, scan] }))
+  return scan
+}
+
+/** Changes a scan's name, description or condition (an invalid condition changes nothing). */
+function update(id: string, patch: MyScanPatch): void {
+  store.mutate((items) => {
+    const current = items.find((s) => s.id === id)
+    if (current === undefined) return null
+    const next: MyScan = { ...current, updatedAt: now() }
+    if (patch.name !== undefined) next.name = patch.name
+    if (patch.description !== undefined) next.description = patch.description
+    if (patch.condition !== undefined) {
+      const tree = parseTree(patch.condition)
+      if (!tree.ok) return null
+      next.condition = tree.tree
+    }
+    return { items: items.map((s) => (s.id === id ? next : s)) }
+  })
+}
+
+/** Deletes a scan. */
+function remove(id: string): void {
+  store.mutate((items) =>
+    items.some((s) => s.id === id) ? { items: items.filter((s) => s.id !== id) } : null,
+  )
+}
+
+/** Copies a scan as "Copy of <name>" with a new id; returns the copy (throws on an unknown id: a caller bug). */
+function duplicate(id: string): MyScan {
+  const original = store.getSnapshot().items.find((s) => s.id === id)
+  if (original === undefined) throw new Error(`No saved scan with id ${id}`)
+  const name = `Copy of ${original.name}`.slice(0, MAX_NAME)
+  return add(name, original.description, original.condition, original.id)
+}
+
+function strategyShape(scan: Draft) {
+  return { name: scan.name, description: scan.description, entry: { condition: scan.condition } }
+}
+
+/** One scan as a strategy-file-shaped JSON text (2-space indent); empty text if the id is unknown. */
+function exportOne(id: string): string {
+  const scan = store.getSnapshot().items.find((s) => s.id === id)
+  return scan === undefined ? '' : JSON.stringify(strategyShape(scan), null, 2)
+}
+
+/** Every scan as a backup file `{version: 1, scans: [...]}` that importJson reads back. */
+function exportAll(): string {
+  return JSON.stringify({ version: 1, scans: store.getSnapshot().items }, null, 2)
+}
+
+/**
+ * Adds scans from a strategy file, a bare condition or a backup `{version: 1, scans}`. A backup
+ * adds all its scans (the first is returned) and any bad scan rejects the whole file, all or nothing.
+ */
+function importJson(text: string): ImportResult {
+  if (text.length > MAX_FILE) return { ok: false, message: 'That file is too large for a scan' }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return { ok: false, message: 'That file is not valid JSON' }
+  }
+  const drafts: Draft[] = []
+  if (isRecord(parsed) && 'scans' in parsed && !('type' in parsed)) {
+    if (parsed.version !== 1 || !Array.isArray(parsed.scans))
+      return { ok: false, message: 'This backup file is not a version this page can read' }
+    if (parsed.scans.length === 0) return { ok: false, message: 'This backup has no scans' }
+    for (const [i, item] of (parsed.scans as unknown[]).entries()) {
+      const draft = toDraft(item)
+      if (!draft.ok) {
+        const label =
+          isRecord(item) && typeof item.name === 'string'
+            ? ` (${item.name.slice(0, MAX_NAME)})`
+            : ''
+        return { ok: false, message: `Scan ${String(i + 1)}${label}: ${draft.message}` }
+      }
+      drafts.push(draft)
+    }
+  } else {
+    const draft = toDraft(parsed)
+    if (!draft.ok) return { ok: false, message: draft.message }
+    drafts.push(draft)
+  }
+  const scans = drafts.map((d) => build(d))
+  store.mutate((items) => ({ items: [...items, ...scans] }))
+  return { ok: true, scan: scans[0] as MyScan }
+}
+
+/** Test only: forgets the in-memory scans so the next read loads from storage again. */
+export function __resetForTests(): void {
+  store.reset()
+}
+
+/** React hook over the saved scans; shared by every component and every tab. */
+export function useMyScans() {
+  const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  return {
+    scans: snap.items,
+    problem: snap.problem,
+    add,
+    update,
+    remove,
+    duplicate,
+    importJson,
+    exportOne,
+    exportAll,
+  }
+}
