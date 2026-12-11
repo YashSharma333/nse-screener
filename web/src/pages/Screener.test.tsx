@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StrictMode, useState } from 'react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { StrictMode, useEffect, useState } from 'react'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { beforeEach, vi } from 'vitest'
 import { ApiError } from '@/api/errors'
 import type { ScanResponse } from '@/api/types'
@@ -20,6 +20,7 @@ interface Api {
   library: unknown[]
   libraryState: 'ok' | 'pending' | 'error'
   metaReady: boolean
+  metaError: boolean
   lines: undefined | Array<{ path: string; text: string; on: boolean }>
   scan: unknown
   stale: boolean
@@ -29,6 +30,7 @@ const api = vi.hoisted((): Api => ({
   library: [],
   libraryState: 'ok',
   metaReady: true,
+  metaError: false,
   lines: undefined,
   scan: { phase: 'idle', elapsedSeconds: 0, attempt: 0 },
   stale: false,
@@ -49,6 +51,7 @@ function stableCheck(lines: Array<{ path: string; text: string; on: boolean }>) 
   return checks.get(lines)
 }
 const run = vi.fn()
+const metaRefetch = vi.fn()
 const push = vi.fn()
 const downloadText = vi.fn()
 
@@ -59,7 +62,12 @@ vi.mock('@/api/hooks', () => ({
     isError: api.libraryState === 'error',
     refetch: vi.fn(),
   }),
-  useMeta: () => ({ data: api.metaReady ? META : undefined }),
+  useMeta: () => ({
+    data: api.metaReady ? META : undefined,
+    isError: api.metaError,
+    error: api.metaError ? new ApiError(503, 'There is no data yet.') : null,
+    refetch: metaRefetch,
+  }),
   useHealth: () => ({ data: undefined }),
   // react-query keeps `data` referentially stable, so the mock does too
   useCheckLines: () => ({
@@ -137,9 +145,43 @@ function lib(id: string, name: string, condition: Node = twoRules) {
   return { id, name, description: `About ${name}`, condition, last_count: null, lines: [] }
 }
 
+const locations: string[] = []
 function Where() {
   const l = useLocation()
+  useEffect(() => {
+    locations.push(l.search)
+  }, [l.search])
   return <p data-testid="where">{l.pathname + l.search}</p>
+}
+/** Stands in for an in-app link or the browser's Back button. */
+function Nav() {
+  const navigate = useNavigate()
+  const { id = '' } = useParams()
+  return (
+    <>
+      <button
+        onClick={() => {
+          void navigate(`/scan/${id}?search=abc`)
+        }}
+      >
+        go-search-abc
+      </button>
+      <button
+        onClick={() => {
+          void navigate(`/scan/${id}?sort=market_cap:desc`)
+        }}
+      >
+        go-sort-cap
+      </button>
+      <button
+        onClick={() => {
+          void navigate(-1)
+        }}
+      >
+        go-back
+      </button>
+    </>
+  )
 }
 const seen = vi.fn()
 function Probe() {
@@ -160,6 +202,7 @@ function renderAt(path: string, strict = false) {
             <>
               <Screener />
               <Where />
+              <Nav />
             </>
           }
         />
@@ -202,6 +245,9 @@ beforeEach(() => {
   push.mockReset()
   downloadText.mockReset()
   filterCalls.n = 0
+  locations.length = 0
+  api.metaError = false
+  metaRefetch.mockReset()
 })
 
 function lastRunJson(): string {
@@ -483,7 +529,6 @@ describe('Screener results', () => {
     expect(before).toBeGreaterThan(0)
     await userEvent.type(screen.getByRole('textbox', { name: 'Search symbol' }), 'S12')
     expect(filterCalls.n).toBe(before)
-    expect(screen.getByTestId('where').textContent).not.toContain('search=')
     await waitFor(() => {
       expect(screen.getByTestId('where').textContent).toContain('search=S12')
     })
@@ -540,5 +585,77 @@ describe('Screener headings', () => {
     setup()
     renderAt(path)
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+  })
+
+  function withRows() {
+    api.scan = { phase: 'done', elapsedSeconds: 8, attempt: 1, result: result() }
+  }
+  const box = () => screen.getByRole('textbox', { name: 'Search symbol' })
+
+  it('follows an external change of ?search= and Back restores the previous text', async () => {
+    withRows()
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.type(box(), 'xyz')
+    await waitFor(() => {
+      expect(screen.getByTestId('where').textContent).toContain('search=xyz')
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'go-search-abc' }))
+    await waitFor(() => {
+      expect(box()).toHaveValue('abc')
+    })
+    expect(screen.getByTestId('where').textContent).toContain('search=abc')
+    await userEvent.click(screen.getByRole('button', { name: 'go-back' }))
+    await waitFor(() => {
+      expect(box()).toHaveValue('xyz')
+    })
+    expect(screen.getByTestId('where').textContent).toContain('search=xyz')
+  })
+  it('an external search change cancels a pending write of the typed text', async () => {
+    withRows()
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.type(box(), 'q')
+    await userEvent.click(screen.getByRole('button', { name: 'go-search-abc' }))
+    await new Promise((r) => setTimeout(r, 400))
+    expect(box()).toHaveValue('abc')
+    expect(screen.getByTestId('where').textContent).toContain('search=abc')
+  })
+  it('typing then pausing writes the URL once', async () => {
+    withRows()
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.type(box(), 'abc')
+    await waitFor(() => {
+      expect(screen.getByTestId('where').textContent).toContain('search=abc')
+    })
+    await new Promise((r) => setTimeout(r, 400))
+    expect(locations.filter((l) => l.includes('search='))).toEqual(['?search=abc'])
+  })
+  it('adopts an external ?sort= after a header click sorted locally', async () => {
+    withRows()
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    const head = (name: string) => screen.getByRole('columnheader', { name: new RegExp(name) })
+    await userEvent.click(within(head('Close')).getByRole('button'))
+    expect(head('Close')).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getByTestId('where').textContent).toContain('sort=close%3Aasc')
+    await userEvent.click(screen.getByRole('button', { name: 'go-sort-cap' }))
+    await waitFor(() => {
+      expect(head('Market cap')).toHaveAttribute('aria-sort', 'descending')
+    })
+    expect(head('Close')).toHaveAttribute('aria-sort', 'none')
+  })
+  it('shows an alert with Retry when the series list fails to load, and still counts matches', async () => {
+    withRows()
+    api.metaReady = false
+    api.metaError = true
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    expect(screen.queryByText('Loading series…')).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('There is no data yet.')
+    expect(screen.getByText(/3 matches · 3,101 stocks scanned/)).toBeInTheDocument()
+    await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
+    expect(metaRefetch).toHaveBeenCalledTimes(1)
   })
 })

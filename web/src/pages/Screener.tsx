@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ApiError } from '@/api/errors'
 import { useCheckLines, useMeta, useScans } from '@/api/hooks'
 import { useScan } from '@/api/useScan'
 import { ColumnMenu } from '@/components/results/ColumnMenu'
@@ -12,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatDay } from '@/format/dates'
 import { formatRupees } from '@/format/money'
-import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useMessages } from '@/hooks/useMessages'
 import { csvFileName, downloadText } from '@/lib/download'
 import { toCsv } from '@/model/csv'
@@ -84,6 +84,7 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   // Filters live in the URL (replace, so Back does not step through every keystroke).
   const url = useMemo(() => decodeState(params.toString()), [params])
   const defaultSeries = apiMeta.data?.default_series
+  const metaFailed = apiMeta.isError
   const metaSeries = apiMeta.data?.series
   const seriesKey = url.series.join(',')
   const stockKeys = result ? Object.keys(result.series_stocks).join(',') : ''
@@ -100,8 +101,11 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
             ...(stockKeys === '' ? [] : stockKeys.split(',')),
           ])
     const kept = known === null ? wanted : wanted.filter((c) => known.has(c))
-    return kept.length > 0 ? kept : (defaultSeries ?? [])
-  }, [seriesKey, metaSeries, stockKeys, defaultSeries])
+    if (kept.length > 0) return kept
+    // Without the series list (the request failed) show every series the answer has.
+    if (defaultSeries === undefined && metaFailed && stockKeys !== '') return stockKeys.split(',')
+    return defaultSeries ?? []
+  }, [seriesKey, metaSeries, stockKeys, defaultSeries, metaFailed])
   const setUrl = useCallback(
     (patch: Partial<UrlState>) => {
       const next = new URLSearchParams(encodeState({ ...url, ...patch }))
@@ -111,15 +115,47 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
     },
     [url, params, setParams],
   )
+  // The URL is the truth for EXTERNAL changes (a link, Back/Forward); typing and sorting are local
+  // first and written to the URL later. `written` is the last search/sort this page wrote or adopted:
+  // a URL value that differs from it came from outside, so it is adopted (no write-back, no loop).
   const [searchText, setSearchText] = useState(url.search)
-  // The URL follows the box after a pause; the box itself and the table use the local text.
-  const settledSearch = useDebouncedValue(searchText, SEARCH_URL_DELAY_MS)
+  const [sort, setSort] = useState<SortState | null>(() => parseSort(url.sort))
+  const [written, setWritten] = useState({ search: url.search, sort: url.sort })
+  if (url.search !== written.search || url.sort !== written.sort) {
+    if (url.search !== written.search) setSearchText(url.search)
+    if (url.sort !== written.sort) setSort(parseSort(url.sort))
+    setWritten({ search: url.search, sort: url.sort })
+  }
+  const latest = useRef({ url, setUrl })
   useEffect(() => {
-    if (settledSearch !== url.search) setUrl({ search: settledSearch })
-  }, [settledSearch, url.search, setUrl])
+    latest.current = { url, setUrl }
+  })
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (searchTimer.current !== null) clearTimeout(searchTimer.current)
+    },
+    [],
+  )
+  function typeSearch(text: string) {
+    setSearchText(text)
+    if (searchTimer.current !== null) clearTimeout(searchTimer.current)
+    const base = latest.current.url.search
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null
+      // The URL moved from outside while the user was typing: that change wins.
+      if (latest.current.url.search !== base) return
+      setWritten((w) => ({ ...w, search: text }))
+      latest.current.setUrl({ search: text })
+    }, SEARCH_URL_DELAY_MS)
+  }
+  function changeSort(next: SortState | null) {
+    setSort(next)
+    setWritten((w) => ({ ...w, sort: formatSort(next) }))
+    setUrl({ sort: formatSort(next) })
+  }
   const [capText, setCapText] = useState(url.minCap === null ? '' : String(url.minCap))
   const [capError, setCapError] = useState<string | null>(null)
-  const [sort, setSort] = useState<SortState | null>(() => parseSort(url.sort))
 
   // The tree each shown result came from, so badges can say "before your last change".
   const [pendingTree, setPendingTree] = useState<Node | null>(null)
@@ -223,7 +259,8 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   }
 
   const dim = stale && state.phase !== 'running'
-  const metaReady = apiMeta.data !== undefined
+  // Settled = loaded or failed, so a failed series list never leaves the page on "Loading series…".
+  const metaReady = apiMeta.data !== undefined || metaFailed
   const noSeries = result !== undefined && series.length === 0
 
   return (
@@ -291,6 +328,24 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
       {result && (
         <section aria-label="Results" className={dim ? 'grid gap-3 opacity-60' : 'grid gap-3'}>
           {dim && <p className="text-sm font-medium">Data updated. Run again.</p>}
+          {metaFailed && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+              <p>
+                {apiMeta.error instanceof ApiError
+                  ? apiMeta.error.detail
+                  : 'The series list could not be loaded.'}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void apiMeta.refetch()
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
           {metaReady && (
             <p className="text-sm font-medium">
               {`${formatRupees(rows.length)} ${rows.length === 1 ? 'match' : 'matches'} · ${formatRupees(result.stocks_scanned)} stocks scanned · ${result.seconds.toFixed(1)} s · ${formatDay(result.day)}`}
@@ -313,7 +368,7 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
                   className="sm:w-48"
                   value={searchText}
                   onChange={(e) => {
-                    setSearchText(e.target.value)
+                    typeSearch(e.target.value)
                   }}
                 />
                 <ColumnMenu
@@ -336,8 +391,7 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
                   valueColumns={shownColumns}
                   sort={sort}
                   onSortChange={(next) => {
-                    setSort(next)
-                    setUrl({ sort: formatSort(next) })
+                    changeSort(next)
                   }}
                   onOpenStock={(symbol) => {
                     void navigate(`/stock/${encodeURIComponent(symbol)}`)
