@@ -2,6 +2,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -13,7 +14,7 @@ import type { ScanRow } from '@/api/types'
 import { formatChange } from '@/format/percent'
 import { formatCrore } from '@/format/money'
 import { cn } from '@/lib/utils'
-import { HoverChart } from './HoverChart'
+import { CHART_WIDTH, HoverChart } from './HoverChart'
 
 export interface SortState {
   id: string
@@ -38,6 +39,9 @@ export interface ResultsTableProps {
 const ROW_HEIGHT = 40
 const OVERSCAN = 6
 const HOVER_DELAY_MS = 300
+/** Chart width plus the popover's padding and border; used to keep it inside the viewport. */
+const POPOVER_WIDTH = CHART_WIDTH + 20
+const POPOVER_MARGIN = 10
 /** jsdom has no layout; the virtualizer renders this window until it can measure the element. */
 const INITIAL_RECT = { width: 800, height: 400 }
 
@@ -127,6 +131,8 @@ export function ResultsTable({
 
   const [hover, setHover] = useState<Hover | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hoverEl = useRef<HTMLElement | null>(null)
+  const tipId = useId()
 
   const cancelTimer = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current)
@@ -137,7 +143,12 @@ export function ResultsTable({
       cancelTimer()
       timer.current = setTimeout(() => {
         const box = el.getBoundingClientRect()
-        setHover({ symbol, x: box.left, y: box.bottom + 4 })
+        const x = Math.max(
+          POPOVER_MARGIN,
+          Math.min(box.left, window.innerWidth - POPOVER_WIDTH - POPOVER_MARGIN),
+        )
+        hoverEl.current = el
+        setHover({ symbol, x, y: box.bottom + 4 })
       }, HOVER_DELAY_MS)
     },
     [cancelTimer],
@@ -148,6 +159,26 @@ export function ResultsTable({
   }, [cancelTimer])
   // Never leave a timer running after unmount.
   useEffect(() => cancelTimer, [cancelTimer])
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // While the popover is open: Escape anywhere or a scroll of the table closes it, and the
+  // symbol button points at it for screen readers.
+  const open = hover !== null
+  useEffect(() => {
+    if (!open) return
+    const el = hoverEl.current
+    el?.setAttribute('aria-describedby', tipId)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') endHover()
+    }
+    const scroller = scrollRef.current
+    document.addEventListener('keydown', onKey)
+    scroller?.addEventListener('scroll', endHover)
+    return () => {
+      el?.removeAttribute('aria-describedby')
+      document.removeEventListener('keydown', onKey)
+      scroller?.removeEventListener('scroll', endHover)
+    }
+  }, [open, tipId, endHover])
 
   const columns = useMemo(() => {
     const value = valueColumns.map((id) =>
@@ -209,7 +240,6 @@ export function ResultsTable({
   const table = useTable({ features, columns, data: visible })
   const tableRows = table.getRowModel().rows
 
-  const scrollRef = useRef<HTMLDivElement>(null)
   // TanStack Virtual returns unmemoisable functions; the compiler rule only skips this component.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
@@ -310,6 +340,7 @@ export function ResultsTable({
       </div>
       {hover !== null && (
         <div
+          id={tipId}
           role="tooltip"
           className="fixed z-50 rounded-lg border bg-popover p-2 shadow-md"
           style={{ left: hover.x, top: hover.y }}

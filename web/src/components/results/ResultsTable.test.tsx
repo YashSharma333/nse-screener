@@ -213,4 +213,52 @@ describe('ResultsTable', () => {
     expect(screen.getByText('No symbol matches "<b>zz</b>".')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
+
+  function openHover(left: number, bottom = 100) {
+    vi.useFakeTimers()
+    const hoverSlot = (s: string) => <div>chart for {s}</div>
+    render(<ResultsTable {...props({ hoverSlot })} />)
+    const sym = screen.getByRole('button', { name: 'SYM1' })
+    sym.getBoundingClientRect = () => ({
+      left,
+      bottom,
+      top: 0,
+      right: 0,
+      width: 0,
+      height: 0,
+      x: left,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    fireEvent.mouseEnter(sym)
+    act(() => void vi.advanceTimersByTime(300))
+    return sym
+  }
+
+  it('keeps the hover popover inside the viewport', () => {
+    openHover(window.innerWidth - 20)
+    expect(screen.getByRole('tooltip')).toHaveStyle({
+      left: `${String(window.innerWidth - 280 - 10)}px`,
+    })
+  })
+
+  it('keeps the hover popover off the left edge', () => {
+    openHover(-50)
+    expect(screen.getByRole('tooltip')).toHaveStyle({ left: '10px' })
+  })
+
+  it('links the symbol to the popover and closes it on Escape anywhere', () => {
+    const sym = openHover(100)
+    const tip = screen.getByRole('tooltip')
+    expect(sym).toHaveAttribute('aria-describedby', tip.id)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(sym).not.toHaveAttribute('aria-describedby')
+  })
+
+  it('closes the popover when the table scrolls', () => {
+    openHover(100)
+    fireEvent.scroll(screen.getByRole('table').parentElement as HTMLElement)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
 })
