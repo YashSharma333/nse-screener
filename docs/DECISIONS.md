@@ -336,3 +336,21 @@ nightly job's memory cap proposed in the audit (550 MB) was rejected: it would t
 needs 700 MB. A reboot test on 9 Dec 2026 proved that the files load at boot. On 10 Dec 2026
 MySQL's `net_write_timeout` went from 60 s to 600 s: the low-priority nightly job paused in swap
 for over a minute mid-read and MySQL dropped it (#195).
+
+## 33. Web app foundations: CI job, pins and browser storage
+**Context.** PR D builds the first part of the web app (plan 2) on a server that must never run Node.
+**Decision.** (11 Dec 2026) (1) The `web` CI job lives in `.github/workflows/python-app.yml` (there is no
+`ci.yml`): Node 22, `npm ci`, lint, typecheck, test, build. (2) Every package is pinned exactly
+(`save-exact`); TypeScript stays on 5.9.3 and ESLint on 9.39.5 because `typescript-eslint`,
+`openapi-typescript` and `jsx-a11y` do not support the newer majors yet. (3) shadcn's own `cn` package
+replaces `clsx` + `tailwind-merge`, and `shadcn` is a runtime dependency because `index.css` imports
+`shadcn/tailwind.css`; `next-themes` is present only because the generated sonner wrapper imports it.
+(4) `parseTree` checks shape only (the backend stays the authority on meaning); the importer requires a
+rule or group at the top. (5) Browser storage is `localStorage` (`nse.myScans.v1`, `nse.watchlist.v1`,
+`version: 1`): corrupt or partly valid data is copied once to `<key>.broken` before the first save; a
+different version is never overwritten (changes stay in memory); limits are 1 MB per import, 500 scans
+per backup, 200 watchlist symbols. (6) A library scan the app cannot read is counted and hidden with a
+message; My scan rules are fetched when a card is expanded, so search covers name and description only.
+**Consequences.** Later PRs reuse the model and stores unchanged; a stricter parser later cannot destroy
+saved scans silently (the `.broken` copy); the inline theme script in `index.html` needs a hash if plan 3
+adds a Content-Security-Policy.

@@ -1,0 +1,25 @@
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { Sidebar } from './Sidebar'
+
+describe('Sidebar', () => {
+  it('is the main navigation and marks the active link', () => {
+    render(
+      <MemoryRouter initialEntries={['/watchlist']}>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Watchlist' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Scans' })).not.toHaveAttribute('aria-current')
+  })
+  it('is a bottom bar on narrow screens and a side column from md up', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(nav).toHaveClass('fixed', 'bottom-0', 'md:static')
+  })
+})

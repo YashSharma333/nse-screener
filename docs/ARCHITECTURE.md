@@ -247,6 +247,33 @@ Every route sits under `/api`; docs are at `/api/docs`. `/api/health` always ans
 
 `GET /api/stocks/{symbol}?days=250` (`api/stocks.py`, `api/routes/stocks.py`) returns one stock's newest `days` bars (oldest first, 1 to `API_HISTORY_DAYS_MAX`, else 422), the SMA 50, SMA 200 and EMA 20 lines aligned one value per bar (null where not defined), the stock's `series`, and the facts of the old detail page (`high_52w`, `low_52w`, `market_cap_crore`, `avg_volume_20`, `rsi_14`, `change_1d`). The specs and the number building are shared with the Streamlit page in `src/computation/stock_detail.py`, so both show the same numbers. The symbol is stripped and upper-cased and must be 1 to 20 letters, digits, `&`, `-` or `_` (else 422, so odd input never reaches the cache reader); a symbol not in the cache answers 404 `Unknown symbol`; no cache answers 503. Memory: a load reads only that one symbol, and the LRU (`API_STOCK_CACHE_ENTRIES`, keyed by symbol and cache token) keeps plain lists of at most `API_HISTORY_DAYS_MAX` bars per stock (measured at about 1.5 MB per stock for 2600 bars, so the 16 default entries are about 24 MB at most), never a DataFrame; each request slices the remembered lists, so a different `days` does not reload. `POST /api/explain` takes `{"symbol", "condition"}` and returns `{"lines": explain_tree(...)}` (path, text, on, passed, left, right; numbers are null when not finite), run on that stock's whole history (an EMA or RSI starts at the first row, so it is not trimmed); the 404/422/503 rules are the same, and a bad tree or a tree with every rule off answers 422 with a text detail. A bad `/api/stocks` or `/api/explain` request answers 422 with one text detail like `/api/scan`.
 
+### Web app (`web/`)
+
+A static React + TypeScript app (Vite build, Tailwind, shadcn/ui, TanStack Query, React Router). The
+server never runs Node: the app is built elsewhere and only `web/dist` is served (plan 3; nothing is
+deployed yet). It calls the API with relative `/api` URLs (same origin, no CORS); in development Vite
+proxies `/api` to `127.0.0.1:8000`.
+
+| Folder | What it holds |
+|---|---|
+| `src/api` | `client.ts` (`apiGet`/`apiPost`, every failure becomes an `ApiError {status, detail, retryAfter?}`), `hooks.ts` (health every 60 s, meta, scans, catalog, rule lines), `queryClient.ts` (no retry on 404, 408, 422, 429 or 503), `schema.d.ts` (generated). |
+| `src/model` | The condition tree as pure functions: `parseTree`, `countParts`, paths, edits, undo history, library samples. No React. |
+| `src/store` | `localStorage` stores for My scans and the watchlist behind `useSyncExternalStore`. |
+| `src/format` | Money, percent and date formats. |
+| `src/components`, `src/pages` | Layout (header, data badge, theme, error boundary), scan cards and the import dialog, the Scans page; later PRs add the screener, rule builder, stock drawer and watchlist. |
+
+Types: `web/openapi.json` is written by `scripts/dump_openapi.py` from the live app and committed;
+`tests/test_dump_openapi.py` fails when it is out of date; `npm run types` turns it into
+`src/api/schema.d.ts`. The OpenAPI schema types a condition as a plain object, so the tree types in
+`src/model/tree.ts` are written by hand and the three library files pin them.
+
+Rules the browser mirrors from the engine: a rule's path is `""` for the whole condition and `"1.0"`
+for the first child of the second part, counted in the original tree with switched-off parts included;
+the part limit (300) counts every JSON object including `params`, like the API. The browser never
+evaluates a condition: it edits the tree and posts it unchanged. Storage failure never blanks the app
+(corrupt text is kept once in `<key>.broken`; a different `version` is never overwritten and the list
+stays in memory only; a full store reports once).
+
 ## 10. Security model
 
 - The repository is public: no secrets, `.env`, data exports or personal data are committed.

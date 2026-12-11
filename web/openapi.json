@@ -1,0 +1,1210 @@
+{
+  "components": {
+    "schemas": {
+      "Bar": {
+        "description": "One trading day of a stock.",
+        "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "date",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "Bar",
+        "type": "object"
+      },
+      "CatalogIndicator": {
+        "description": "One indicator the rule builder may offer.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogParameter"
+            },
+            "title": "Parameters",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "summary",
+          "parameters",
+          "outputs"
+        ],
+        "title": "CatalogIndicator",
+        "type": "object"
+      },
+      "CatalogParameter": {
+        "description": "One number of an indicator the user may set.",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
+          "default": {
+            "title": "Default"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "CatalogParameter",
+        "type": "object"
+      },
+      "CatalogResponse": {
+        "description": "Everything the rule builder's \"+\" picker may offer; all of it comes from the engine.",
+        "properties": {
+          "compare_ops": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Compare Ops",
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "functions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Functions",
+            "type": "array"
+          },
+          "group_modes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Modes",
+            "type": "array"
+          },
+          "index_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Index Fields",
+            "type": "array"
+          },
+          "indexes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Indexes",
+            "type": "array"
+          },
+          "indicators": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogIndicator"
+            },
+            "title": "Indicators",
+            "type": "array"
+          },
+          "math_ops": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Math Ops",
+            "type": "array"
+          },
+          "window_stats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Window Stats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "indexes",
+          "index_fields",
+          "indicators",
+          "window_stats",
+          "functions",
+          "math_ops",
+          "compare_ops",
+          "group_modes"
+        ],
+        "title": "CatalogResponse",
+        "type": "object"
+      },
+      "CheckError": {
+        "description": "One mistake: ``path`` is the rule's place (\"1.0\"; \"\" for the whole condition).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "title": "CheckError",
+        "type": "object"
+      },
+      "CheckResponse": {
+        "description": "The answer of a condition check; mistakes are data here, the status is always 200.",
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/CheckError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "lines",
+          "errors"
+        ],
+        "title": "CheckResponse",
+        "type": "object"
+      },
+      "ConditionLine": {
+        "description": "One true/false part of a condition: its place, readable text and whether it counts.",
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "on"
+        ],
+        "title": "ConditionLine",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "description": "Every error answer of the API (404, 408, 422, 429, 500, 503): one readable sentence.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "ExplainLine": {
+        "description": "One rule judged on the stock's newest day; ``passed`` is None for a rule switched off.",
+        "properties": {
+          "left": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "right": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "on",
+          "passed",
+          "left",
+          "right"
+        ],
+        "title": "ExplainLine",
+        "type": "object"
+      },
+      "ExplainRequest": {
+        "description": "The body of ``POST /api/explain``.",
+        "properties": {
+          "condition": {
+            "additionalProperties": true,
+            "title": "Condition",
+            "type": "object"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "condition"
+        ],
+        "title": "ExplainRequest",
+        "type": "object"
+      },
+      "ExplainResponse": {
+        "description": "``POST /api/explain``: one line per rule, in the order of ``/api/conditions/check``.",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ExplainLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "ExplainResponse",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "description": "Is the API up, and how old is the data.",
+        "properties": {
+          "data_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Date"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "data_date",
+          "stale"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "MetaResponse": {
+        "description": "What the scanner page needs before the first scan.",
+        "properties": {
+          "data_date": {
+            "title": "Data Date",
+            "type": "string"
+          },
+          "default_series": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Default Series",
+            "type": "array"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesInfo"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "time_limit_seconds": {
+            "title": "Time Limit Seconds",
+            "type": "number"
+          },
+          "value_columns_max": {
+            "title": "Value Columns Max",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data_date",
+          "series",
+          "default_series",
+          "time_limit_seconds",
+          "value_columns_max"
+        ],
+        "title": "MetaResponse",
+        "type": "object"
+      },
+      "SavedScan": {
+        "description": "One scan of the strategy library: its entry condition, as a tree and as readable lines.",
+        "properties": {
+          "condition": {
+            "additionalProperties": true,
+            "title": "Condition",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Count"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "condition",
+          "lines",
+          "last_count"
+        ],
+        "title": "SavedScan",
+        "type": "object"
+      },
+      "ScanRequest": {
+        "description": "The body of ``POST /api/scan``: a condition tree (checked by ``parse_condition``).",
+        "properties": {
+          "condition": {
+            "additionalProperties": true,
+            "title": "Condition",
+            "type": "object"
+          }
+        },
+        "required": [
+          "condition"
+        ],
+        "title": "ScanRequest",
+        "type": "object"
+      },
+      "ScanResponse": {
+        "description": "The answer of one scan: every matching series, plus counts for the per-rule badges.",
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "part_counts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Part Counts",
+            "type": "object"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ScanRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "series_stocks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Series Stocks",
+            "type": "object"
+          },
+          "stocks_scanned": {
+            "title": "Stocks Scanned",
+            "type": "integer"
+          },
+          "value_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Value Columns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "stocks_scanned",
+          "series_stocks",
+          "seconds",
+          "value_columns",
+          "rows",
+          "part_counts"
+        ],
+        "title": "ScanResponse",
+        "type": "object"
+      },
+      "ScanRow": {
+        "description": "One matching stock on the scan day. A number that is not known is ``None``.",
+        "properties": {
+          "change_1d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 1D"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "market_cap_crore": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Cap Crore"
+          },
+          "series": {
+            "title": "Series",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "symbol",
+          "series",
+          "close",
+          "change_1d",
+          "market_cap_crore",
+          "values"
+        ],
+        "title": "ScanRow",
+        "type": "object"
+      },
+      "SeriesInfo": {
+        "description": "One NSE series code and its readable name.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "SeriesInfo",
+        "type": "object"
+      },
+      "StockFacts": {
+        "description": "The newest values of a stock (same numbers as the old stock detail page).",
+        "properties": {
+          "avg_volume_20": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Volume 20"
+          },
+          "change_1d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 1D"
+          },
+          "high_52w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High 52W"
+          },
+          "low_52w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low 52W"
+          },
+          "market_cap_crore": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Cap Crore"
+          },
+          "rsi_14": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsi 14"
+          }
+        },
+        "required": [
+          "high_52w",
+          "low_52w",
+          "market_cap_crore",
+          "avg_volume_20",
+          "rsi_14",
+          "change_1d"
+        ],
+        "title": "StockFacts",
+        "type": "object"
+      },
+      "StockIndicators": {
+        "description": "Lines to draw over the bars: one value per bar, ``None`` where not yet defined.",
+        "properties": {
+          "ema_20": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Ema 20",
+            "type": "array"
+          },
+          "sma_200": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Sma 200",
+            "type": "array"
+          },
+          "sma_50": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Sma 50",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sma_50",
+          "sma_200",
+          "ema_20"
+        ],
+        "title": "StockIndicators",
+        "type": "object"
+      },
+      "StockResponse": {
+        "description": "``GET /api/stocks/{symbol}``: bars oldest first, aligned indicator lines, facts.",
+        "properties": {
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/Bar"
+            },
+            "title": "Bars",
+            "type": "array"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/StockFacts"
+          },
+          "indicators": {
+            "$ref": "#/components/schemas/StockIndicators"
+          },
+          "series": {
+            "title": "Series",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "series",
+          "bars",
+          "indicators",
+          "facts"
+        ],
+        "title": "StockResponse",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "NSE Screener API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/catalog": {
+      "get": {
+        "description": "What the rule builder may offer. Reads only the small benchmarks file.",
+        "operationId": "get_catalog_api_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Catalog"
+      }
+    },
+    "/api/conditions/check": {
+      "post": {
+        "description": "Validate a condition tree and describe each of its rules; always status 200.\n\nThe body is read here, not by FastAPI, so a body that is not JSON, not an object or has no\n``condition`` is an ``ok: false`` answer like any other mistake, never a 422.",
+        "operationId": "check_condition_api_conditions_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "The body of ``POST /api/conditions/check``: any JSON (a wrong shape is an answer).",
+                "properties": {
+                  "condition": {
+                    "title": "Condition"
+                  }
+                },
+                "required": [
+                  "condition"
+                ],
+                "title": "CheckRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Condition"
+      }
+    },
+    "/api/explain": {
+      "post": {
+        "description": "One line per rule of the condition, judged on the stock's newest day.\n\nThe whole history of that one stock is read (never trimmed: an EMA or RSI starts at the\nfirst row, so a shorter history would change its numbers).",
+        "operationId": "post_explain_api_explain_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Explain"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "Always 200: the API is up even when there is no data yet.",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/meta": {
+      "get": {
+        "description": "What the scanner page needs before the first scan; 503 until the cache exists.\n\nThe answer is remembered until ``cache_token()`` changes, so a request reads no file but the\ntoken's two small ones.",
+        "operationId": "meta_api_meta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Meta"
+      }
+    },
+    "/api/scan": {
+      "post": {
+        "description": "Run one scan. A plain ``def`` route: FastAPI runs it in its thread pool.\n\n422: the tree is invalid or has every rule switched off. 408: the scan hit the time limit.\n429: another scan is running (``Retry-After`` = ``API_BUSY_RETRY_SECONDS``).\n503: there is no cache yet.",
+        "operationId": "post_scan_api_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Scan"
+      }
+    },
+    "/api/scans": {
+      "get": {
+        "description": "The scans of the strategy library (each strategy's entry condition), ordered by file name.\n\nA broken file is skipped with a warning. ``last_count`` stays None until nightly results\nare stored (roadmap N-2b).",
+        "operationId": "get_scans_api_scans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedScan"
+                  },
+                  "title": "Response Get Scans Api Scans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Scans"
+      }
+    },
+    "/api/stocks/{symbol}": {
+      "get": {
+        "description": "The newest ``days`` bars of one stock, indicator lines aligned to them, and facts.\n\n404: unknown symbol. 422: odd symbol or ``days`` outside 1..``API_HISTORY_DAYS_MAX``.\n503: there is no cache yet.",
+        "operationId": "get_stock_api_stocks__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Stock"
+      }
+    }
+  }
+}
