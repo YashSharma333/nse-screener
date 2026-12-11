@@ -8,6 +8,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- web: the React app scaffold in `web/` (Vite, strict TypeScript, Tailwind v4, shadcn/ui, TanStack Query, React Router, Vitest, ESLint with jsx-a11y, Prettier), types generated from the committed `web/openapi.json` (`scripts/dump_openapi.py`, with a test that fails when it is stale), a typed `/api` client with `ApiError`, and a `web` CI job (Node 22: lint, typecheck, test, build).
 - docs: roadmap status after the API merge (N-3: API built, web app planned, not deployed).
 - api: a posted condition is limited to `API_CONDITION_NODES_MAX` (300) parts, counted before validation (422 on scan and explain, `ok: false` on check); every error answer is `{"detail": text}` and declared in OpenAPI (`ErrorResponse`), a bad `/api/conditions/check` body is `ok: false`, an unexpected error is a JSON 500; cold stock loads queue behind `API_STOCK_LOADS_MAX` (2); `/api/explain` no longer reads the detail indicator columns; the days default, symbol length and busy retry seconds move to settings (`API_STOCK_DAYS_DEFAULT`, `API_SYMBOL_MAX_LENGTH`, `API_BUSY_RETRY_SECONDS`).
 - api: the read-only JSON API as a whole (health, meta, scan, scans, catalog, conditions check, stock detail, explain) is documented in README and `docs/ARCHITECTURE.md` (endpoints, the read-only-cache rule, rule paths); run it with `uvicorn api.main:app --host 127.0.0.1 --port 8000`; a remembered stock is measured at about 1.5 MB (16 entries: about 24 MB).

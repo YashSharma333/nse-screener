@@ -183,6 +183,28 @@ ruff check . && ruff format --check .
 The suite runs offline on SQLite and temporary folders (coverage must stay at 70% or more). CI runs
 it on Python 3.11 and 3.12, plus a MySQL job.
 
+## Developing the web app
+
+The web app (React, Vite, TypeScript, Tailwind CSS, shadcn/ui) lives in `web/`. It calls the
+read-only API with relative `/api` URLs. The server never runs Node: the app is built elsewhere
+and only `web/dist` is served.
+
+```bash
+export PATH=$HOME/.local/node/bin:$PATH   # Node 22 (or use nvm)
+cd web && npm ci                          # install the exact pinned versions
+uvicorn api.main:app --host 127.0.0.1 --port 8000   # in another shell: the API
+npm run dev                               # http://localhost:5173, /api is proxied to port 8000
+npm run lint && npm run typecheck && npm test && npm run build
+```
+
+After the API changes (a route, a field), refresh the generated types from the repo root and
+commit both files; a test fails when `web/openapi.json` is out of date:
+
+```bash
+python -m scripts.dump_openapi            # writes web/openapi.json
+cd web && npm run types                   # writes web/src/api/schema.d.ts
+```
+
 ## Documentation
 
 | File | For |
