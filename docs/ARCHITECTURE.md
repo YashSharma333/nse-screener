@@ -57,7 +57,7 @@ NSE archives: Bhavcopy (two formats), PR bundles (market cap), EQUITY_L and SME_
   src/conditions/ (condition trees)  ->  src/strategies/ (StrategySpec, signals, risk, costs)
         |                                  -> backtest engine: not built yet
         v
-  ui/  Streamlit scanner page, read-only (to be replaced by FastAPI + Next.js, see ROADMAP)
+  ui/  Streamlit scanner page, read-only (to be replaced by FastAPI + React/Vite, see ROADMAP)
 ```
 
 Data flows one way. Readers (the UI, and later the API) read only the Parquet files and never open

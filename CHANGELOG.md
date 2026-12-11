@@ -12,6 +12,8 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - scan: `with_counts=True` gives, per series, the stocks passing each rule and group (`part_counts`) and the stocks trading on the day (`series_stocks`), in the same pass; `describe` shows group labels.
 - conditions: optional `label`, `note` and `enabled` fields on groups and rules (`CONDITION_TEXT_MAX`).
 - conditions: a switched-off rule or group (`enabled: false`) is skipped in every scan, "why it matched", strategy signal and backtest (`active_condition`); a scan reads only the rows the switched-on rules need.
+- docs: frontend design (React + Vite over FastAPI) and backend plan; decision 26 now picks
+  React + Vite instead of Next.js.
 - Time limit per scan on the scanner page (decision 27): `SCAN_TIME_LIMIT_SECONDS` (120 s, never
   below `SCAN_TIME_LIMIT_MIN_SECONDS` = 60), checked between batches. A stopped scan shows why and
   is never remembered; the CLI and scans over every day have no limit
@@ -31,6 +33,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors (#190).
 
 ### Changed
+- docs: decision 27 no longer says the page stops during the nightly job (decision 32).
 - Server (applied on 9 Dec 2026, decision 32): zram compressed swap with matching swap settings,
   MySQL buffer pool 128 MB to 64 MB, memory limits and a 10 s stop limit for the scanner page, lower
   CPU and disk priority for the nightly job, gzip in nginx. Database backed up first (#192).
