@@ -32,6 +32,15 @@ const api = vi.hoisted((): Api => ({
   stale: false,
   runResult: undefined,
 }))
+// react-query keeps `data` referentially stable, so the mocks do too
+const META = {
+  default_series: ['EQ'],
+  series: [
+    { code: 'EQ', label: 'Equity' },
+    { code: 'SM', label: 'SME' },
+  ],
+  value_columns_max: 2,
+}
 const checks = new WeakMap<object, unknown>()
 function stableCheck(lines: Array<{ path: string; text: string; on: boolean }>) {
   if (!checks.has(lines)) checks.set(lines, { ok: true, errors: [], lines })
@@ -48,16 +57,7 @@ vi.mock('@/api/hooks', () => ({
     isError: false,
     refetch: vi.fn(),
   }),
-  useMeta: () => ({
-    data: {
-      default_series: ['EQ'],
-      series: [
-        { code: 'EQ', label: 'Equity' },
-        { code: 'SM', label: 'SME' },
-      ],
-      value_columns_max: 2,
-    },
-  }),
+  useMeta: () => ({ data: META }),
   useHealth: () => ({ data: undefined }),
   // react-query keeps `data` referentially stable, so the mock does too
   useCheckLines: () => ({
@@ -83,6 +83,17 @@ vi.mock('@/api/useScan', async (orig) => {
         state,
         stale: api.stale,
       }
+    },
+  }
+})
+const filterCalls = vi.hoisted(() => ({ n: 0 }))
+vi.mock('@/model/universe', async (orig) => {
+  const real = await orig<typeof import('@/model/universe')>()
+  return {
+    ...real,
+    filterRows: (...a: Parameters<typeof real.filterRows>) => {
+      filterCalls.n += 1
+      return real.filterRows(...a)
     },
   }
 })
@@ -187,6 +198,7 @@ beforeEach(() => {
   run.mockReset()
   push.mockReset()
   downloadText.mockReset()
+  filterCalls.n = 0
 })
 
 function lastRunJson(): string {
@@ -368,7 +380,9 @@ describe('Screener results', () => {
       expect(screen.queryByRole('button', { name: 'ABB' })).not.toBeInTheDocument()
     })
     expect(screen.getByRole('button', { name: 'TCS' })).toBeInTheDocument()
-    expect(screen.getByTestId('where').textContent).toContain('search=tc')
+    await waitFor(() => {
+      expect(screen.getByTestId('where').textContent).toContain('search=tc')
+    })
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
     fetchSpy.mockRestore()
@@ -451,5 +465,39 @@ describe('Screener results', () => {
     renderAt(`/scan/${id}`)
     expect(screen.getByRole('columnheader', { name: /rsi_14/ })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: /vol/ })).not.toBeInTheDocument()
+  })
+
+  it('typing in the search does not refilter or resort the rows; the URL follows after a pause', async () => {
+    api.scan = {
+      phase: 'done',
+      elapsedSeconds: 8,
+      attempt: 1,
+      result: result({ rows: Array.from({ length: 3000 }, (_, i) => row(`S${String(i)}`)) }),
+    }
+    const id = seededMine()
+    renderAt(`/scan/${id}?series=EQ`)
+    const before = filterCalls.n
+    expect(before).toBeGreaterThan(0)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search symbol' }), 'S12')
+    expect(filterCalls.n).toBe(before)
+    expect(screen.getByTestId('where').textContent).not.toContain('search=')
+    await waitFor(() => {
+      expect(screen.getByTestId('where').textContent).toContain('search=S12')
+    })
+    // still the same filtered rows after the URL changed
+    expect(filterCalls.n).toBe(before)
+    await userEvent.click(screen.getByRole('button', { name: 'SM 0 / 383' }))
+    expect(filterCalls.n).toBe(before + 2) // one recompute: series rows and rows
+  })
+
+  it('drops a series code that has no chip once the series list is known', () => {
+    api.scan = { phase: 'done', elapsedSeconds: 8, attempt: 1, result: result() }
+    const id = seededMine()
+    renderAt(`/scan/${id}?series=XX`)
+    expect(screen.getByRole('button', { name: 'EQ 3 / 2,433' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: 'ABB' })).toBeInTheDocument()
   })
 })

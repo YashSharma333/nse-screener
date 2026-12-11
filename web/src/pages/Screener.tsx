@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatDay } from '@/format/dates'
 import { formatRupees } from '@/format/money'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useMessages } from '@/hooks/useMessages'
 import { csvFileName, downloadText } from '@/lib/download'
 import { toCsv } from '@/model/csv'
@@ -35,6 +36,8 @@ const STARTER: Node = {
     },
   ],
 }
+
+const SEARCH_URL_DELAY_MS = 250
 
 type Kind = 'new' | 'library' | 'mine'
 
@@ -81,17 +84,39 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   // Filters live in the URL (replace, so Back does not step through every keystroke).
   const url = useMemo(() => decodeState(params.toString()), [params])
   const defaultSeries = apiMeta.data?.default_series
-  const series = useMemo(
-    () => (url.series.length > 0 ? url.series : (defaultSeries ?? [])),
-    [url.series, defaultSeries],
+  const metaSeries = apiMeta.data?.series
+  const seriesKey = url.series.join(',')
+  const stockKeys = result ? Object.keys(result.series_stocks).join(',') : ''
+  // Depends on the content (keys), not on the array decodeState builds on every query change,
+  // so typing in the search never recomputes the 3,000-row filter and sort.
+  const series = useMemo(() => {
+    const wanted = seriesKey === '' ? [] : seriesKey.split(',')
+    // A code with no chip (?series=XX) is dropped once the series list is known.
+    const known =
+      metaSeries === undefined
+        ? null
+        : new Set([
+            ...metaSeries.map((c) => c.code),
+            ...(stockKeys === '' ? [] : stockKeys.split(',')),
+          ])
+    const kept = known === null ? wanted : wanted.filter((c) => known.has(c))
+    return kept.length > 0 ? kept : (defaultSeries ?? [])
+  }, [seriesKey, metaSeries, stockKeys, defaultSeries])
+  const setUrl = useCallback(
+    (patch: Partial<UrlState>) => {
+      const next = new URLSearchParams(encodeState({ ...url, ...patch }))
+      const run = params.get('run')
+      if (run !== null) next.set('run', run)
+      setParams(next, { replace: true })
+    },
+    [url, params, setParams],
   )
-  const setUrl = (patch: Partial<UrlState>) => {
-    const next = new URLSearchParams(encodeState({ ...url, ...patch }))
-    const run = params.get('run')
-    if (run !== null) next.set('run', run)
-    setParams(next, { replace: true })
-  }
   const [searchText, setSearchText] = useState(url.search)
+  // The URL follows the box after a pause; the box itself and the table use the local text.
+  const settledSearch = useDebouncedValue(searchText, SEARCH_URL_DELAY_MS)
+  useEffect(() => {
+    if (settledSearch !== url.search) setUrl({ search: settledSearch })
+  }, [settledSearch, url.search, setUrl])
   const [capText, setCapText] = useState(url.minCap === null ? '' : String(url.minCap))
   const [capError, setCapError] = useState<string | null>(null)
   const [sort, setSort] = useState<SortState | null>(() => parseSort(url.sort))
@@ -284,7 +309,6 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
                   value={searchText}
                   onChange={(e) => {
                     setSearchText(e.target.value)
-                    setUrl({ search: e.target.value })
                   }}
                 />
                 <ColumnMenu
