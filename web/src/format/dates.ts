@@ -10,3 +10,10 @@ export function formatDay(iso: unknown): string {
     return '—'
   return `${DAYS[date.getUTCDay()] ?? ''} ${String(d)} ${MONTHS[m - 1] ?? ''} ${String(y)}`
 }
+
+/** "2026-12-08" -> "8 Dec" (no weekday or year). "—" if invalid. */
+export function formatDayShort(iso: unknown): string {
+  const full = formatDay(iso)
+  if (full === '—') return full
+  return full.split(' ').slice(1, 3).join(' ')
+}

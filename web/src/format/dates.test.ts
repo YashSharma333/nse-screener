@@ -1,4 +1,4 @@
-import { formatDay } from './dates'
+import { formatDay, formatDayShort } from './dates'
 
 describe('formatDay', () => {
   // The brief's example says Mon, but 8 Dec 2026 is a Tuesday.
@@ -13,5 +13,17 @@ describe('formatDay', () => {
   })
   it('accepts a timestamp-style string by its date part', () => {
     expect(formatDay('2026-12-08T10:00:00')).toBe('Tue 8 Dec 2026')
+  })
+})
+
+describe('formatDayShort', () => {
+  it('formats day and month only', () => {
+    expect(formatDayShort('2026-12-08')).toBe('8 Dec')
+    expect(formatDayShort('2026-01-01T10:00:00')).toBe('1 Jan')
+  })
+  it('returns a dash for invalid input', () => {
+    for (const bad of ['garbage', '2026-02-31', '', undefined, null]) {
+      expect(formatDayShort(bad)).toBe('—')
+    }
   })
 })

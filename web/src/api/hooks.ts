@@ -1,6 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { apiGet } from './client'
-import type { CatalogResponse, HealthResponse, MetaResponse, SavedScan } from './types'
+import { apiGet, apiPost } from './client'
+import type {
+  CatalogResponse,
+  CheckResponse,
+  HealthResponse,
+  MetaResponse,
+  SavedScan,
+} from './types'
 
 const FIVE_MINUTES = 5 * 60 * 1000
 const ONE_MINUTE = 60 * 1000
@@ -34,6 +40,17 @@ export function useCatalog() {
   return useQuery({
     queryKey: ['catalog'],
     queryFn: ({ signal }) => apiGet<CatalogResponse>('/api/catalog', { signal }),
+    staleTime: FIVE_MINUTES,
+  })
+}
+
+/** The plain-English rule lines of a condition (POST /api/conditions/check); runs only when `enabled`. */
+export function useCheckLines(condition: unknown, enabled: boolean) {
+  return useQuery({
+    queryKey: ['check-lines', JSON.stringify(condition)],
+    queryFn: ({ signal }) =>
+      apiPost<CheckResponse>('/api/conditions/check', { condition }, { signal }),
+    enabled,
     staleTime: FIVE_MINUTES,
   })
 }
