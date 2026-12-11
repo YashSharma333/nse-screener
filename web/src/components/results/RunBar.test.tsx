@@ -46,4 +46,38 @@ describe('RunBar', () => {
     expect(run).toBeDisabled()
     expect(run).toHaveAttribute('title', 'Fix the rules first')
   })
+
+  it('shows disabledReason as visible text linked to Run', () => {
+    render(<RunBar {...base} disabledReason="Fix the rules first" />)
+    const run = screen.getByRole('button', { name: 'Run' })
+    const reason = screen.getByText('Fix the rules first')
+    expect(reason).toBeVisible()
+    expect(run).toHaveAttribute('aria-describedby', reason.id)
+  })
+
+  it('moves focus to Cancel when a run starts and back to Run when it ends', () => {
+    const { rerender } = render(<RunBar {...base} />)
+    screen.getByRole('button', { name: 'Run' }).focus()
+    rerender(<RunBar {...base} phase="running" attempt={1} />)
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    rerender(<RunBar {...base} phase="done" attempt={1} />)
+    expect(screen.getByRole('button', { name: 'Run' })).toHaveFocus()
+  })
+
+  it('does not take focus back if focus was elsewhere when the run ended', () => {
+    const { rerender } = render(
+      <div>
+        <button>Other</button>
+        <RunBar {...base} phase="running" attempt={1} />
+      </div>,
+    )
+    screen.getByRole('button', { name: 'Other' }).focus()
+    rerender(
+      <div>
+        <button>Other</button>
+        <RunBar {...base} phase="done" attempt={1} />
+      </div>,
+    )
+    expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus()
+  })
 })

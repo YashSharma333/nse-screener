@@ -2,11 +2,13 @@ import { render, screen } from '@testing-library/react'
 import { ZeroExplanation } from './ZeroExplanation'
 
 describe('ZeroExplanation', () => {
-  it('shows the headline as plain text in a status box', () => {
+  it('shows the headline as plain text in a labelled region', () => {
     const headline =
       'No SM stocks match. "<img src=x onerror=alert(1)>" is passed by 0 of 3 SM stocks.'
     const { container } = render(<ZeroExplanation explanation={{ headline, blockers: [] }} />)
-    expect(screen.getByRole('status')).toHaveTextContent(headline)
+    expect(screen.getByRole('region', { name: 'Why there are no matches' })).toHaveTextContent(
+      headline,
+    )
     expect(container.querySelector('img')).toBeNull()
   })
 
