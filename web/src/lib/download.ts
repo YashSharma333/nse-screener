@@ -7,7 +7,7 @@ export function jsonFileName(name: string): string {
   return `${slug === '' ? 'scan' : slug}.json`
 }
 
-/** Saves text as a file through a temporary link; the object URL is revoked straight after. */
+/** Saves text as a file through a temporary link; the object URL is revoked right after the click is handled. */
 export function downloadText(fileName: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
   const link = document.createElement('a')
@@ -16,5 +16,8 @@ export function downloadText(fileName: string, text: string): void {
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  // some browsers start the download after click() returns, so release the URL a moment later
+  setTimeout(() => {
+    URL.revokeObjectURL(url)
+  }, 0)
 }
