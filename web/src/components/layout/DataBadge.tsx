@@ -3,7 +3,16 @@ import { formatDay } from '@/format/dates'
 import { cn } from '@/lib/utils'
 
 export function DataBadge() {
-  const { data } = useHealth()
+  const { data, isError } = useHealth()
+  if (!data && isError)
+    return (
+      <span
+        data-testid="data-badge"
+        className="text-sm font-medium text-amber-700 dark:text-amber-400"
+      >
+        Data status unavailable
+      </span>
+    )
   if (!data)
     return (
       <span data-testid="data-badge" className="text-sm text-muted-foreground">

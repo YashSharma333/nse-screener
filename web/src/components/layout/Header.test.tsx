@@ -5,10 +5,14 @@ import { Header } from './Header'
 
 const health = vi.hoisted(() => ({
   data: undefined as { ok: boolean; stale: boolean; data_date: string | null } | undefined,
+  isError: false,
 }))
-vi.mock('@/api/hooks', () => ({ useHealth: () => ({ data: health.data }) }))
+vi.mock('@/api/hooks', () => ({
+  useHealth: () => ({ data: health.data, isError: health.isError }),
+}))
 
 beforeEach(() => {
+  health.isError = false
   localStorage.clear()
   document.documentElement.classList.remove('dark')
 })
@@ -25,6 +29,14 @@ describe('Header data badge', () => {
     render(<Header />)
     expect(screen.getByTestId('data-badge')).toHaveClass('text-amber-700')
     expect(screen.getByText(/stale/)).toBeInTheDocument()
+  })
+  it('says the status is unavailable, in amber, when the health call fails', () => {
+    health.data = undefined
+    health.isError = true
+    render(<Header />)
+    expect(screen.getByText('Data status unavailable')).toBeInTheDocument()
+    expect(screen.getByTestId('data-badge')).toHaveClass('text-amber-700')
+    expect(screen.queryByText(/Checking data/)).toBeNull()
   })
   it('turns red when there is no data yet', () => {
     health.data = { ok: false, stale: false, data_date: null }
