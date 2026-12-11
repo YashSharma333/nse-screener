@@ -1,0 +1,320 @@
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import type { ScanRow } from '@/api/types'
+import { formatChange } from '@/format/percent'
+import { formatCrore } from '@/format/money'
+import { cn } from '@/lib/utils'
+
+export interface SortState {
+  id: string
+  desc: boolean
+}
+
+export interface ResultsTableProps {
+  /** Already filtered by the caller (series and market cap). */
+  rows: ScanRow[]
+  /** The value columns the user chose to show. */
+  valueColumns: string[]
+  totalValueColumns?: string[]
+  sort: SortState | null
+  onSortChange: (next: SortState | null) => void
+  onOpenStock: (symbol: string) => void
+  /** Symbol search; applied here, deferred, so typing stays smooth. */
+  search: string
+  /** Content of the hover popover for a symbol; nothing is shown without it. */
+  hoverSlot?: (symbol: string) => ReactNode
+}
+
+/** Column ids: symbol, series, close, change_1d, market_cap; value columns use their own name. */
+const ROW_HEIGHT = 40
+const OVERSCAN = 6
+const HOVER_DELAY_MS = 300
+/** jsdom has no layout; the virtualizer renders this window until it can measure the element. */
+const INITIAL_RECT = { width: 800, height: 400 }
+
+type Cell = number | string | null
+
+function cellOf(row: ScanRow, id: string): Cell {
+  switch (id) {
+    case 'symbol':
+      return row.symbol
+    case 'series':
+      return row.series
+    case 'close':
+      return row.close
+    case 'change_1d':
+      return row.change_1d
+    case 'market_cap':
+      return row.market_cap_crore
+    default:
+      return row.values[id] ?? null
+  }
+}
+
+/** Stable sort, missing numbers always last (also when descending). */
+export function sortRows(rows: ScanRow[], sort: SortState | null): ScanRow[] {
+  if (sort === null) return rows
+  const dir = sort.desc ? -1 : 1
+  return [...rows].sort((a, b) => {
+    const x = cellOf(a, sort.id)
+    const y = cellOf(b, sort.id)
+    if (x === null && y === null) return 0
+    if (x === null) return 1
+    if (y === null) return -1
+    if (x === y) return 0
+    return (x < y ? -1 : 1) * dir
+  })
+}
+
+function formatPlain(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return '—'
+  return n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+}
+
+const TONE_CLASS = {
+  up: 'text-emerald-700 dark:text-emerald-400',
+  down: 'text-red-700 dark:text-red-400',
+  flat: 'text-muted-foreground',
+  none: 'text-muted-foreground',
+} as const
+
+// Core only: the rows arrive sorted and filtered, the table lays out columns and cells.
+const features = tableFeatures({})
+const helper = createColumnHelper<typeof features, ScanRow>()
+const NUMERIC = new Set(['close', 'change_1d', 'market_cap'])
+
+function ariaSort(sort: SortState | null, id: string): 'ascending' | 'descending' | 'none' {
+  if (sort === null || sort.id !== id) return 'none'
+  return sort.desc ? 'descending' : 'ascending'
+}
+
+function nextSort(sort: SortState | null, id: string): SortState | null {
+  if (sort === null || sort.id !== id) return { id, desc: false }
+  return sort.desc ? null : { id, desc: true }
+}
+
+interface Hover {
+  symbol: string
+  x: number
+  y: number
+}
+
+export function ResultsTable({
+  rows,
+  valueColumns,
+  sort,
+  onSortChange,
+  onOpenStock,
+  search,
+  hoverSlot,
+}: ResultsTableProps) {
+  // Sorted on (rows, sort) only; the search then filters the sorted array.
+  const sorted = useMemo(() => sortRows(rows, sort), [rows, sort])
+  const deferredSearch = useDeferredValue(search)
+  const visible = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase()
+    return q === '' ? sorted : sorted.filter((r) => r.symbol.toLowerCase().includes(q))
+  }, [sorted, deferredSearch])
+
+  const [hover, setHover] = useState<Hover | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const cancelTimer = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = null
+  }, [])
+  const startHover = useCallback(
+    (symbol: string, el: HTMLElement) => {
+      cancelTimer()
+      timer.current = setTimeout(() => {
+        const box = el.getBoundingClientRect()
+        setHover({ symbol, x: box.left, y: box.bottom + 4 })
+      }, HOVER_DELAY_MS)
+    },
+    [cancelTimer],
+  )
+  const endHover = useCallback(() => {
+    cancelTimer()
+    setHover(null)
+  }, [cancelTimer])
+  // Never leave a timer running after unmount.
+  useEffect(() => cancelTimer, [cancelTimer])
+
+  const columns = useMemo(() => {
+    const value = valueColumns.map((id) =>
+      helper.accessor((r) => r.values[id] ?? null, {
+        id,
+        header: id,
+        cell: (c) => formatPlain(c.getValue()),
+      }),
+    )
+    return helper.columns([
+      helper.accessor('symbol', {
+        id: 'symbol',
+        header: 'Symbol',
+        cell: (c) => (
+          <button
+            type="button"
+            tabIndex={0}
+            className="rounded font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            onMouseEnter={(e) => {
+              startHover(c.getValue(), e.currentTarget)
+            }}
+            onMouseLeave={endHover}
+            onFocus={(e) => {
+              startHover(c.getValue(), e.currentTarget)
+            }}
+            onBlur={endHover}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') endHover()
+            }}
+          >
+            {c.getValue()}
+          </button>
+        ),
+      }),
+      helper.accessor('series', { id: 'series', header: 'Series' }),
+      helper.accessor('close', {
+        id: 'close',
+        header: 'Close',
+        cell: (c) => formatPlain(c.getValue()),
+      }),
+      helper.accessor('change_1d', {
+        id: 'change_1d',
+        header: '% Change',
+        cell: (c) => {
+          const { text, tone } = formatChange(c.getValue())
+          return <span className={TONE_CLASS[tone]}>{text}</span>
+        },
+      }),
+      helper.accessor('market_cap_crore', {
+        id: 'market_cap',
+        header: 'Market cap',
+        cell: (c) => formatCrore(c.getValue()),
+      }),
+      ...value,
+    ])
+  }, [valueColumns, startHover, endHover])
+
+  // Rows are already sorted here, so the table only lays out columns.
+  const table = useTable({ features, columns, data: visible })
+  const tableRows = table.getRowModel().rows
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // TanStack Virtual returns unmemoisable functions; the compiler rule only skips this component.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: tableRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: OVERSCAN,
+    initialRect: INITIAL_RECT,
+  })
+  const items = virtualizer.getVirtualItems()
+  const first = items[0]
+  const last = items[items.length - 1]
+  const padTop = first?.start ?? 0
+  const padBottom = last === undefined ? 0 : virtualizer.getTotalSize() - last.end
+  const colCount = columns.length
+
+  return (
+    <div className="relative">
+      <div ref={scrollRef} className="max-h-[32rem] overflow-auto rounded-lg border">
+        <table role="table" className="w-full text-sm" aria-rowcount={tableRows.length + 1}>
+          <thead className="sticky top-0 z-10 bg-muted">
+            {table.getHeaderGroups().map((group) => (
+              <tr key={group.id} aria-rowindex={1}>
+                {group.headers.map((header) => {
+                  const id = header.column.id
+                  const numeric = NUMERIC.has(id) || valueColumns.includes(id)
+                  const state = ariaSort(sort, id)
+                  return (
+                    <th
+                      key={header.id}
+                      scope="col"
+                      aria-sort={state}
+                      className={cn('px-3 py-2 font-medium', numeric ? 'text-right' : 'text-left')}
+                    >
+                      <button
+                        type="button"
+                        className="rounded px-1 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                        onClick={() => {
+                          onSortChange(nextSort(sort, id))
+                        }}
+                      >
+                        <table.FlexRender header={header} />
+                        <span aria-hidden="true">
+                          {state === 'ascending' ? ' ▲' : state === 'descending' ? ' ▼' : ''}
+                        </span>
+                      </button>
+                    </th>
+                  )
+                })}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {padTop > 0 && (
+              <tr aria-hidden="true" style={{ height: padTop }}>
+                <td colSpan={colCount} />
+              </tr>
+            )}
+            {items.map((item) => {
+              const row = tableRows[item.index]
+              if (row === undefined) return null
+              const symbol = row.original.symbol
+              return (
+                // The symbol button inside is the keyboard path; the click here is the pointer path.
+                <tr
+                  key={row.id}
+                  aria-rowindex={item.index + 2}
+                  style={{ height: ROW_HEIGHT }}
+                  className="cursor-pointer border-t hover:bg-muted/50"
+                  onClick={() => {
+                    onOpenStock(symbol)
+                  }}
+                >
+                  {row.getAllCells().map((cell) => {
+                    const numeric =
+                      NUMERIC.has(cell.column.id) || valueColumns.includes(cell.column.id)
+                    return (
+                      <td
+                        key={cell.id}
+                        className={cn('px-3', numeric ? 'text-right tabular-nums' : 'text-left')}
+                      >
+                        <table.FlexRender cell={cell} />
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+            {padBottom > 0 && (
+              <tr aria-hidden="true" style={{ height: padBottom }}>
+                <td colSpan={colCount} />
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {hover !== null && hoverSlot !== undefined && (
+        <div
+          role="tooltip"
+          className="fixed z-50 rounded-lg border bg-popover p-2 shadow-md"
+          style={{ left: hover.x, top: hover.y }}
+        >
+          {hoverSlot(hover.symbol)}
+        </div>
+      )}
+    </div>
+  )
+}
