@@ -226,6 +226,9 @@ export function ResultsTable({
   const padBottom = last === undefined ? 0 : virtualizer.getTotalSize() - last.end
   const colCount = columns.length
 
+  if (visible.length === 0 && deferredSearch.trim() !== '') {
+    return <p className="text-sm">{`No symbol matches "${deferredSearch.trim()}".`}</p>
+  }
   return (
     <div className="relative">
       <div ref={scrollRef} className="max-h-[32rem] overflow-auto rounded-lg border">

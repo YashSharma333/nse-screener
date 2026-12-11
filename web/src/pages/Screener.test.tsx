@@ -18,7 +18,8 @@ beforeAll(() => {
 
 interface Api {
   library: unknown[]
-  libraryState: 'ok' | 'pending'
+  libraryState: 'ok' | 'pending' | 'error'
+  metaReady: boolean
   lines: undefined | Array<{ path: string; text: string; on: boolean }>
   scan: unknown
   stale: boolean
@@ -27,6 +28,7 @@ interface Api {
 const api = vi.hoisted((): Api => ({
   library: [],
   libraryState: 'ok',
+  metaReady: true,
   lines: undefined,
   scan: { phase: 'idle', elapsedSeconds: 0, attempt: 0 },
   stale: false,
@@ -54,10 +56,10 @@ vi.mock('@/api/hooks', () => ({
   useScans: () => ({
     data: api.library,
     isPending: api.libraryState === 'pending',
-    isError: false,
+    isError: api.libraryState === 'error',
     refetch: vi.fn(),
   }),
-  useMeta: () => ({ data: META }),
+  useMeta: () => ({ data: api.metaReady ? META : undefined }),
   useHealth: () => ({ data: undefined }),
   // react-query keeps `data` referentially stable, so the mock does too
   useCheckLines: () => ({
@@ -191,6 +193,7 @@ beforeEach(() => {
   __resetForTests()
   api.library = []
   api.libraryState = 'ok'
+  api.metaReady = true
   api.lines = undefined
   api.scan = { phase: 'idle', elapsedSeconds: 0, attempt: 0 }
   api.stale = false
@@ -499,5 +502,43 @@ describe('Screener results', () => {
       'true',
     )
     expect(screen.getByRole('button', { name: 'ABB' })).toBeInTheDocument()
+  })
+
+  it('names the minimum market cap when it alone empties the table', () => {
+    api.scan = { phase: 'done', elapsedSeconds: 8, attempt: 1, result: result() }
+    const id = seededMine()
+    renderAt(`/scan/${id}?minCap=1000`)
+    expect(
+      screen.getByText('Minimum market cap ₹1,000 cr removed 3 of 3 EQ matches.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+  it('does not flash the no-series or zero text before the series list has loaded', () => {
+    api.scan = { phase: 'done', elapsedSeconds: 8, attempt: 1, result: result() }
+    api.metaReady = false
+    const id = seededMine()
+    renderAt(`/scan/${id}?run=1`)
+    expect(screen.queryByText('Choose at least one series.')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('region', { name: 'Why there are no matches' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Loading series…')).toBeInTheDocument()
+  })
+})
+
+describe('Screener headings', () => {
+  it.each([
+    ['loading', () => (api.libraryState = 'pending'), '/scan/lib-1'],
+    ['library error', () => (api.libraryState = 'error'), '/scan/lib-1'],
+    ['not found', () => undefined, '/scan/nope'],
+    [
+      'cannot be opened',
+      () => (api.library = [{ ...lib('lib-1', 'Bad'), condition: { type: 'nope' } }]),
+      '/scan/lib-1',
+    ],
+  ])('has exactly one h1 while %s', (_name, setup, path) => {
+    setup()
+    renderAt(path)
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   })
 })

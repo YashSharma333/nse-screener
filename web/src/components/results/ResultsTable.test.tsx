@@ -207,4 +207,10 @@ describe('ResultsTable', () => {
     )
     expect(symbols()).toEqual(['SYM1', 'SYM2'])
   })
+
+  it('says so when the search matches no symbol, with the text as plain text', () => {
+    render(<ResultsTable {...props({ search: '<b>zz</b>' })} />)
+    expect(screen.getByText('No symbol matches "<b>zz</b>".')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
 })

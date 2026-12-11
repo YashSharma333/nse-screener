@@ -223,6 +223,7 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   }
 
   const dim = stale && state.phase !== 'running'
+  const metaReady = apiMeta.data !== undefined
   const noSeries = result !== undefined && series.length === 0
 
   return (
@@ -290,10 +291,14 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
       {result && (
         <section aria-label="Results" className={dim ? 'grid gap-3 opacity-60' : 'grid gap-3'}>
           {dim && <p className="text-sm font-medium">Data updated. Run again.</p>}
-          <p className="text-sm font-medium">
-            {`${formatRupees(rows.length)} ${rows.length === 1 ? 'match' : 'matches'} · ${formatRupees(result.stocks_scanned)} stocks scanned · ${result.seconds.toFixed(1)} s · ${formatDay(result.day)}`}
-          </p>
-          {seriesRows.length === 0 && explanation !== null ? (
+          {metaReady && (
+            <p className="text-sm font-medium">
+              {`${formatRupees(rows.length)} ${rows.length === 1 ? 'match' : 'matches'} · ${formatRupees(result.stocks_scanned)} stocks scanned · ${result.seconds.toFixed(1)} s · ${formatDay(result.day)}`}
+            </p>
+          )}
+          {!metaReady ? (
+            <p className="text-sm text-muted-foreground">Loading series…</p>
+          ) : seriesRows.length === 0 && explanation !== null ? (
             <ZeroExplanation explanation={explanation} />
           ) : seriesRows.length === 0 ? (
             <p className="text-sm">
@@ -322,7 +327,9 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
                 </Button>
               </div>
               {rows.length === 0 ? (
-                <p className="text-sm">No stocks pass the market cap filter.</p>
+                <p className="text-sm">
+                  {`Minimum market cap ₹${(url.minCap ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} cr removed ${formatRupees(seriesRows.length)} of ${formatRupees(seriesRows.length)} ${series.join(', ')} matches.`}
+                </p>
               ) : (
                 <ResultsTable
                   rows={rows}
@@ -346,8 +353,14 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   )
 }
 
-function Message({ text }: { text: string }) {
-  return <p className="text-sm">{text}</p>
+/** A page state with no scan yet; it still carries the page's single h1. */
+function Message({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="grid gap-2">
+      <h1 className="text-xl font-semibold">{title}</h1>
+      <p className="text-sm">{text}</p>
+    </div>
+  )
 }
 
 function NotFoundScan() {
@@ -419,27 +432,31 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
 
   if (isMine && !mineScan) return <NotFoundScan />
   if (!isMine && id !== 'new') {
-    if (library.isPending) return <Message text="Loading scan…" />
+    if (library.isPending) return <Message title="Scan" text="Loading scan…" />
     if (library.isError) {
       return (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-          <p>The scan could not be loaded.</p>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              void library.refetch()
-            }}
-          >
-            Retry
-          </Button>
+        <div className="grid gap-2">
+          <h1 className="text-xl font-semibold">Scan</h1>
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            <p>The scan could not be loaded.</p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void library.refetch()
+              }}
+            >
+              Retry
+            </Button>
+          </div>
         </div>
       )
     }
     if (!libScan) return <NotFoundScan />
   }
-  if (unreadable) return <Message text="This scan cannot be opened by this page." />
-  if (tree === null || meta === null) return <Message text="Loading scan…" />
+  if (unreadable)
+    return <Message title="Scan cannot be opened" text="This scan cannot be opened by this page." />
+  if (tree === null || meta === null) return <Message title="Scan" text="Loading scan…" />
   return (
     <Workspace
       tree={tree}
