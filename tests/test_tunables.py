@@ -126,3 +126,8 @@ def test_crosscheck_tolerance_comes_from_settings(
     monkeypatch.setattr(settings, "CROSSCHECK_TOLERANCE_PCT", 1.0)
     assert print_summary(report) is False
     capsys.readouterr()
+
+
+def test_condition_text_max_limits_labels_and_notes() -> None:
+    """CONDITION_TEXT_MAX is the longest label or note a rule or group may carry."""
+    assert settings.CONDITION_TEXT_MAX == 200

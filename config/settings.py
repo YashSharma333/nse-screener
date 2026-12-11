@@ -55,6 +55,12 @@ CACHE_BATCH_ROWS: int = 40_000
 SCAN_HISTORY_TOLERANCE: float = 1e-10
 
 # ---------------------------------------------------------------------------
+# Conditions
+# ---------------------------------------------------------------------------
+# Longest label or note (characters) a rule or group in a condition tree may carry.
+CONDITION_TEXT_MAX: int = 200
+
+# ---------------------------------------------------------------------------
 # Scanner page (ui/Dashboard.py)
 # ---------------------------------------------------------------------------
 # How many different scans the page remembers (each result is small: the matching rows only).

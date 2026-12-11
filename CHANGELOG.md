@@ -8,6 +8,10 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- scan: `explain_tree` explains a condition by path (on, passed, both sides), switch-aware; two library strategies get an entry group `label`.
+- scan: `with_counts=True` gives, per series, the stocks passing each rule and group (`part_counts`) and the stocks trading on the day (`series_stocks`), in the same pass; `describe` shows group labels.
+- conditions: optional `label`, `note` and `enabled` fields on groups and rules (`CONDITION_TEXT_MAX`).
+- conditions: a switched-off rule or group (`enabled: false`) is skipped in every scan, "why it matched", strategy signal and backtest (`active_condition`); a scan reads only the rows the switched-on rules need.
 - docs: frontend design (React + Vite over FastAPI) and backend plan; decision 26 now picks
   React + Vite instead of Next.js.
 - Time limit per scan on the scanner page (decision 27): `SCAN_TIME_LIMIT_SECONDS` (120 s, never

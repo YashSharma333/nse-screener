@@ -35,10 +35,12 @@ import pandas as pd
 
 from config import settings
 from src.computation import cache_reader
-from src.conditions.describe import describe, top_level_parts, uses_index
+from src.conditions.active import active_condition, is_on
+from src.conditions.describe import describe, describe_line, top_level_parts, uses_index
 from src.conditions.evaluate import evaluate, evaluate_number
 from src.conditions.history import rows_needed
-from src.conditions.nodes import CompareNode, Node
+from src.conditions.nodes import CompareNode, ConditionError, Node
+from src.conditions.paths import true_false_paths
 
 
 @dataclass
@@ -50,6 +52,9 @@ class ScanResult:
     seconds: float = 0.0
     day: date | None = None
     value_columns: list[str] = field(default_factory=list)
+    # Filled only by ``scan(..., with_counts=True)`` on a one-day scan; {} otherwise.
+    part_counts: dict[str, dict[str, int]] = field(default_factory=dict)
+    series_stocks: dict[str, int] = field(default_factory=dict)
 
 
 class ScanTimeLimitError(Exception):
@@ -74,6 +79,7 @@ def scan(
     values: Mapping[str, Node] | None = None,
     benchmarks: pd.DataFrame | None = None,
     time_limit_seconds: float | None = None,
+    with_counts: bool = False,
 ) -> ScanResult:
     """Rows where ``condition`` is true, read and evaluated one batch of whole stocks at a time.
 
@@ -82,18 +88,31 @@ def scan(
     same batch, so they cost no extra read. Empty rows when the cache is missing.
     ``time_limit_seconds``: stop with ``ScanTimeLimitError`` when a new batch would start after
     this many seconds (None: no limit). A scan whose last batch ends late still returns.
+    ``with_counts`` (needs ``on_day``): also fill ``ScanResult.series_stocks`` (the stocks of each
+    series with a row on ``on_day``) and ``ScanResult.part_counts`` (per path of ``paths.py``,
+    the stocks of each series passing that part on its own, with its off children dropped; parts
+    that are off, below an off group or left empty are absent). The counts are added up inside
+    the same pass and share the batch's ``memo``, so they cost no extra read and only small
+    integer dicts stay in memory.
     """
     started = time.perf_counter()
-    values = dict(values or {})
+    # Switched-off parts are pruned once here, so they are not read (rows_needed) either;
+    # evaluate and evaluate_number prune again, which costs nothing when there is nothing to prune.
+    values = {name: active_condition(part) for name, part in (values or {}).items()}
+    active = active_condition(condition)
     if benchmarks is None and (
-        uses_index(condition) or any(uses_index(part) for part in values.values())
+        uses_index(active) or any(uses_index(part) for part in values.values())
     ):
         benchmarks = cache_reader.read_benchmarks()
     saved = set(cache_reader.saved_columns())
     columns = [name for name in settings.CACHE_BASE_COLUMNS if name in saved]
     # A one-day scan reads only the recent rows its longest look-back needs (history.py).
-    last_rows = None if on_day is None else rows_needed_for([condition, *values.values()])
+    last_rows = None if on_day is None else rows_needed_for([active, *values.values()])
 
+    counting = with_counts and on_day is not None
+    counted = _counted_parts(condition) if counting else {}
+    series_stocks: dict[str, int] = {}
+    part_counts: dict[str, dict[str, int]] = {path: {} for path in counted}
     hits: list[pd.DataFrame] = []
     stocks = 0
     batches = cache_reader.iter_stock_batches(columns=columns, until=on_day, last_rows=last_rows)
@@ -105,7 +124,17 @@ def scan(
             raise ScanTimeLimitError(time_limit_seconds, elapsed, stocks)
         stocks += batch["symbol"].nunique()
         memo: dict[str, pd.Series] = {}  # parts shared by the condition and the value columns
-        mask = evaluate(condition, batch, benchmarks, memo)
+        mask = evaluate(active, batch, benchmarks, memo)
+        if counting:
+            day_rows = batch.loc[batch["date"] == on_day]
+            _add(series_stocks, day_rows.groupby("series")["symbol"].nunique())
+            for path, part in counted.items():
+                # The root is the scan's own mask. The other parts are evaluated on the whole
+                # batch and masked to the day afterwards (not cut to the day first): their
+                # look-backs need the earlier rows, and this is the same evaluate as the scan.
+                passed = mask if path == "" else evaluate(part, batch, benchmarks, memo)
+                per_series = passed[day_rows.index].groupby(day_rows["series"]).sum()
+                _add(part_counts[path], per_series)
         if on_day is not None:
             mask &= batch["date"] == on_day
         if not mask.any():
@@ -124,7 +153,35 @@ def scan(
         seconds=time.perf_counter() - started,
         day=on_day,
         value_columns=list(values),
+        series_stocks=series_stocks,
+        part_counts=part_counts,
     )
+
+
+def _counted_parts(condition: Node) -> dict[str, Node]:
+    """The parts to count, as ``{path: part without its off children}``.
+
+    Left out: switched-off parts, everything below a switched-off group, and a part that cannot
+    be pruned (every child off), so counting never crashes the scan.
+    """
+    counted: dict[str, Node] = {}
+    off_paths: list[str] = []
+    for path, part in true_false_paths(condition):
+        below_off = any(path.startswith(f"{off}.") for off in off_paths)
+        if not is_on(part) or below_off:
+            off_paths.append(path)
+            continue
+        try:
+            counted[path] = active_condition(part)
+        except ConditionError:
+            off_paths.append(path)  # nothing left of this part, so nothing below it counts
+    return counted
+
+
+def _add(total: dict[str, int], per_series: pd.Series) -> None:
+    """Add one batch's per-series counts to the running totals."""
+    for series, number in per_series.items():
+        total[str(series)] = total.get(str(series), 0) + int(number)
 
 
 def rows_needed_for(parts: list[Node]) -> int | None:
@@ -168,6 +225,53 @@ def explain(
             line["right"] = _last(evaluate_number(part.right, history, benchmarks))
         lines.append(line)
     return lines
+
+
+def explain_tree(
+    condition: Node, history: pd.DataFrame, benchmarks: pd.DataFrame | None = None
+) -> list[dict[str, Any]]:
+    """For the LAST row of one stock's ``history``: one line per true/false part (see
+    ``true_false_paths``), switched-off parts included, in the same order.
+
+    A line is ``{path, text, on, passed, left, right}``. ``on`` is True when the part and all
+    its parents are switched on and (for a group) something is left after pruning. ``passed``
+    judges the part on its own (its parents are not applied) and is None when it is off or
+    there is no history. ``left``/``right`` are the compare's two sides (None for groups, off
+    parts, and a side that has no value).
+    """
+    if benchmarks is None and uses_index(condition):
+        benchmarks = cache_reader.read_benchmarks()
+    if not history.empty:
+        history = history.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
+    on_by_path: dict[str, bool] = {}
+    lines = []
+    for path, part in true_false_paths(condition):
+        parent_on = on_by_path[path.rpartition(".")[0]] if path else True
+        active = _active_or_none(part) if parent_on else None
+        on_by_path[path] = active is not None
+        line: dict[str, Any] = {
+            "path": path,
+            "text": describe_line(part),
+            "on": active is not None,
+            "passed": None,
+            "left": None,
+            "right": None,
+        }
+        if active is not None and not history.empty:
+            line["passed"] = bool(evaluate(active, history, benchmarks).iloc[-1])
+            if isinstance(active, CompareNode):
+                line["left"] = _last(evaluate_number(active.left, history, benchmarks))
+                line["right"] = _last(evaluate_number(active.right, history, benchmarks))
+        lines.append(line)
+    return lines
+
+
+def _active_or_none(part: Node) -> Node | None:
+    """The part without its switched-off children, or None when nothing is left of it."""
+    try:
+        return active_condition(part)
+    except ConditionError:
+        return None
 
 
 def _last(series: pd.Series) -> float | None:

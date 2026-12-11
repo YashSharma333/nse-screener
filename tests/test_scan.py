@@ -22,7 +22,7 @@ from src.computation import cache_reader
 from src.computation.indicators.resolver import ind
 from src.conditions import evaluate, parse_condition
 from src.conditions.describe import describe, iter_parts, top_level_parts, uses_index
-from src.conditions.scan import ScanTimeLimitError, explain, scan, value_parts
+from src.conditions.scan import ScanTimeLimitError, explain, explain_tree, scan, value_parts
 
 SYMBOLS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
 DAYS = list(pd.bdate_range("2025-01-01", periods=80).date)
@@ -373,3 +373,176 @@ def test_describe_crossings_and_functions() -> None:
 def test_latest_day_comes_from_the_meta_file(cache) -> None:
     assert cache_reader.latest_day() == DAYS[-1]
     assert isinstance(cache_reader.latest_day(), date)
+
+
+def test_scan_reads_no_more_rows_than_the_switched_on_rules_need(
+    cache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A switched-off sma(200) rule must not make the one-day scan read 200 rows per stock."""
+    close_positive = {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "number", "value": 0},
+    }
+    off_sma = {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "indicator", "name": "sma", "params": {"length": 200}},
+        "enabled": False,
+    }
+    tree = parse_condition({"type": "group", "mode": "all", "children": [close_positive, off_sma]})
+    asked: list[int | None] = []
+    real = cache_reader.iter_stock_batches
+
+    def spy(**kwargs):
+        asked.append(kwargs["last_rows"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(cache_reader, "iter_stock_batches", spy)
+
+    result = scan(tree, on_day=DAYS[-1])
+
+    assert asked == [1]
+    assert result.stocks_scanned == len(SYMBOLS)
+    assert len(result.rows) == len(SYMBOLS)  # close > 0 holds for every stock
+
+
+# ---------------------------------------------------------------------------
+# explain_tree (by path, switch-aware)
+# ---------------------------------------------------------------------------
+def _close_over(value: float, **extra: object) -> dict:
+    return {
+        "type": "compare",
+        "op": ">",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "number", "value": value},
+        **extra,
+    }
+
+
+def _group(mode: str, *children: dict, **extra: object) -> dict:
+    return {"type": "group", "mode": mode, "children": list(children), **extra}
+
+
+def test_explain_tree_paths_and_values(cache) -> None:
+    tree = parse_condition(
+        _group(
+            "all",
+            _close_over(1),
+            _close_over(1e9, enabled=False),
+            _group("any", _close_over(1e9), _close_over(0)),
+        )
+    )
+    history = cache[cache["symbol"] == "AAA"]
+
+    lines = explain_tree(tree, history)
+
+    assert [line["path"] for line in lines] == ["", "0", "1", "2", "2.0", "2.1"]
+    assert all(set(line) == {"path", "text", "on", "passed", "left", "right"} for line in lines)
+    assert [line["passed"] for line in lines] == [True, True, None, True, False, True]
+    assert [line["on"] for line in lines] == [True, True, False, True, True, True]
+    last_close = float(history.sort_values("date")["close"].iloc[-1])
+    assert lines[1]["left"] == pytest.approx(last_close)
+    assert lines[1]["right"] == 1.0
+    assert lines[4]["right"] == 1e9
+    assert lines[0]["left"] is None and lines[3]["right"] is None
+    assert lines[2]["left"] is None and lines[2]["right"] is None
+
+
+def test_explain_tree_group_with_every_child_off(cache) -> None:
+    tree = parse_condition(
+        _group(
+            "all",
+            _close_over(1),
+            _group("any", _close_over(1, enabled=False), _close_over(2, enabled=False)),
+        )
+    )
+
+    lines = explain_tree(tree, cache[cache["symbol"] == "AAA"])
+
+    assert [(line["path"], line["on"], line["passed"]) for line in lines] == [
+        ("", True, True),
+        ("0", True, True),
+        ("1", False, None),
+        ("1.0", False, None),
+        ("1.1", False, None),
+    ]
+
+
+def test_explain_tree_children_of_an_off_group_are_off(cache) -> None:
+    tree = parse_condition(
+        _group("all", _close_over(1), _group("any", _close_over(1), _close_over(2), enabled=False))
+    )
+
+    lines = explain_tree(tree, cache[cache["symbol"] == "AAA"])
+
+    assert [(line["on"], line["passed"]) for line in lines] == [
+        (True, True),
+        (True, True),
+        (False, None),
+        (False, None),
+        (False, None),
+    ]
+    assert all(line["left"] is None for line in lines[2:])
+
+
+def test_explain_tree_a_nan_side_is_none(cache) -> None:
+    tree = parse_condition(_group("all", _close_over(1)))
+    history = cache[cache["symbol"] == "AAA"].copy()
+    history.loc[history.index[-1], "close"] = np.nan
+
+    line = explain_tree(tree, history)[1]
+
+    assert line["left"] is None
+    assert line["right"] == 1.0
+    assert line["passed"] is False
+
+
+def test_explain_tree_empty_history_has_no_verdicts(cache) -> None:
+    tree = parse_condition(_group("all", _close_over(1), _close_over(2, enabled=False)))
+
+    lines = explain_tree(tree, cache.iloc[0:0])
+
+    assert [line["path"] for line in lines] == ["", "0", "1"]
+    assert all(line["passed"] is None and line["left"] is None for line in lines)
+
+
+def test_explain_tree_numbers_are_plain_floats(cache) -> None:
+    tree = parse_condition(_group("all", _close_over(1)))
+
+    lines = explain_tree(tree, cache[cache["symbol"] == "AAA"])
+
+    assert type(lines[1]["left"]) is float
+    assert type(lines[1]["right"]) is float
+    assert type(lines[1]["passed"]) is bool
+    json.dumps(lines)
+
+
+def _strip_labels(node: dict) -> dict:
+    """The same tree without any group label."""
+    out = {key: value for key, value in node.items() if key != "label"}
+    if "children" in out:
+        out["children"] = [_strip_labels(child) for child in out["children"]]
+    return out
+
+
+@pytest.mark.parametrize(
+    "path", sorted(Path("strategies/library").glob("*.json")), ids=lambda p: p.name
+)
+def test_library_labels_do_not_change_scan_results(cache, path: Path) -> None:
+    raw = json.loads(path.read_text())["entry"]["condition"]
+    labelled = parse_condition(raw)
+    plain = parse_condition(_strip_labels(raw))
+
+    with_labels = scan(labelled, on_day=DAYS[-1], with_counts=True)
+    without = scan(plain, on_day=DAYS[-1], with_counts=True)
+
+    pd.testing.assert_frame_equal(
+        with_labels.rows.reset_index(drop=True), without.rows.reset_index(drop=True)
+    )
+    # The fake prices match no library rule set as a whole, so also compare how many stocks
+    # pass each rule: that is what would move if a label leaked into the evaluation.
+    assert with_labels.part_counts == without.part_counts
+    assert any(n for per_series in with_labels.part_counts.values() for n in per_series.values())

@@ -105,3 +105,30 @@ def test_signals_point_in_time_truncation():
     # and on every earlier day too, not only the last one
     earlier = full_signals[full_signals["date"] <= t_eval].reset_index(drop=True)
     assert earlier["signal"].tolist() == trunc_signals["signal"].tolist()
+
+
+def test_strategy_signals_skip_disabled():
+    """A switched-off rule that would block every signal does not stop the others."""
+    blocker = {
+        "type": "compare",
+        "op": "<",
+        "left": {"type": "field", "name": "close"},
+        "right": {"type": "number", "value": 0},
+        "enabled": False,
+    }
+    condition = ENTRY.condition.model_dump(mode="json")
+    condition["children"].append(blocker)
+    switched = EntrySpec.model_validate({"condition": condition})
+    panel = _panel(["INFY", "TCS"], 100, seed=42)
+
+    blocked = EntrySpec.model_validate(
+        {
+            "condition": {
+                **condition,
+                "children": [*condition["children"][:2], {**blocker, "enabled": True}],
+            }
+        }
+    )
+    assert not evaluate_entry(blocked, panel).any()
+    assert evaluate_entry(switched, panel).equals(evaluate_entry(ENTRY, panel))
+    assert evaluate_entry(switched, panel).any()
