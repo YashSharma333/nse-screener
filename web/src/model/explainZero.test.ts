@@ -21,8 +21,8 @@ describe('explainZero', () => {
   it('names the rule that removed the selected series', () => {
     const r = explainZero(base)
     expect(r?.blockers).toEqual([
-      { path: '0', text: lines[0]!.text, series: 'SM', passing: 2, scanned: 383 },
-      { path: '0', text: lines[0]!.text, series: 'ST', passing: 0, scanned: 83 },
+      { path: '0', text: lines[0]?.text, series: 'SM', passing: 2, scanned: 383 },
+      { path: '0', text: lines[0]?.text, series: 'ST', passing: 0, scanned: 83 },
     ])
     expect(r?.headline).toBe(
       'No SM or ST stocks match. "20-day avg volume > 2,50,000" is passed by 2 of 383 SM stocks and 0 of 83 ST stocks. Switch that rule off to include them.',
@@ -39,7 +39,7 @@ describe('explainZero', () => {
   it('never names a switched-off rule', () => {
     const r = explainZero({
       ...base,
-      lines: [{ path: '0', text: 'off rule', on: false }, lines[1]!],
+      lines: [{ path: '0', text: 'off rule', on: false }, ...lines.slice(1)],
     })
     expect(r?.blockers.map((b) => b.path)).toEqual(['1', '1'])
     expect(r?.headline).not.toContain('off rule')

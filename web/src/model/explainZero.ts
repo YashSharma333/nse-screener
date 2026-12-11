@@ -29,8 +29,9 @@ export interface ExplainZeroArgs {
 }
 
 function joinSeries(items: string[], word: 'or' | 'and'): string {
-  if (items.length <= 1) return items.join('')
-  return `${items.slice(0, -1).join(', ')} ${word} ${items[items.length - 1]!}`
+  const last = items.at(-1)
+  if (items.length <= 1 || last === undefined) return items.join('')
+  return `${items.slice(0, -1).join(', ')} ${word} ${last}`
 }
 
 /** Why a scan found nothing in the selected series: the rule that removed them. */
@@ -66,10 +67,11 @@ export function explainZero(args: ExplainZeroArgs): ZeroExplanation | null {
   const paths = [...new Set(blockers.map((b) => b.path))]
   for (const path of paths) {
     const group = blockers.filter((b) => b.path === path)
+    const text = group[0]?.text ?? ''
     const passed = group.map(
       (b) => `${formatRupees(b.passing)} of ${formatRupees(b.scanned)} ${b.series} stocks`,
     )
-    headline += ` "${group[0]!.text}" is passed by ${joinSeries(passed, 'and')}. Switch that rule off to include them.`
+    headline += ` "${text}" is passed by ${joinSeries(passed, 'and')}. Switch that rule off to include them.`
   }
   return { headline, blockers }
 }

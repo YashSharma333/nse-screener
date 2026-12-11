@@ -70,7 +70,7 @@ export function useScan(): {
   }, [stopAll])
 
   const post = useCallback(
-    async (condition: Node, n: number) => {
+    async function attemptPost(condition: Node, n: number): Promise<void> {
       const ctrl = new AbortController()
       controller.current = ctrl
       setAttempt(n)
@@ -87,7 +87,9 @@ export function useScan(): {
           { condition },
           { signal: ctrl.signal },
         )
-        finish('done', () => setResult(answer))
+        finish('done', () => {
+          setResult(answer)
+        })
       } catch (e) {
         if (isAbort(e) || ctrl.signal.aborted || !mounted.current) return
         const err = e instanceof ApiError ? e : new ApiError(0, NETWORK_MESSAGE)
@@ -96,7 +98,7 @@ export function useScan(): {
           const seconds = err.retryAfter ?? DEFAULT_RETRY_SECONDS
           retryTimer.current = setTimeout(() => {
             retryTimer.current = null
-            void post(condition, n + 1)
+            void attemptPost(condition, n + 1)
           }, seconds * 1000)
           return
         }
@@ -104,7 +106,9 @@ export function useScan(): {
           err.status === 429
             ? new ApiError(429, 'The server is still busy. Try again in a minute.')
             : err
-        finish('error', () => setError(final))
+        finish('error', () => {
+          setError(final)
+        })
       }
     },
     [stopAll],

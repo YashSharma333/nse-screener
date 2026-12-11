@@ -36,8 +36,8 @@ function installFetch() {
         return Promise.resolve(json(200, { ok: true, stale: false, data_date: healthDate }))
       }
       scanCalls.push({ signal: init?.signal })
-      const next = scanAnswers[Math.min(scanCalls.length - 1, scanAnswers.length - 1)]!
-      return next()
+      const next = scanAnswers[Math.min(scanCalls.length - 1, scanAnswers.length - 1)]
+      return next ? next() : Promise.reject(new Error('no answer'))
     }),
   )
 }
@@ -79,7 +79,9 @@ describe('useScan', () => {
   it('ends done with the result on a 200', async () => {
     const { result } = renderHook(() => useScan(), { wrapper })
     expect(result.current.state.phase).toBe('idle')
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     expect(result.current.state.phase).toBe('running')
     await flush()
     expect(result.current.state.phase).toBe('done')
@@ -91,7 +93,9 @@ describe('useScan', () => {
   it('waits the Retry-After seconds after each 429 and then succeeds', async () => {
     scanAnswers = [busy('2'), busy('3'), ok]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
     expect(result.current.state.phase).toBe('waiting')
     expect(scanCalls).toHaveLength(1)
@@ -108,7 +112,9 @@ describe('useScan', () => {
   it('defaults to 5 seconds without a Retry-After header', async () => {
     scanAnswers = [busy(), ok]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
     await advance(4999)
     expect(scanCalls).toHaveLength(1)
@@ -119,7 +125,9 @@ describe('useScan', () => {
   it('gives up after 6 POSTs of 429', async () => {
     scanAnswers = [busy('1')]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await advance(10_000)
     expect(scanCalls).toHaveLength(6)
     expect(result.current.state.phase).toBe('error')
@@ -133,10 +141,14 @@ describe('useScan', () => {
       () => new Promise<Response>(() => undefined), // never answers
     ]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
-    act(() => result.current.cancel())
-    expect(scanCalls[0]!.signal?.aborted).toBe(true)
+    act(() => {
+      result.current.cancel()
+    })
+    expect(scanCalls[0]?.signal?.aborted).toBe(true)
     expect(result.current.state.phase).toBe('idle')
     expect(result.current.state.error).toBeUndefined()
   })
@@ -144,9 +156,13 @@ describe('useScan', () => {
   it('cancel while waiting clears the retry timer', async () => {
     scanAnswers = [busy('2'), ok]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
-    act(() => result.current.cancel())
+    act(() => {
+      result.current.cancel()
+    })
     await advance(5000)
     expect(scanCalls).toHaveLength(1)
     expect(result.current.state.phase).toBe('idle')
@@ -155,7 +171,9 @@ describe('useScan', () => {
   it('shows the 422 detail verbatim', async () => {
     scanAnswers = [() => Promise.resolve(json(422, { detail: 'Every rule is switched off' }))]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
     expect(result.current.state.phase).toBe('error')
     expect(result.current.state.error?.detail).toBe('Every rule is switched off')
@@ -164,16 +182,27 @@ describe('useScan', () => {
   it('ends in error on a network failure', async () => {
     scanAnswers = [() => Promise.reject(new TypeError('failed'))]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
     expect(result.current.state.phase).toBe('error')
     expect(result.current.state.error?.status).toBe(0)
   })
 
   it('counts elapsed seconds and stops when done', async () => {
-    scanAnswers = [() => new Promise<Response>((r) => setTimeout(() => r(json(200, RESULT)), 3500))]
+    scanAnswers = [
+      () =>
+        new Promise<Response>((r) =>
+          setTimeout(() => {
+            r(json(200, RESULT))
+          }, 3500),
+        ),
+    ]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await advance(3000)
     expect(result.current.state.elapsedSeconds).toBe(3)
     await advance(600)
@@ -186,15 +215,21 @@ describe('useScan', () => {
   it('ignores run while a scan is running', async () => {
     scanAnswers = [() => new Promise<Response>(() => undefined)]
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
-    act(() => result.current.run(cmp(2)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
+    act(() => {
+      result.current.run(cmp(2))
+    })
     await flush()
     expect(scanCalls).toHaveLength(1)
   })
 
   it('is stale when health reports a different data date than the result', async () => {
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
     expect(result.current.stale).toBe(false)
     healthDate = '2026-12-11'
@@ -207,7 +242,9 @@ describe('useScan', () => {
   it('does not call it stale when health has no data date', async () => {
     healthDate = null
     const { result } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
     expect(result.current.stale).toBe(false)
   })
@@ -215,9 +252,11 @@ describe('useScan', () => {
   it('aborts on unmount', async () => {
     scanAnswers = [() => new Promise<Response>(() => undefined)]
     const { result, unmount } = renderHook(() => useScan(), { wrapper })
-    act(() => result.current.run(cmp(1)))
+    act(() => {
+      result.current.run(cmp(1))
+    })
     await flush()
     unmount()
-    expect(scanCalls[0]!.signal?.aborted).toBe(true)
+    expect(scanCalls[0]?.signal?.aborted).toBe(true)
   })
 })
