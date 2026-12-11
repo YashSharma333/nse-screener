@@ -17,7 +17,8 @@ export type MyScan = {
 /** What update() may change; the condition is checked again with parseTree. */
 export type MyScanPatch = Partial<Pick<MyScan, 'name' | 'description' | 'condition'>>
 
-export type ImportResult = { ok: true; scan: MyScan } | { ok: false; message: string }
+export type ImportResult =
+  { ok: true; scan: MyScan; count: number } | { ok: false; message: string }
 
 export const MAX_NAME = 100
 export const MAX_DESCRIPTION = 500
@@ -246,7 +247,7 @@ function importJson(text: string): ImportResult {
   }
   const scans = drafts.map((d) => build(d))
   store.mutate((items) => ({ items: [...items, ...scans] }))
-  return { ok: true, scan: scans[0] as MyScan }
+  return { ok: true, scan: scans[0] as MyScan, count: scans.length }
 }
 
 /** Test only: forgets the in-memory scans so the next read loads from storage again. */

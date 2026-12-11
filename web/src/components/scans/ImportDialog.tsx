@@ -57,7 +57,12 @@ export function ImportDialog({ open, onOpenChange }: Props) {
       setError(result.message)
       return
     }
-    messages.push('success', `Imported "${result.scan.name}"`)
+    messages.push(
+      'success',
+      result.count === 1
+        ? `Imported "${result.scan.name}"`
+        : `Imported ${String(result.count)} scans`,
+    )
     close(false)
   }
 

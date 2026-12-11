@@ -79,4 +79,13 @@ describe('ImportDialog', () => {
     render(<ImportDialog open onOpenChange={vi.fn()} />)
     expect(screen.getByText(/replaces any pasted text/i)).toBeInTheDocument()
   })
+  it('says how many scans a backup added', async () => {
+    const backup = JSON.stringify({ version: 1, scans: [JSON.parse(good), JSON.parse(good)] })
+    const user = userEvent.setup()
+    render(<ImportDialog open onOpenChange={vi.fn()} />)
+    await user.click(screen.getByLabelText(/paste/i))
+    await user.paste(backup)
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    expect(push).toHaveBeenCalledWith('success', 'Imported 2 scans')
+  })
 })

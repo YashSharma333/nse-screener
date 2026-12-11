@@ -496,3 +496,19 @@ describe('copy of unreadable data', () => {
     expect(localStorage.getItem(`${KEY}.broken`)).toBe('{broken')
   })
 })
+
+describe('import count', () => {
+  it('reports how many scans were added', () => {
+    const { result } = setup()
+    const one = { name: 'A', entry: { condition: cmp(1) } }
+    let r: ReturnType<typeof result.current.importJson> | undefined
+    act(() => {
+      r = result.current.importJson(JSON.stringify(one))
+    })
+    expect(r).toMatchObject({ ok: true, count: 1 })
+    act(() => {
+      r = result.current.importJson(JSON.stringify({ version: 1, scans: [one, one, one] }))
+    })
+    expect(r).toMatchObject({ ok: true, count: 3 })
+  })
+})
