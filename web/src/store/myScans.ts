@@ -188,10 +188,15 @@ function strategyShape(scan: Draft) {
   return { name: scan.name, description: scan.description, entry: { condition: scan.condition } }
 }
 
+/** Any scan (also a library one) as strategy-file-shaped JSON text, 2-space indent. */
+export function strategyJson(scan: Draft): string {
+  return JSON.stringify(strategyShape(scan), null, 2)
+}
+
 /** One scan as a strategy-file-shaped JSON text (2-space indent); empty text if the id is unknown. */
 function exportOne(id: string): string {
   const scan = store.getSnapshot().items.find((s) => s.id === id)
-  return scan === undefined ? '' : JSON.stringify(strategyShape(scan), null, 2)
+  return scan === undefined ? '' : strategyJson(scan)
 }
 
 /** Every scan as a backup file `{version: 1, scans: [...]}` that importJson reads back. */

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { cmp, sampleTree } from '../model/fixtures'
 import { MAX_PARTS, type Node } from '../model/tree'
-import { __resetForTests, useMyScans, type MyScan } from './myScans'
+import { __resetForTests, strategyJson, useMyScans, type MyScan } from './myScans'
 
 const KEY = 'nse.myScans.v1'
 const files = import.meta.glob<unknown>('../model/samples/*.json', {
@@ -475,5 +475,13 @@ describe('limits and no-ops', () => {
     first.unmount()
     const second = setup()
     expect(second.result.current.scans.map((s) => s.name)).toEqual(['Unsaved'])
+  })
+})
+
+describe('strategyJson', () => {
+  it('writes the strategy-file shape for a library scan', () => {
+    const text = strategyJson({ name: 'L', description: 'd', condition: cmp(1) })
+    expect(JSON.parse(text)).toEqual({ name: 'L', description: 'd', entry: { condition: cmp(1) } })
+    expect(text).toContain('\n  "name"')
   })
 })
