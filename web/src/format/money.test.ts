@@ -15,6 +15,9 @@ describe('money formats', () => {
   it('formats volume in lakh and crore', () => {
     expect(formatVolume(310000)).toBe('3.1 L')
     expect(formatVolume(24000000)).toBe('2.4 Cr')
+    expect(formatVolume(9_999_999)).toBe('1.0 Cr')
+    expect(formatVolume(9_995_000)).toBe('1.0 Cr')
+    expect(formatVolume(9_940_000)).toBe('99.4 L')
     expect(formatVolume(85000)).toBe('85,000')
     expect(formatVolume(null)).toBe('—')
   })

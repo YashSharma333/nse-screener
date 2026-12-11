@@ -28,7 +28,9 @@ const CRORE = 10_000_000
 /** Share volume: lakh and crore above 1 lakh, plain grouped number below. */
 export function formatVolume(n: number | null): string {
   if (n === null || !Number.isFinite(n)) return DASH
-  if (n >= CRORE) return `${(n / CRORE).toFixed(1)} Cr`
-  if (n >= LAKH) return `${(n / LAKH).toFixed(1)} L`
+  // Round first, then pick the unit, so 99.96 lakh becomes 1.0 Cr and not 100.0 L.
+  const lakh = Math.round((n / LAKH) * 10) / 10
+  if (n >= CRORE || lakh >= 100) return `${(n / CRORE).toFixed(1)} Cr`
+  if (n >= LAKH) return `${lakh.toFixed(1)} L`
   return formatRupees(n)
 }
