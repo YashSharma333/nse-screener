@@ -6,6 +6,7 @@ import App from './App'
 
 vi.mock('@/api/hooks', () => ({
   useHealth: () => ({ data: { ok: true, stale: false, data_date: '2026-12-08' } }),
+  useScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: vi.fn() }),
 }))
 
 function at(path: string) {
@@ -20,7 +21,7 @@ function at(path: string) {
 
 describe('App routes', () => {
   it.each([
-    ['/', 'Dashboard'],
+    ['/', 'Scans'],
     ['/scan/new', 'Screener'],
     ['/stock/TCS', 'Stock'],
     ['/watchlist', 'Watchlist'],

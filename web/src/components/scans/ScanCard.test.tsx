@@ -7,9 +7,14 @@ import { cmp, sampleTree } from '@/model/fixtures'
 import { ScanCard } from './ScanCard'
 import { libScan, renderAt } from './testUtils'
 
-const check = vi.hoisted(() => ({
+interface CheckState {
+  data: unknown
+  isError: boolean
+  isPending: boolean
+}
+const check = vi.hoisted((): { value: CheckState; calls: boolean[] } => ({
   value: { data: undefined, isError: false, isPending: true },
-  calls: [] as boolean[],
+  calls: [],
 }))
 vi.mock('@/api/hooks', () => ({
   useCheckLines: (_c: unknown, enabled: boolean) => {
