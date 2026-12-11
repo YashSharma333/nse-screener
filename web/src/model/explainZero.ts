@@ -41,6 +41,7 @@ export function explainZero(args: ExplainZeroArgs): ZeroExplanation | null {
   const isCompare = args.isCompare ?? (() => true)
   const scannedOf = (s: string) => seriesStocks[s] ?? 0
 
+  if (selectedSeries.length === 0) return { headline: 'No series selected.', blockers: [] }
   if (selectedSeries.every((s) => scannedOf(s) === 0)) {
     return { headline: 'No stocks of the selected series traded on this day.', blockers: [] }
   }
@@ -72,6 +73,10 @@ export function explainZero(args: ExplainZeroArgs): ZeroExplanation | null {
       (b) => `${formatRupees(b.passing)} of ${formatRupees(b.scanned)} ${b.series} stocks`,
     )
     headline += ` "${text}" is passed by ${joinSeries(passed, 'and')}. Switch that rule off to include them.`
+  }
+  if (blockers.length === 0) {
+    const scanned = selectedSeries.map((s) => `${formatRupees(scannedOf(s))} ${s} stocks`)
+    headline += ` ${joinSeries(scanned, 'and')} were scanned.`
   }
   return { headline, blockers }
 }

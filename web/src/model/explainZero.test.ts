@@ -67,4 +67,23 @@ describe('explainZero', () => {
     const r = explainZero({ ...base, isCompare: (p) => p === '1' })
     expect(r?.blockers.every((b) => b.path === '1')).toBe(true)
   })
+  it('adds the scanned counts when no blocker is found', () => {
+    const r = explainZero({ ...base, lines: [] })
+    expect(r?.blockers).toEqual([])
+    expect(r?.headline).toBe(
+      'No SM or ST stocks match. 383 SM stocks and 83 ST stocks were scanned.',
+    )
+    const r2 = explainZero({
+      ...base,
+      seriesStocks: { SM: 250000 },
+      isCompare: () => false,
+    })
+    expect(r2?.headline).toBe(
+      'No SM or ST stocks match. 2,50,000 SM stocks and 0 ST stocks were scanned.',
+    )
+  })
+  it('says no series selected for an empty selection', () => {
+    const r = explainZero({ ...base, selectedSeries: [] })
+    expect(r).toEqual({ headline: 'No series selected.', blockers: [] })
+  })
 })
