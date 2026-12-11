@@ -18,7 +18,7 @@ import { toCsv } from '@/model/csv'
 import { explainZero } from '@/model/explainZero'
 import { effectiveOnMap, hasOnCompare, trueFalsePaths } from '@/model/paths'
 import { parseTree, type Node } from '@/model/tree'
-import { decodeState, encodeState, type UrlState } from '@/model/urlState'
+import { decodeState, encodeState, formatSort, parseSort, type UrlState } from '@/model/urlState'
 import { filterRows, seriesCounts } from '@/model/universe'
 import { MAX_NAME, useMyScans } from '@/store/myScans'
 
@@ -42,16 +42,6 @@ interface Meta {
   kind: Kind
   name: string
   description: string
-}
-
-function sortToState(sort: string | null): SortState | null {
-  if (sort === null) return null
-  const at = sort.lastIndexOf(':')
-  return { id: sort.slice(0, at), desc: sort.slice(at + 1) === 'desc' }
-}
-
-function stateToSort(s: SortState | null): string | null {
-  return s === null ? null : `${s.id}:${s.desc ? 'desc' : 'asc'}`
 }
 
 function clip(text: string, max: number): string {
@@ -104,7 +94,7 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   const [searchText, setSearchText] = useState(url.search)
   const [capText, setCapText] = useState(url.minCap === null ? '' : String(url.minCap))
   const [capError, setCapError] = useState<string | null>(null)
-  const sort = sortToState(url.sort)
+  const [sort, setSort] = useState<SortState | null>(() => parseSort(url.sort))
 
   // The tree each shown result came from, so badges can say "before your last change".
   const [pendingTree, setPendingTree] = useState<Node | null>(null)
@@ -313,10 +303,10 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
                 <ResultsTable
                   rows={rows}
                   valueColumns={shownColumns}
-                  totalValueColumns={result.value_columns}
                   sort={sort}
                   onSortChange={(next) => {
-                    setUrl({ sort: stateToSort(next) })
+                    setSort(next)
+                    setUrl({ sort: formatSort(next) })
                   }}
                   onOpenStock={(symbol) => {
                     void navigate(`/stock/${encodeURIComponent(symbol)}`)

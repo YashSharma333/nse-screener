@@ -89,7 +89,7 @@ describe('ResultsTable', () => {
   })
 
   it('sorts by a value column', () => {
-    render(<ResultsTable {...props({ sort: { id: 'rsi_14', desc: true } })} />)
+    render(<ResultsTable {...props({ sort: { id: 'v:rsi_14', desc: true } })} />)
     expect(symbols()).toEqual(['SYM2', 'SYM1'])
   })
 
@@ -163,5 +163,48 @@ describe('ResultsTable', () => {
     fireEvent.mouseLeave(sym)
     act(() => void vi.advanceTimersByTime(500))
     expect(screen.queryByText('chart for SYM1')).toBeNull()
+  })
+
+  it('gives value columns the id v:<name>, so a header click works for odd names', async () => {
+    const onSortChange = vi.fn()
+    const rows = [row(1, { values: { 'RSI 14': 5 } }), row(2, { values: { 'RSI 14': 9 } })]
+    const { rerender } = render(
+      <ResultsTable {...props({ rows, valueColumns: ['RSI 14'], onSortChange })} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /RSI 14/ }))
+    expect(onSortChange).toHaveBeenLastCalledWith({ id: 'v:RSI 14', desc: false })
+    rerender(
+      <ResultsTable
+        {...props({ rows, valueColumns: ['RSI 14'], sort: { id: 'v:RSI 14', desc: true } })}
+      />,
+    )
+    expect(symbols()).toEqual(['SYM2', 'SYM1'])
+  })
+
+  it('a value column named like a built-in does not collide with it', async () => {
+    const onSortChange = vi.fn()
+    const rows = [
+      row(1, { close: 10, values: { close: 99 } }),
+      row(2, { close: 20, values: { close: 1 } }),
+    ]
+    const { rerender } = render(
+      <ResultsTable {...props({ rows, valueColumns: ['close'], onSortChange })} />,
+    )
+    const heads = screen.getAllByRole('columnheader')
+    expect(heads).toHaveLength(6)
+    await userEvent.click(within(heads[5] as HTMLElement).getByRole('button'))
+    expect(onSortChange).toHaveBeenLastCalledWith({ id: 'v:close', desc: false })
+    rerender(
+      <ResultsTable
+        {...props({ rows, valueColumns: ['close'], sort: { id: 'v:close', desc: false } })}
+      />,
+    )
+    expect(symbols()).toEqual(['SYM2', 'SYM1']) // by the value column (1, 99), not the built-in close
+    rerender(
+      <ResultsTable
+        {...props({ rows, valueColumns: ['close'], sort: { id: 'close', desc: false } })}
+      />,
+    )
+    expect(symbols()).toEqual(['SYM1', 'SYM2'])
   })
 })

@@ -1,4 +1,4 @@
-import { decodeState, encodeState } from './urlState'
+import { decodeState, encodeState, formatSort, parseSort } from './urlState'
 
 const DEFAULTS = { series: [], minCap: null, search: '', sort: null }
 
@@ -29,5 +29,23 @@ describe('urlState', () => {
     const many = Array.from({ length: 30 }, (_, i) => `S${String(i)}`).join(',')
     expect(decodeState(`?series=${many}`).series).toHaveLength(20)
     expect(decodeState(`?search=${'a'.repeat(60)}`).search).toHaveLength(40)
+  })
+
+  it('round-trips a sort on a value column whose name has spaces and a colon', () => {
+    const s = { ...DEFAULTS, sort: 'v:RSI 14: x:desc' }
+    expect(decodeState(encodeState(s)).sort).toBe('v:RSI 14: x:desc')
+    expect(parseSort('v:RSI 14: x:desc')).toEqual({ id: 'v:RSI 14: x', desc: true })
+    expect(formatSort({ id: 'market_cap', desc: false })).toBe('market_cap:asc')
+    expect(formatSort(null)).toBeNull()
+  })
+  it('accepts built-in ids and v: ids, ignores everything else', () => {
+    expect(decodeState('?sort=close:asc').sort).toBe('close:asc')
+    expect(decodeState('?sort=v:Volume x:asc').sort).toBe('v:Volume x:asc')
+    expect(decodeState('?sort=<script>')).toEqual(DEFAULTS)
+    expect(decodeState('?sort=nope:asc').sort).toBeNull()
+    expect(decodeState('?sort=close:up').sort).toBeNull()
+    expect(decodeState(`?sort=v:${'a'.repeat(90)}:asc`).sort).toBeNull()
+    expect(decodeState('?sort=v:a%00b:asc').sort).toBeNull()
+    expect(decodeState('?sort=v%3Aok%20x:desc').sort).toBe('v:ok x:desc')
   })
 })

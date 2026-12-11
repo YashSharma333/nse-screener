@@ -25,7 +25,6 @@ export interface ResultsTableProps {
   rows: ScanRow[]
   /** The value columns the user chose to show. */
   valueColumns: string[]
-  totalValueColumns?: string[]
   sort: SortState | null
   onSortChange: (next: SortState | null) => void
   onOpenStock: (symbol: string) => void
@@ -35,7 +34,7 @@ export interface ResultsTableProps {
   hoverSlot?: (symbol: string) => ReactNode
 }
 
-/** Column ids: symbol, series, close, change_1d, market_cap; value columns use their own name. */
+/** Column ids: symbol, series, close, change_1d, market_cap; value columns are `v:<name>`. */
 const ROW_HEIGHT = 40
 const OVERSCAN = 6
 const HOVER_DELAY_MS = 300
@@ -57,7 +56,7 @@ function cellOf(row: ScanRow, id: string): Cell {
     case 'market_cap':
       return row.market_cap_crore
     default:
-      return row.values[id] ?? null
+      return id.startsWith('v:') ? (row.values[id.slice(2)] ?? null) : null
   }
 }
 
@@ -153,7 +152,7 @@ export function ResultsTable({
   const columns = useMemo(() => {
     const value = valueColumns.map((id) =>
       helper.accessor((r) => r.values[id] ?? null, {
-        id,
+        id: `v:${id}`,
         header: id,
         cell: (c) => formatPlain(c.getValue()),
       }),
@@ -236,7 +235,7 @@ export function ResultsTable({
               <tr key={group.id} aria-rowindex={1}>
                 {group.headers.map((header) => {
                   const id = header.column.id
-                  const numeric = NUMERIC.has(id) || valueColumns.includes(id)
+                  const numeric = NUMERIC.has(id) || id.startsWith('v:')
                   const state = ariaSort(sort, id)
                   return (
                     <th
@@ -285,8 +284,7 @@ export function ResultsTable({
                   }}
                 >
                   {row.getAllCells().map((cell) => {
-                    const numeric =
-                      NUMERIC.has(cell.column.id) || valueColumns.includes(cell.column.id)
+                    const numeric = NUMERIC.has(cell.column.id) || cell.column.id.startsWith('v:')
                     return (
                       <td
                         key={cell.id}
