@@ -14,7 +14,7 @@ export interface History<T> {
 
 /** Starts a history keeping at most `limit` undo steps (the oldest are dropped first). */
 export function createHistory<T>(initial: T, limit = 100): History<T> {
-  return build([], initial, [], limit)
+  return build([], initial, [], Math.max(1, Math.floor(limit) || 1))
 }
 
 /** Builds a history value from its past, present and future. */

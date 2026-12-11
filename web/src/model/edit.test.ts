@@ -178,3 +178,15 @@ describe('replaceAt', () => {
     expect(replaceAt(tree, '8', cmp(7))).toBe(tree)
   })
 })
+
+describe('no-op edits return the same reference', () => {
+  it('does not change anything that is already so', () => {
+    const tree = sampleTree()
+    expect(setEnabled(tree, '0', true)).toBe(tree)
+    expect(setEnabled(tree, '1.0', false)).toBe(tree)
+    expect(setNote(tree, '0', null)).toBe(tree)
+    expect(setNote(tree, '0', '')).toBe(tree)
+    expect(setLabel(tree, '1', null)).toBe(tree)
+    expect(setGroupMode(tree, '1', 'any')).toBe(tree)
+  })
+})

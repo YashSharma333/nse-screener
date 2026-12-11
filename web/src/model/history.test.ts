@@ -49,3 +49,13 @@ describe('history', () => {
     expect(h.present).toBe(2)
   })
 })
+
+describe('history limit guard', () => {
+  it('treats a limit below 1 as 1', () => {
+    let h = createHistory(0, 0)
+    for (let i = 1; i <= 4; i++) h = h.push(i)
+    expect(h.undo().present).toBe(3)
+    expect(h.undo().canUndo).toBe(false)
+    expect(createHistory(0, -5).push(1).push(2).undo().canUndo).toBe(false)
+  })
+})

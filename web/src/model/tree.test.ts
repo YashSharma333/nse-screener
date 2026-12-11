@@ -129,3 +129,63 @@ describe('window source', () => {
     expect(parseTree({ ...cmp(1), left: max }).ok).toBe(false)
   })
 })
+
+describe('null on optional keys', () => {
+  const sma = {
+    type: 'indicator',
+    name: 'sma',
+    params: { length: 5 },
+    source: null,
+    days_ago: null,
+  }
+  it('treats null as absent and drops the key', () => {
+    const result = parseTree({ ...cmp(1), left: sma, note: null, enabled: null })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const text = JSON.stringify(result.tree)
+    expect(text).not.toContain('null')
+    expect(text).not.toContain('source')
+    expect(text).not.toContain('note')
+  })
+  it('refuses null on a required field, naming the path', () => {
+    expect(failure({ ...cmp(1), op: null })).toMatch(/the root.*op/)
+    const tree = { type: 'group', mode: 'all', children: [cmp(1), { ...cmp(1), op: null }] }
+    expect(failure(tree)).toMatch(/1.*op/)
+  })
+  it('refuses a null required part', () => {
+    expect(failure({ ...cmp(1), left: null })).toContain('left')
+  })
+})
+
+describe('params count as parts', () => {
+  const indicator = { type: 'indicator', name: 'sma', params: { length: 5 } } // 2 objects
+  /** A group of compares whose left side is an indicator: 1 + n * (compare 1 + right 1 + indicator 2) objects. */
+  function build(n: number): unknown {
+    return {
+      type: 'group',
+      mode: 'all',
+      children: Array.from({ length: n }, () => ({ ...cmp(1), left: indicator })),
+    }
+  }
+  it('accepts exactly 300 and refuses 301 by the params-inclusive count', () => {
+    // 1 + 4n = 297 for n = 74; add one bare compare (3) to reach 300
+    const exact = build(74) as { children: unknown[] }
+    exact.children.push(cmp(1))
+    expect(parseTree(exact).ok).toBe(true)
+    const over = build(74) as { children: unknown[] }
+    over.children.push({ ...cmp(1), left: indicator }) // 297 + 4 = 301
+    expect(failure(over)).toContain('limit is 300')
+  })
+  it('a tree under 300 nodes but over 300 objects is refused, like the API', () => {
+    const tree = build(75) // 75 * 3 nodes + 1 = 226 nodes (indicator is one node), 301 objects
+    expect(failure(tree)).toContain('limit is 300')
+  })
+  it('shares nothing with the input (params are copied)', () => {
+    const input = { ...cmp(1), left: { type: 'indicator', name: 'sma', params: { length: 5 } } }
+    const result = parseTree(input)
+    if (!result.ok || result.tree.type !== 'compare' || result.tree.left.type !== 'indicator')
+      throw new Error('bad')
+    expect(result.tree.left.params).not.toBe(input.left.params)
+    expect(result.tree.left.params).toEqual({ length: 5 })
+  })
+})

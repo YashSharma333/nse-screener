@@ -200,6 +200,15 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+const limitText = `this condition has more than ${String(MAX_PARTS)} parts; the limit is ${String(MAX_PARTS)}`
+
+/** True when `key` is an optional field or an optional child part of this spec. */
+function isOptional(spec: Spec, key: string): boolean {
+  return (
+    spec.fields.some((f) => f[0] === key && !f[2]) || spec.parts.some((p) => p[0] === key && !p[2])
+  )
+}
+
 /** Joins a path and a step: "1" + "0" = "1.0"; the root has no prefix. */
 function join(path: string, step: string): string {
   return path === '' ? step : `${path}.${step}`
@@ -275,11 +284,7 @@ export function parseTree(json: unknown): ParseResult {
     const { src, path, place } = item
     if (!isObject(src)) return fail(place, 'this is not a part (expected an object)')
     count += 1
-    if (count > MAX_PARTS)
-      return fail(
-        place,
-        `this condition has more than ${String(MAX_PARTS)} parts; the limit is ${String(MAX_PARTS)}`,
-      )
+    if (count > MAX_PARTS) return fail(place, limitText)
     const type = src.type
     const spec = typeof type === 'string' && Object.hasOwn(SPECS, type) ? SPECS[type] : undefined
     if (spec === undefined) return fail(place, `unknown part type ${JSON.stringify(type)}`)
@@ -300,17 +305,24 @@ export function parseTree(json: unknown): ParseResult {
         return fail(place, `unknown field ${JSON.stringify(key)} on a ${typeName} part`)
     }
     for (const [key, check, required] of spec.fields) {
-      if (!(key in src)) {
+      if (!(key in src) || (src[key] === null && !required)) {
         if (required) return fail(place, `${typeName} is missing "${key}"`)
         continue
       }
       const problem = fieldProblem(check, src[key])
       if (problem !== null) return fail(place, `"${key}" ${problem}`)
+      if (check === 'params') {
+        // the params object is a part too: the API counts every JSON object
+        count += 1
+        if (count > MAX_PARTS) return fail(place, limitText)
+      }
     }
     const copy: Record<string, unknown> = {}
     const children: Work[] = []
     for (const key of Object.keys(src)) {
       const partSpec = spec.parts.find((p) => p[0] === key)
+      // null on an optional key means "not set" (saved strategy files can hold it): drop it
+      if (src[key] === null && isOptional(spec, key)) continue
       if (partSpec !== undefined) {
         children.push({
           src: src[key],
@@ -341,7 +353,7 @@ export function parseTree(json: unknown): ParseResult {
           })
         })
       } else {
-        copy[key] = src[key]
+        copy[key] = key === 'params' ? structuredClone(src[key]) : src[key]
       }
     }
     for (const required of spec.parts) {

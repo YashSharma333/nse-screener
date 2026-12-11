@@ -27,6 +27,8 @@ function withKey<N extends TrueFalse>(
   const order = KEY_ORDER[node.type] ?? []
   const entries = Object.entries(node)
   const at = entries.findIndex(([k]) => k === key)
+  if (at < 0 && value === undefined) return node
+  if (at >= 0 && entries[at]?.[1] === value) return node
   if (at >= 0) {
     if (value === undefined) entries.splice(at, 1)
     else entries[at] = [key, value]
@@ -55,7 +57,9 @@ function editNode(root: Node, path: Path, fn: (n: TrueFalse) => TrueFalse): Node
   const steps = parsePath(path)
   const node = getAt(root, path)
   if (steps === null || node === undefined || !isTrueFalse(node)) return root
-  return mapAt(root, steps, (n) => fn(n as TrueFalse))
+  const next = fn(node)
+  if (next === node) return root // nothing changed: same reference, so no undo step
+  return mapAt(root, steps, () => next)
 }
 
 /** Switches a part on or off; "on" deletes the key so an untouched tree dumps like the backend's. */
@@ -83,7 +87,7 @@ export function setLabel(root: Node, path: Path, label: string | null): Node {
 /** Changes how a group combines its children (all, any, any_1, any_2); groups only. */
 export function setGroupMode(root: Node, path: Path, mode: GroupMode): Node {
   if (getAt(root, path)?.type !== 'group') return root
-  return editNode(root, path, (n) => (n.type === 'group' ? { ...n, mode } : n))
+  return editNode(root, path, (n) => (n.type === 'group' && n.mode !== mode ? { ...n, mode } : n))
 }
 
 /** Splits a path into its parent path and the index in the parent; null for the root or a bad path. */
