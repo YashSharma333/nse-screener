@@ -453,4 +453,27 @@ describe('limits and no-ops', () => {
     expect(outcome && !outcome.ok && outcome.message).toContain('500')
     expect(result.current.scans).toEqual([])
   })
+
+  it('keeps unsaved scans across an unmount and remount after a failed write', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    const first = setup()
+    act(() => {
+      first.result.current.add('Unsaved', '', cmp(1))
+    })
+    first.unmount()
+    const second = setup()
+    expect(second.result.current.scans.map((s) => s.name)).toEqual(['Unsaved'])
+  })
+  it('keeps unsaved scans across a remount in the version-locked mode', () => {
+    localStorage.setItem(KEY, JSON.stringify({ version: 2, scans: [] }))
+    const first = setup()
+    act(() => {
+      first.result.current.add('Unsaved', '', cmp(1))
+    })
+    first.unmount()
+    const second = setup()
+    expect(second.result.current.scans.map((s) => s.name)).toEqual(['Unsaved'])
+  })
 })

@@ -110,6 +110,8 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
   let snapshot: ListSnapshot<T> | null = null
   // true while the stored value belongs to another version of the app: never overwrite it
   let locked = false
+  // true after a failed write: the in-memory list is ahead of storage and must not be dropped
+  let unsaved = false
   // the stored text we last read or wrote, to notice another tab's change before saving
   let lastText: string | null = null
   const listeners = new Set<() => void>()
@@ -124,6 +126,7 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
 
   function load(): ListSnapshot<T> {
     lastText = rawText()
+    unsaved = false
     let dropped = 0
     const result = readJson(
       key,
@@ -154,7 +157,11 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
   }
 
   function onStorage(event: StorageEvent): void {
-    if (event.storageArea !== window.localStorage) return
+    try {
+      if (event.storageArea !== window.localStorage) return
+    } catch {
+      return // SecurityError: site data is blocked
+    }
     if (event.key !== null && event.key !== key) return
     snapshot = load()
     emit()
@@ -168,8 +175,9 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
       listeners.delete(listener)
       if (listeners.size === 0) {
         window.removeEventListener('storage', onStorage)
-        // another tab may change the list while nobody listens: read again next time
-        snapshot = null
+        // another tab may change the list while nobody listens: read again next time, unless the
+        // in-memory list holds changes that were never saved (failed write or version lock)
+        if (!unsaved && !locked) snapshot = null
       }
     }
   }
@@ -194,6 +202,7 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
       problem = lockedMessage
     } else {
       const written = writeJson(key, { version: SUPPORTED_VERSION, [field]: next.items })
+      unsaved = !written.ok
       if (written.ok) {
         lastText = rawText()
         problem = next.problem ?? null

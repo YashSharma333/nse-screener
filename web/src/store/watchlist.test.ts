@@ -132,4 +132,16 @@ describe('useWatchlist', () => {
     expect(result.current.problem).toContain('different version')
     expect(localStorage.getItem('nse.watchlist.v1')).toBe(text)
   })
+  it('keeps unsaved symbols across an unmount and remount after a failed write', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    const first = renderHook(() => useWatchlist())
+    act(() => {
+      first.result.current.toggle('abc')
+    })
+    first.unmount()
+    const second = renderHook(() => useWatchlist())
+    expect(second.result.current.symbols).toEqual(['ABC'])
+  })
 })
