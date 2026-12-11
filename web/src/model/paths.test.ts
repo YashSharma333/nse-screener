@@ -1,5 +1,13 @@
 import { cmp, sampleTree } from './fixtures'
-import { childPath, countSwitchedOff, getAt, trueFalsePaths } from './paths'
+import {
+  childPath,
+  countSwitchedOff,
+  effectiveOn,
+  effectiveOnMap,
+  getAt,
+  hasOnCompare,
+  trueFalsePaths,
+} from './paths'
 
 describe('paths', () => {
   it('lists true/false parts depth first, switched-off ones included', () => {
@@ -41,5 +49,32 @@ describe('countSwitchedOff', () => {
       ],
     } as const
     expect(countSwitchedOff(tree as never)).toBe(4)
+  })
+  it('effectiveOn: an off ancestor turns descendants off', () => {
+    const tree = {
+      type: 'group',
+      mode: 'all',
+      children: [
+        cmp(1),
+        { type: 'group', mode: 'any', enabled: false, children: [cmp(2), cmp(3)] },
+      ],
+    } as never
+    expect(effectiveOn(tree, '0')).toBe(true)
+    expect(effectiveOn(tree, '1.0')).toBe(false)
+    expect(effectiveOn(tree, '9')).toBe(false)
+    expect(effectiveOnMap(tree).get('')).toBe(true)
+  })
+  it('hasOnCompare is false when every compare is off or under an off group', () => {
+    expect(hasOnCompare(cmp(1))).toBe(true)
+    expect(hasOnCompare(cmp(1, { enabled: false }))).toBe(false)
+    const tree = {
+      type: 'group',
+      mode: 'all',
+      children: [
+        cmp(1, { enabled: false }),
+        { type: 'group', mode: 'all', enabled: false, children: [cmp(2)] },
+      ],
+    } as never
+    expect(hasOnCompare(tree)).toBe(false)
   })
 })
