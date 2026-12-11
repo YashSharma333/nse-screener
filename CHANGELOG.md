@@ -8,6 +8,8 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- docs: frontend design (React + Vite over FastAPI) and backend plan; decision 26 now picks
+  React + Vite instead of Next.js.
 - Time limit per scan on the scanner page (decision 27): `SCAN_TIME_LIMIT_SECONDS` (120 s, never
   below `SCAN_TIME_LIMIT_MIN_SECONDS` = 60), checked between batches. A stopped scan shows why and
   is never remembered; the CLI and scans over every day have no limit
@@ -27,6 +29,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - `.streamlit/config.toml`: dark theme, no file watcher, no error details for visitors (#190).
 
 ### Changed
+- docs: decision 27 no longer says the page stops during the nightly job (decision 32).
 - Server (applied on 9 Dec 2026, decision 32): zram compressed swap with matching swap settings,
   MySQL buffer pool 128 MB to 64 MB, memory limits and a 10 s stop limit for the scanner page, lower
   CPU and disk priority for the nightly job, gzip in nginx. Database backed up first (#192).
