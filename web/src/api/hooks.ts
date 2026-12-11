@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { apiGet, apiPost } from './client'
 import { ApiError } from './errors'
 import type {
@@ -12,6 +13,7 @@ import type {
 
 const FIVE_MINUTES = 5 * 60 * 1000
 const ONE_MINUTE = 60 * 1000
+const CHECK_DEBOUNCE_MS = 400
 
 /** Polled so the page notices when the nightly job moves `data_date`. */
 export function useHealth() {
@@ -48,10 +50,12 @@ export function useCatalog() {
 
 /** The plain-English rule lines of a condition (POST /api/conditions/check). Callers gate the request by mounting the component that calls this. */
 export function useCheckLines(condition: unknown) {
+  // Rapid edits send one request: the condition used lags the tree by CHECK_DEBOUNCE_MS.
+  const lagged = useDebouncedValue(condition, CHECK_DEBOUNCE_MS)
   return useQuery({
-    queryKey: ['check-lines', JSON.stringify(condition)],
+    queryKey: ['check-lines', JSON.stringify(lagged)],
     queryFn: ({ signal }) =>
-      apiPost<CheckResponse>('/api/conditions/check', { condition }, { signal }),
+      apiPost<CheckResponse>('/api/conditions/check', { condition: lagged }, { signal }),
     staleTime: FIVE_MINUTES,
   })
 }
@@ -63,6 +67,7 @@ export function useStockPreview(symbol: string) {
     queryFn: ({ signal }) =>
       apiGet<StockResponse>(`/api/stocks/${encodeURIComponent(symbol)}?days=63`, { signal }),
     staleTime: Infinity,
+    gcTime: Infinity,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
   })
 }
