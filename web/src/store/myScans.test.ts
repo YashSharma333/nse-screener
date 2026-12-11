@@ -512,3 +512,44 @@ describe('import count', () => {
     expect(r).toMatchObject({ ok: true, count: 3 })
   })
 })
+
+describe('duplicate ids and long names', () => {
+  it('keeps the first of two stored scans with the same id and counts the other as dropped', () => {
+    const entry = (name: string) => ({
+      id: 'my-1',
+      name,
+      description: '',
+      condition: cmp(1),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    })
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: 1, scans: [entry('First'), entry('Second')] }),
+    )
+    const { result } = setup()
+    expect(result.current.scans.map((s) => s.name)).toEqual(['First'])
+    expect(result.current.problem).toContain('1 saved entry was not valid')
+    act(() => {
+      result.current.add('New', '', cmp(2))
+    })
+    expect(localStorage.getItem(`${KEY}.broken`)).toContain('Second')
+  })
+  it('does not cut an emoji in half when a copy name is shortened', () => {
+    const { result } = setup()
+    const name = `${'a'.repeat(91)}😀😀😀😀😀`
+    let id = ''
+    act(() => {
+      id = result.current.add(name, '', cmp(1)).id
+    })
+    let copy: MyScan | null = null
+    act(() => {
+      copy = result.current.duplicate(id)
+    })
+    const copied = (copy as MyScan | null)?.name ?? ''
+    expect(copied.length).toBeLessThanOrEqual(100)
+    expect(copied).not.toMatch(/[\ud800-\udbff]$/)
+    expect(copied.startsWith('Copy of ')).toBe(true)
+    expect(copied).toBe(`Copy of ${'a'.repeat(91)}`)
+  })
+})

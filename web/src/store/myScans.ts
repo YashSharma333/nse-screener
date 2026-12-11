@@ -28,6 +28,16 @@ export const MAX_FILE = 1_000_000
 export const MAX_BACKUP_SCANS = 500
 const DEFAULT_NAME = 'Imported scan'
 
+/** Cuts text to at most `max` UTF-16 units without splitting a surrogate pair. */
+function clip(text: string, max: number): string {
+  let out = ''
+  for (const ch of text) {
+    if (out.length + ch.length > max) break
+    out += ch
+  }
+  return out
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -63,9 +73,14 @@ const store = createListStore<MyScan>({
     'Your saved scans are from a different version of this app, so changes are kept only until you close the page.',
   parse: (raw) => {
     const items: MyScan[] = []
+    const seen = new Set<string>()
     for (const entry of raw) {
       const scan = readStored(entry)
-      if (scan !== null) items.push(scan)
+      // a repeated id would make two cards fight over one key: keep the first, drop the rest
+      if (scan !== null && !seen.has(scan.id)) {
+        seen.add(scan.id)
+        items.push(scan)
+      }
     }
     return { items, dropped: raw.length - items.length }
   },
@@ -182,7 +197,7 @@ function remove(id: string): void {
 function duplicate(id: string): MyScan | null {
   const original = store.getSnapshot().items.find((s) => s.id === id)
   if (original === undefined) return null
-  const name = `Copy of ${original.name}`.slice(0, MAX_NAME)
+  const name = clip(`Copy of ${original.name}`, MAX_NAME)
   return add(name, original.description, original.condition, original.id)
 }
 
@@ -233,9 +248,7 @@ function importJson(text: string): ImportResult {
       const draft = toDraft(item)
       if (!draft.ok) {
         const label =
-          isRecord(item) && typeof item.name === 'string'
-            ? ` (${item.name.slice(0, MAX_NAME)})`
-            : ''
+          isRecord(item) && typeof item.name === 'string' ? ` (${clip(item.name, MAX_NAME)})` : ''
         return { ok: false, message: `Scan ${String(i + 1)}${label}: ${draft.message}` }
       }
       drafts.push(draft)
