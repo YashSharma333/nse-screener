@@ -9,9 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useMessages } from '@/hooks/useMessages'
-import { useMyScans } from '@/store/myScans'
-
-const MAX_FILE = 1_000_000
+import { MAX_FILE, useMyScans } from '@/store/myScans'
 
 interface Props {
   open: boolean

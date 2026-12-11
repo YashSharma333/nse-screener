@@ -65,7 +65,7 @@ export function ScanCard({ scan, dataDate }: Props) {
   const rulesId = useId()
   const navigate = useNavigate()
   const messages = useMessages()
-  const { add, remove, duplicate, exportOne } = useMyScans()
+  const { add, remove, duplicate } = useMyScans()
   const [expanded, setExpanded] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
@@ -100,8 +100,7 @@ export function ScanCard({ scan, dataDate }: Props) {
   }
 
   function download() {
-    const text = mine ? exportOne(scan.id) : strategyJson(scan)
-    downloadText(jsonFileName(scan.name), text === '' ? strategyJson(scan) : text)
+    downloadText(jsonFileName(scan.name), strategyJson(scan))
   }
 
   return (

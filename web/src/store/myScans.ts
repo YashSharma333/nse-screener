@@ -21,7 +21,8 @@ export type ImportResult = { ok: true; scan: MyScan } | { ok: false; message: st
 
 export const MAX_NAME = 100
 export const MAX_DESCRIPTION = 500
-const MAX_FILE = 1_000_000
+/** Largest import text or file, in characters / bytes. */
+export const MAX_FILE = 1_000_000
 /** At most this many scans in one backup file. */
 export const MAX_BACKUP_SCANS = 500
 const DEFAULT_NAME = 'Imported scan'
@@ -193,7 +194,7 @@ export function strategyJson(scan: Draft): string {
   return JSON.stringify(strategyShape(scan), null, 2)
 }
 
-/** One scan as a strategy-file-shaped JSON text (2-space indent); empty text if the id is unknown. */
+/** One saved scan by id as strategy-file JSON; empty text if unknown. Kept for callers that only have an id. */
 function exportOne(id: string): string {
   const scan = store.getSnapshot().items.find((s) => s.id === id)
   return scan === undefined ? '' : strategyJson(scan)
