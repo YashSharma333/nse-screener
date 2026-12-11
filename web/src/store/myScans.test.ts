@@ -281,7 +281,7 @@ describe('stored data', () => {
     const { result } = setup()
     expect(result.current.scans).toEqual([])
     expect(result.current.problem).toBe(
-      'Your saved scans could not be read, so the list starts empty. Download a backup next time.',
+      'Your saved scans could not be read, so the list starts empty. Download a backup next time. A copy of the unreadable data is kept in this browser when you next save.',
     )
     expect(localStorage.getItem(KEY)).toBe('{broken')
     act(() => {
@@ -483,5 +483,16 @@ describe('strategyJson', () => {
     const text = strategyJson({ name: 'L', description: 'd', condition: cmp(1) })
     expect(JSON.parse(text)).toEqual({ name: 'L', description: 'd', entry: { condition: cmp(1) } })
     expect(text).toContain('\n  "name"')
+  })
+})
+
+describe('copy of unreadable data', () => {
+  it('keeps corrupt text under .broken when the first save happens', () => {
+    localStorage.setItem(KEY, '{broken')
+    const { result } = setup()
+    act(() => {
+      result.current.add('A', '', cmp(1))
+    })
+    expect(localStorage.getItem(`${KEY}.broken`)).toBe('{broken')
   })
 })

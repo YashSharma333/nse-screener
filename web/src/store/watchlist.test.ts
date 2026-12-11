@@ -145,3 +145,14 @@ describe('useWatchlist', () => {
     expect(second.result.current.symbols).toEqual(['ABC'])
   })
 })
+
+describe('copy of unreadable data', () => {
+  it('keeps corrupt text under .broken when the first save happens', () => {
+    localStorage.setItem('nse.watchlist.v1', '{broken')
+    const { result } = renderHook(() => useWatchlist())
+    act(() => {
+      result.current.toggle('TCS')
+    })
+    expect(localStorage.getItem('nse.watchlist.v1.broken')).toBe('{broken')
+  })
+})

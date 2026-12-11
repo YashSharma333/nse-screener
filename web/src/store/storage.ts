@@ -114,6 +114,8 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
   let unsaved = false
   // the stored text we last read or wrote, to notice another tab's change before saving
   let lastText: string | null = null
+  // stored text that the next save would overwrite although part of it was unreadable
+  let backupText: string | null = null
   const listeners = new Set<() => void>()
 
   function rawText(): string | null {
@@ -121,6 +123,19 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
       return localStorage.getItem(key)
     } catch {
       return null
+    }
+  }
+
+  /** Best effort: keeps the first copy of damaged text under `<key>.broken`; never throws. */
+  function keepBackup(): void {
+    if (backupText === null) return
+    const text = backupText
+    backupText = null
+    try {
+      if (localStorage.getItem(`${key}.broken`) === null)
+        localStorage.setItem(`${key}.broken`, text)
+    } catch {
+      // full or blocked: the normal save must still go ahead
     }
   }
 
@@ -143,6 +158,11 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
     let problem: string | null = result.problem ?? null
     if (result.value !== null && dropped > 0) {
       problem = `${String(dropped)} saved ${dropped === 1 ? 'entry was' : 'entries were'} not valid and ${dropped === 1 ? 'was' : 'were'} skipped.`
+    }
+    const damaged = result.kind === 'unreadable' || (result.value !== null && dropped > 0)
+    backupText = damaged ? lastText : null
+    if (backupText !== null && problem !== null) {
+      problem += ' A copy of the unreadable data is kept in this browser when you next save.'
     }
     return { items: result.value ?? [], problem }
   }
@@ -201,6 +221,7 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
     if (locked) {
       problem = lockedMessage
     } else {
+      keepBackup()
       const written = writeJson(key, { version: SUPPORTED_VERSION, [field]: next.items })
       unsaved = !written.ok
       if (written.ok) {

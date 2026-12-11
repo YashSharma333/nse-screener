@@ -215,3 +215,69 @@ describe('createListStore', () => {
     expect(result.problem).toContain('could not be read')
   })
 })
+
+describe('keeping a copy of unreadable data', () => {
+  const BROKEN = `${KEY}.broken`
+  const make = (dropOdd = false) =>
+    createListStore<number>({
+      key: KEY,
+      field: 'items',
+      what: 'numbers',
+      lockedMessage: 'locked',
+      parse: (raw) => {
+        const items = raw.filter((x): x is number => typeof x === 'number')
+        return { items, dropped: dropOdd ? raw.length - items.length : 0 }
+      },
+    })
+
+  it('copies corrupt text to .broken before the first save', () => {
+    localStorage.setItem(KEY, '{nope')
+    const store = make()
+    expect(store.getSnapshot().problem).toContain('copy of the unreadable data')
+    expect(localStorage.getItem(BROKEN)).toBeNull()
+    store.mutate(() => ({ items: [7] }))
+    expect(localStorage.getItem(BROKEN)).toBe('{nope')
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toEqual({ version: 1, items: [7] })
+  })
+  it('copies the original text when entries were dropped', () => {
+    const text = JSON.stringify({ version: 1, items: [1, 'bad', 2] })
+    localStorage.setItem(KEY, text)
+    const store = make(true)
+    expect(store.getSnapshot().items).toEqual([1, 2])
+    store.mutate((items) => ({ items: [...items, 3] }))
+    expect(localStorage.getItem(BROKEN)).toBe(text)
+  })
+  it('keeps the first copy on later saves and later loads', () => {
+    localStorage.setItem(KEY, '{first')
+    const store = make()
+    store.mutate(() => ({ items: [1] }))
+    store.mutate(() => ({ items: [2] }))
+    expect(localStorage.getItem(BROKEN)).toBe('{first')
+    localStorage.setItem(KEY, '{second')
+    store.reset()
+    store.mutate(() => ({ items: [3] }))
+    expect(localStorage.getItem(BROKEN)).toBe('{first')
+  })
+  it('does not copy anything for good data or a newer version', () => {
+    localStorage.setItem(KEY, JSON.stringify({ version: 2, items: [] }))
+    const store = make()
+    store.mutate(() => ({ items: [1] }))
+    expect(localStorage.getItem(BROKEN)).toBeNull()
+  })
+  it('still saves when the copy cannot be written', () => {
+    localStorage.setItem(KEY, '{nope')
+    const store = make()
+    const real = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      k: string,
+      v: string,
+    ) {
+      if (k === BROKEN) throw new DOMException('full', 'QuotaExceededError')
+      real.call(this, k, v)
+    })
+    store.mutate(() => ({ items: [9] }))
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toEqual({ version: 1, items: [9] })
+    expect(localStorage.getItem(BROKEN)).toBeNull()
+  })
+})
