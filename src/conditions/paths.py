@@ -7,7 +7,8 @@ A path is the part's place in the ORIGINAL tree (switched-off parts included): t
 
 from __future__ import annotations
 
-from src.conditions.nodes import GroupNode, Node
+from src.conditions.active import active_condition
+from src.conditions.nodes import ConditionError, GroupNode, Node
 
 
 def true_false_paths(node: Node) -> list[tuple[str, Node]]:
@@ -19,6 +20,31 @@ def true_false_paths(node: Node) -> list[tuple[str, Node]]:
     found: list[tuple[str, Node]] = []
     _walk(node, "", found)
     return found
+
+
+def active_parts(node: Node) -> list[tuple[str, Node, Node | None]]:
+    """``true_false_paths`` plus each part's pruned form: ``(path, part, active)``.
+
+    ``active`` is the part without its switched-off children, or None when it is "off": the
+    part or one of its parents is switched off, or nothing is left of it after pruning. This
+    is the one rule behind every line's ``on`` flag.
+    """
+    on_by_path: dict[str, bool] = {}
+    found: list[tuple[str, Node, Node | None]] = []
+    for path, part in true_false_paths(node):
+        parent_on = on_by_path[path.rpartition(".")[0]] if path else True
+        active = _active_or_none(part) if parent_on else None
+        on_by_path[path] = active is not None
+        found.append((path, part, active))
+    return found
+
+
+def _active_or_none(part: Node) -> Node | None:
+    """The part without its switched-off children, or None when nothing is left of it."""
+    try:
+        return active_condition(part)
+    except ConditionError:
+        return None
 
 
 def _walk(node: Node, path: str, found: list[tuple[str, Node]]) -> None:

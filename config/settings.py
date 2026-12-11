@@ -63,7 +63,8 @@ CONDITION_TEXT_MAX: int = 200
 # ---------------------------------------------------------------------------
 # Scanner page (ui/Dashboard.py)
 # ---------------------------------------------------------------------------
-# How many different scans the page remembers (each result is small: the matching rows only).
+# How many different scans the page and the API remember (each result is small: the matching rows
+# only; one worst-case API answer is about 4 MB, so 16 entries are about 64 MB at most).
 SCAN_CACHE_ENTRIES: int = 16
 # At most this many "values the condition used" columns next to the matches.
 SCAN_VALUE_COLUMNS_MAX: int = 8
@@ -76,6 +77,39 @@ SCAN_TIME_LIMIT_SECONDS: float = 120
 SCAN_TIME_LIMIT_MIN_SECONDS: float = 60
 # Series ticked by default in the scanner's universe filter.
 SCAN_DEFAULT_SERIES: tuple[str, ...] = ("EQ",)
+# Readable name of each series code, shown by the API (/api/meta) in the universe filter.
+SERIES_LABELS: dict[str, str] = {
+    "EQ": "Equity",
+    "BE": "Trade-to-trade (BE)",
+    "BZ": "Trade-to-trade (BZ)",
+    "SM": "SME",
+    "ST": "SME (trade-for-trade)",
+}
+# /api/health reports "stale" when the data is more than this many calendar days old. Four days
+# covers a weekend plus one market holiday.
+API_STALE_DAYS: int = 4
+# /api/conditions/check lists at most this many errors, so one broken tree gives a small answer.
+API_CHECK_ERRORS_MAX: int = 20
+# /api/stocks returns at most this many bars (about ten years of trading days); also caps what is
+# remembered per stock.
+API_HISTORY_DAYS_MAX: int = 2600
+# The API remembers the detail of this many stocks (plain lists; measured at about 1.5 MB each for
+# 2600 bars, so 16 stocks are about 24 MB at most).
+API_STOCK_CACHE_ENTRIES: int = 16
+# /api/stocks returns this many bars when the request gives no ``days`` (about one trading year).
+API_STOCK_DAYS_DEFAULT: int = 250
+# The API accepts symbols up to this long (the longest NSE symbol is about 10 characters).
+API_SYMBOL_MAX_LENGTH: int = 20
+# Retry-After (seconds) of the 429 answer sent while another scan is running.
+API_BUSY_RETRY_SECONDS: int = 5
+# At most this many stock/explain loads read the cache at once (each cold load holds about 10-20 MB
+# for a moment); more requests wait their turn instead of being refused.
+API_STOCK_LOADS_MAX: int = 2
+# /api/scan, /api/explain and /api/conditions/check refuse a condition with more than this many
+# parts (objects in the JSON), counted before validation. The largest library strategy has 82 and
+# a hand-built tree in the rule builder a few dozen; a scan keeps a number column per part in
+# memory, so an unlimited tree could exhaust the 1 GB server.
+API_CONDITION_NODES_MAX: int = 300
 # Market cap is stored in rupees; the page asks for crores (1 crore = 10,000,000).
 RUPEES_PER_CRORE: int = 10_000_000
 

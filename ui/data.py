@@ -16,7 +16,6 @@ remembered function, so Streamlit never remembers it and the page shows why it s
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import threading
@@ -25,14 +24,25 @@ from typing import Any
 
 import pandas as pd
 import streamlit as st
-from pydantic import ValidationError
 
 from config import settings
+from src.common.scan_limit import scan_time_limit as _scan_time_limit
 from src.computation import cache_reader
-from src.computation.indicators.resolver import IndicatorSpec, ind
-from src.conditions import ConditionError, Node, condition_to_dict, parse_condition
+from src.computation.indicators.resolver import IndicatorSpec
+from src.computation.stock_detail import (  # noqa: F401  (the detail specs live in src; the UI keeps the names)
+    DETAIL_INDICATORS,
+    EMA_20,
+    HIGH_252,
+    LOW_252,
+    RSI_14,
+    SMA_50,
+    SMA_200,
+    VOLUME_AVERAGE_20,
+)
+from src.conditions import ConditionError, Node, parse_condition
+from src.conditions.key import condition_key
 from src.conditions.scan import ScanResult, ScanTimeLimitError, explain, scan, value_parts
-from src.strategies.spec import StrategySpec
+from src.strategies.library import read_library
 
 logger = logging.getLogger(__name__)
 
@@ -45,37 +55,10 @@ _CHANGE_1D_PART = parse_condition(
     {"type": "indicator", "name": "percent_change", "params": {"length": 1}}
 )
 
-# The latest values the stock detail shows; all of them are saved in the cache.
-SMA_50 = ind("sma", length=50)
-SMA_200 = ind("sma", length=200)
-EMA_20 = ind("ema", length=20)
-RSI_14 = ind("rsi", length=14)
-HIGH_252 = ind("window", source="high", length=252, stat="max", days_ago=1)
-LOW_252 = ind("window", source="low", length=252, stat="min", days_ago=1)
-VOLUME_AVERAGE_20 = ind("sma", source="volume", length=20)
-DETAIL_INDICATORS = (SMA_50, SMA_200, EMA_20, RSI_14, HIGH_252, LOW_252, VOLUME_AVERAGE_20)
-
 
 def get_cache_invalidation_token() -> tuple[float, str]:
-    """Compute a lightweight cache invalidation token: (parquet_mtime, meta_sha256)."""
-    cache_path = settings.INDICATORS_CACHE_PATH
-    meta_path = cache_path.with_suffix(".meta.json")
-
-    mtime = 0.0
-    if cache_path.exists():
-        try:
-            mtime = cache_path.stat().st_mtime
-        except OSError:
-            mtime = 0.0
-
-    meta_hash = "missing"
-    if meta_path.exists():
-        try:
-            meta_hash = hashlib.sha256(meta_path.read_bytes()).hexdigest()
-        except OSError:
-            meta_hash = "error"
-
-    return mtime, meta_hash
+    """The cache token (file time, meta hash); the rule lives in ``cache_reader.cache_token``."""
+    return cache_reader.cache_token()
 
 
 def get_data_date() -> str | None:
@@ -88,33 +71,14 @@ def get_data_date() -> str | None:
 def saved_scans() -> dict[str, Node]:
     """Saved conditions to pick from: the entry condition of every strategy in the library."""
     scans: dict[str, Node] = {}
-    folder = Path(settings.STRATEGY_LIBRARY_DIR)
-    for path in sorted(folder.glob("*.json")) if folder.exists() else []:
-        try:
-            spec = StrategySpec.from_json(path)
-        except (OSError, ValueError, ValidationError) as exc:
-            logger.warning("Skipping strategy file %s: %s", path, exc)
-            continue
+    for _stem, spec in read_library(Path(settings.STRATEGY_LIBRARY_DIR)):
         scans[spec.name] = spec.entry.condition
     return scans
 
 
 def scan_time_limit() -> float:
-    """The page's time limit per scan in seconds, read from settings when a scan runs."""
-    limit = float(settings.SCAN_TIME_LIMIT_SECONDS)
-    if limit < settings.SCAN_TIME_LIMIT_MIN_SECONDS:
-        logger.warning(
-            "SCAN_TIME_LIMIT_SECONDS=%g is below the minimum; using %g s",
-            limit,
-            settings.SCAN_TIME_LIMIT_MIN_SECONDS,
-        )
-        return float(settings.SCAN_TIME_LIMIT_MIN_SECONDS)
-    return limit
-
-
-def condition_key(condition: Node) -> str:
-    """The condition as sorted JSON text: the same tree always gives the same cache key."""
-    return json.dumps(condition_to_dict(condition), sort_keys=True)
+    """The page's time limit per scan in seconds (the rule is in ``src.common.scan_limit``)."""
+    return _scan_time_limit()
 
 
 @st.cache_data(max_entries=settings.SCAN_CACHE_ENTRIES, show_spinner=False)

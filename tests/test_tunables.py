@@ -131,3 +131,55 @@ def test_crosscheck_tolerance_comes_from_settings(
 def test_condition_text_max_limits_labels_and_notes() -> None:
     """CONDITION_TEXT_MAX is the longest label or note a rule or group may carry."""
     assert settings.CONDITION_TEXT_MAX == 200
+
+
+def test_series_labels_name_every_regular_series() -> None:
+    """SERIES_LABELS is what the API shows for each series code in the universe filter."""
+    assert set(settings.SERIES_LABELS) == set(settings.REGULAR_SERIES)
+    assert settings.SERIES_LABELS["EQ"] == "Equity"
+    assert settings.SERIES_LABELS["SM"] == "SME"
+
+
+def test_api_stale_days_covers_a_weekend_plus_one_holiday() -> None:
+    """API_STALE_DAYS: days of age after which /api/health says the data is stale."""
+    assert settings.API_STALE_DAYS == 4
+
+
+def test_api_check_errors_max_keeps_the_check_answer_small() -> None:
+    """API_CHECK_ERRORS_MAX: most errors /api/conditions/check lists for one condition."""
+    assert settings.API_CHECK_ERRORS_MAX == 20
+
+
+def test_api_history_days_max_covers_about_ten_years() -> None:
+    """API_HISTORY_DAYS_MAX: most bars /api/stocks returns (about ten years of trading days)."""
+    assert settings.API_HISTORY_DAYS_MAX == 2600
+
+
+def test_api_stock_cache_entries_stays_small() -> None:
+    """API_STOCK_CACHE_ENTRIES: stocks whose detail the API remembers (1 GB server)."""
+    assert settings.API_STOCK_CACHE_ENTRIES == 16
+
+
+def test_api_stock_days_default_is_about_one_trading_year() -> None:
+    """API_STOCK_DAYS_DEFAULT: bars /api/stocks returns when ``days`` is not given."""
+    assert settings.API_STOCK_DAYS_DEFAULT == 250
+
+
+def test_api_symbol_max_length_covers_the_longest_nse_symbol() -> None:
+    """API_SYMBOL_MAX_LENGTH: longest symbol the API accepts (NSE's longest is about 10)."""
+    assert settings.API_SYMBOL_MAX_LENGTH == 20
+
+
+def test_api_busy_retry_seconds_is_a_short_wait() -> None:
+    """API_BUSY_RETRY_SECONDS: the Retry-After of the 429 sent while another scan runs."""
+    assert settings.API_BUSY_RETRY_SECONDS == 5
+
+
+def test_api_stock_loads_max_bounds_cold_loads() -> None:
+    """API_STOCK_LOADS_MAX: stock/explain loads from the cache that may run at once (1 GB)."""
+    assert settings.API_STOCK_LOADS_MAX == 2
+
+
+def test_api_condition_nodes_max_is_about_ten_times_the_largest_library_tree() -> None:
+    """API_CONDITION_NODES_MAX: most parts of a posted condition (the library's largest has 82)."""
+    assert settings.API_CONDITION_NODES_MAX == 300

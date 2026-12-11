@@ -169,3 +169,20 @@ def test_snapshot_fills_market_cap_from_earlier_days(
     snapshot, _message = cache_reader.read_snapshot()
 
     assert snapshot["market_cap"].iloc[0] == 5.0
+
+
+def test_cache_token_changes_when_the_meta_or_cache_file_changes() -> None:
+    """The token is (cache file mtime, meta sha256): it moves when either file changes."""
+    cache_path = settings.INDICATORS_CACHE_PATH
+    meta_path = cache_path.with_suffix(".meta.json")
+    assert cache_reader.cache_token() == (0.0, "missing")
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text("fake parquet")
+    meta_path.write_text('{"db_max_date": "2026-12-01"}')
+    mtime, first = cache_reader.cache_token()
+    assert mtime > 0.0
+    assert len(first) == 64
+
+    meta_path.write_text('{"db_max_date": "2026-12-02"}')
+    assert cache_reader.cache_token()[1] != first
