@@ -44,14 +44,12 @@ export function useCatalog() {
   })
 }
 
-/** The plain-English rule lines of a condition (POST /api/conditions/check); runs only when `enabled`. */
-// Callers gate the request by mounting the component that calls this; `enabled` is kept as a switch.
-export function useCheckLines(condition: unknown, enabled: boolean) {
+/** The plain-English rule lines of a condition (POST /api/conditions/check). Callers gate the request by mounting the component that calls this. */
+export function useCheckLines(condition: unknown) {
   return useQuery({
     queryKey: ['check-lines', JSON.stringify(condition)],
     queryFn: ({ signal }) =>
       apiPost<CheckResponse>('/api/conditions/check', { condition }, { signal }),
-    enabled,
     staleTime: FIVE_MINUTES,
   })
 }

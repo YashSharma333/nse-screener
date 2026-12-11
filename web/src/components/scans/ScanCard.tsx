@@ -43,7 +43,7 @@ function Lines({ lines }: { lines: NonNullable<CardScan['lines']> }) {
 }
 
 function MyRules({ scan }: { scan: CardScan }) {
-  const check = useCheckLines(scan.condition, true)
+  const check = useCheckLines(scan.condition)
   if (check.isPending) return <p className="text-sm text-muted-foreground">Reading the rules…</p>
   if (check.isError)
     return <p className="text-sm text-muted-foreground">Could not read the rules just now.</p>

@@ -16,8 +16,8 @@ const check = vi.hoisted((): { value: CheckState; calls: boolean[] } => ({
   calls: [],
 }))
 vi.mock('@/api/hooks', () => ({
-  useCheckLines: (_c: unknown, enabled: boolean) => {
-    check.calls.push(enabled)
+  useCheckLines: (condition: unknown) => {
+    check.calls.push(condition !== undefined)
     return check.value
   },
 }))
