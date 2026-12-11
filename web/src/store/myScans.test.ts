@@ -102,7 +102,7 @@ describe('add, update, remove, duplicate', () => {
       original = result.current.add('X', 'd', cmp(1))
     })
     act(() => {
-      copy = result.current.duplicate(original.id)
+      copy = result.current.duplicate(original.id) as MyScan
     })
     expect(copy.name).toBe('Copy of X')
     expect(copy.id).not.toBe(original.id)
@@ -115,7 +115,7 @@ describe('add, update, remove, duplicate', () => {
     let copy = result.current.scans[0] as MyScan
     act(() => {
       const original = result.current.add('n'.repeat(100), '', cmp(1))
-      copy = result.current.duplicate(original.id)
+      copy = result.current.duplicate(original.id) as MyScan
     })
     expect(copy.name).toHaveLength(100)
     expect(copy.name.startsWith('Copy of ')).toBe(true)
@@ -351,8 +351,106 @@ describe('stored data', () => {
     }
     act(() => {
       localStorage.setItem(KEY, JSON.stringify({ version: 1, scans: [other] }))
-      window.dispatchEvent(new StorageEvent('storage', { key: KEY }))
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
     })
     expect(result.current.scans.map((s) => s.name)).toEqual(['Other'])
+  })
+
+  it('does not overwrite scans from another version', () => {
+    const text = JSON.stringify({ version: 2, scans: [] })
+    localStorage.setItem(KEY, text)
+    const { result } = setup()
+    act(() => {
+      result.current.add('A', '', cmp(1))
+    })
+    expect(result.current.scans).toHaveLength(1)
+    expect(result.current.problem).toContain('different version')
+    expect(localStorage.getItem(KEY)).toBe(text)
+  })
+  it('clears the corrupt-read notice after the first save', () => {
+    localStorage.setItem(KEY, '{broken')
+    const { result } = setup()
+    act(() => {
+      result.current.add('A', '', cmp(1))
+    })
+    expect(result.current.problem).toBeNull()
+  })
+  it('does not throw for 200,000-deep JSON, in an import or in storage', () => {
+    const deep = '['.repeat(200_000) + ']'.repeat(200_000)
+    localStorage.setItem(KEY, deep)
+    const { result } = setup()
+    expect(result.current.scans).toEqual([])
+    let outcome: ReturnType<typeof result.current.importJson> | undefined
+    act(() => {
+      outcome = result.current.importJson(deep)
+    })
+    expect(outcome?.ok).toBe(false)
+    expect(result.current.scans).toEqual([])
+    expect(localStorage.getItem(KEY)).toBe(deep)
+  })
+  it("keeps another tab's scans when it wrote while nothing was subscribed", () => {
+    const first = setup()
+    act(() => {
+      first.result.current.add('Mine', '', cmp(1))
+    })
+    first.unmount()
+    const other = {
+      id: 'my-other',
+      name: 'Other',
+      description: '',
+      condition: cmp(9),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? '') as { scans: unknown[] }
+    localStorage.setItem(KEY, JSON.stringify({ version: 1, scans: [...stored.scans, other] }))
+    const second = setup()
+    act(() => {
+      second.result.current.add('Later', '', cmp(2))
+    })
+    expect(second.result.current.scans.map((s) => s.name)).toEqual(['Mine', 'Other', 'Later'])
+  })
+})
+
+describe('limits and no-ops', () => {
+  it('update refuses a long name or description and a no-op without writing', () => {
+    const { result } = setup()
+    let scan = result.current.scans[0] as MyScan
+    act(() => {
+      scan = result.current.add('A', 'd', cmp(1))
+    })
+    const before = localStorage.getItem(KEY)
+    const outcomes: unknown[] = []
+    act(() => {
+      outcomes.push(result.current.update(scan.id, { name: 'n'.repeat(101) }))
+      outcomes.push(result.current.update(scan.id, { description: 'd'.repeat(501) }))
+      outcomes.push(result.current.update(scan.id, { name: 'A', condition: cmp(1) }))
+    })
+    expect(outcomes).toEqual([null, null, null])
+    expect(result.current.scans[0]).toBe(scan)
+    expect(localStorage.getItem(KEY)).toBe(before)
+  })
+  it('duplicate returns null for an unknown id', () => {
+    const { result } = setup()
+    let copy: MyScan | null = result.current.scans[0] as MyScan
+    act(() => {
+      copy = result.current.duplicate('my-none')
+    })
+    expect(copy).toBeNull()
+  })
+  it('refuses a backup of more than 500 scans', () => {
+    const { result } = setup()
+    const scans = Array.from({ length: 501 }, () => ({
+      name: 's',
+      description: '',
+      condition: cmp(1),
+    }))
+    let outcome: ReturnType<typeof result.current.importJson> | undefined
+    act(() => {
+      outcome = result.current.importJson(JSON.stringify({ version: 1, scans }))
+    })
+    expect(outcome?.ok).toBe(false)
+    expect(outcome && !outcome.ok && outcome.message).toContain('500')
+    expect(result.current.scans).toEqual([])
   })
 })

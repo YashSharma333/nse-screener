@@ -14,6 +14,8 @@ const store = createListStore<string>({
   key: 'nse.watchlist.v1',
   field: 'symbols',
   what: 'watchlist',
+  lockedMessage:
+    'Your watchlist is from a different version of this app, so changes are kept only until you close the page.',
   parse: (raw) => {
     const seen = new Set<string>()
     for (const entry of raw) {

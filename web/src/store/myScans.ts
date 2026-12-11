@@ -22,6 +22,8 @@ export type ImportResult = { ok: true; scan: MyScan } | { ok: false; message: st
 export const MAX_NAME = 100
 export const MAX_DESCRIPTION = 500
 const MAX_FILE = 1_000_000
+/** At most this many scans in one backup file. */
+export const MAX_BACKUP_SCANS = 500
 const DEFAULT_NAME = 'Imported scan'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,6 +57,8 @@ const store = createListStore<MyScan>({
   key: 'nse.myScans.v1',
   field: 'scans',
   what: 'saved scans',
+  lockedMessage:
+    'Your saved scans are from a different version of this app, so changes are kept only until you close the page.',
   parse: (raw) => {
     const items: MyScan[] = []
     for (const entry of raw) {
@@ -134,12 +138,18 @@ function add(name: string, description: string, condition: Node, copiedFrom?: st
   return scan
 }
 
-/** Changes a scan's name, description or condition (an invalid condition changes nothing). */
-function update(id: string, patch: MyScanPatch): void {
+/**
+ * Changes a scan's name, description or condition and returns it; null (nothing saved, updatedAt
+ * untouched) for an unknown id, a name or description over the limit, an invalid condition, or no change.
+ */
+function update(id: string, patch: MyScanPatch): MyScan | null {
+  let result: MyScan | null = null
   store.mutate((items) => {
     const current = items.find((s) => s.id === id)
     if (current === undefined) return null
-    const next: MyScan = { ...current, updatedAt: now() }
+    if (patch.name !== undefined && patch.name.length > MAX_NAME) return null
+    if (patch.description !== undefined && patch.description.length > MAX_DESCRIPTION) return null
+    const next: MyScan = { ...current }
     if (patch.name !== undefined) next.name = patch.name
     if (patch.description !== undefined) next.description = patch.description
     if (patch.condition !== undefined) {
@@ -147,8 +157,16 @@ function update(id: string, patch: MyScanPatch): void {
       if (!tree.ok) return null
       next.condition = tree.tree
     }
+    const same =
+      next.name === current.name &&
+      next.description === current.description &&
+      JSON.stringify(next.condition) === JSON.stringify(current.condition)
+    if (same) return null
+    next.updatedAt = now()
+    result = next
     return { items: items.map((s) => (s.id === id ? next : s)) }
   })
+  return result
 }
 
 /** Deletes a scan. */
@@ -158,10 +176,10 @@ function remove(id: string): void {
   )
 }
 
-/** Copies a scan as "Copy of <name>" with a new id; returns the copy (throws on an unknown id: a caller bug). */
-function duplicate(id: string): MyScan {
+/** Copies a scan as "Copy of <name>" with a new id and returns the copy, or null for an unknown id. */
+function duplicate(id: string): MyScan | null {
   const original = store.getSnapshot().items.find((s) => s.id === id)
-  if (original === undefined) throw new Error(`No saved scan with id ${id}`)
+  if (original === undefined) return null
   const name = `Copy of ${original.name}`.slice(0, MAX_NAME)
   return add(name, original.description, original.condition, original.id)
 }
@@ -190,8 +208,8 @@ function importJson(text: string): ImportResult {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
+  } catch {
+    // SyntaxError, or RangeError for absurdly deep JSON
     return { ok: false, message: 'That file is not valid JSON' }
   }
   const drafts: Draft[] = []
@@ -199,6 +217,11 @@ function importJson(text: string): ImportResult {
     if (parsed.version !== 1 || !Array.isArray(parsed.scans))
       return { ok: false, message: 'This backup file is not a version this page can read' }
     if (parsed.scans.length === 0) return { ok: false, message: 'This backup has no scans' }
+    if (parsed.scans.length > MAX_BACKUP_SCANS)
+      return {
+        ok: false,
+        message: `This backup has more than ${String(MAX_BACKUP_SCANS)} scans, which is the limit for one file`,
+      }
     for (const [i, item] of (parsed.scans as unknown[]).entries()) {
       const draft = toDraft(item)
       if (!draft.ok) {

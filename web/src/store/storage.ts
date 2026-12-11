@@ -4,6 +4,8 @@
 export interface ReadResult<T> {
   value: T | null
   problem?: string
+  /** Why the value is null: 'version' (stored by another version of the app) or 'unreadable'. */
+  kind?: 'version' | 'unreadable'
 }
 
 /** Result of a write: ok, or a plain-English problem. */
@@ -41,19 +43,25 @@ export function readJson<T>(
   } catch (error) {
     // SecurityError when site data is blocked; anything else is just as unreadable
     console.warn(`localStorage read failed (${errorName(error)})`)
-    return { value: null, problem }
+    return { value: null, problem, kind: 'unreadable' }
   }
   if (text === null) return { value: null }
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
-    return { value: null, problem }
+  } catch {
+    // SyntaxError, or RangeError for absurdly deep JSON: either way the text is unreadable
+    return { value: null, problem, kind: 'unreadable' }
   }
-  if (!isRecord(parsed) || parsed.version !== SUPPORTED_VERSION) return { value: null, problem }
-  const value = validate(parsed)
-  return value === null ? { value: null, problem } : { value }
+  if (!isRecord(parsed)) return { value: null, problem, kind: 'unreadable' }
+  if (parsed.version !== SUPPORTED_VERSION) return { value: null, problem, kind: 'version' }
+  let value: T | null
+  try {
+    value = validate(parsed)
+  } catch {
+    return { value: null, problem, kind: 'unreadable' }
+  }
+  return value === null ? { value: null, problem, kind: 'unreadable' } : { value }
 }
 
 /** Writes a value as JSON; never throws, and reports a full or blocked store as a problem. */
@@ -90,17 +98,32 @@ export interface ListStoreOptions<T> {
   field: string
   /** Plain name for messages ("saved scans", "watchlist"). */
   what: string
+  /** Shown instead of saving when the stored value comes from another version of the app. */
+  lockedMessage: string
   /** Turns stored array entries into items, counting entries it dropped. */
   parse: (raw: unknown[]) => { items: T[]; dropped: number }
 }
 
 /** A localStorage-backed list store for useSyncExternalStore with a stable snapshot and tab sync. */
 export function createListStore<T>(options: ListStoreOptions<T>) {
-  const { key, field, what, parse } = options
+  const { key, field, what, parse, lockedMessage } = options
   let snapshot: ListSnapshot<T> | null = null
+  // true while the stored value belongs to another version of the app: never overwrite it
+  let locked = false
+  // the stored text we last read or wrote, to notice another tab's change before saving
+  let lastText: string | null = null
   const listeners = new Set<() => void>()
 
+  function rawText(): string | null {
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return null
+    }
+  }
+
   function load(): ListSnapshot<T> {
+    lastText = rawText()
     let dropped = 0
     const result = readJson(
       key,
@@ -113,6 +136,7 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
       },
       what,
     )
+    locked = result.kind === 'version'
     let problem: string | null = result.problem ?? null
     if (result.value !== null && dropped > 0) {
       problem = `${String(dropped)} saved ${dropped === 1 ? 'entry was' : 'entries were'} not valid and ${dropped === 1 ? 'was' : 'were'} skipped.`
@@ -130,6 +154,7 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
   }
 
   function onStorage(event: StorageEvent): void {
+    if (event.storageArea !== window.localStorage) return
     if (event.key !== null && event.key !== key) return
     snapshot = load()
     emit()
@@ -141,22 +166,41 @@ export function createListStore<T>(options: ListStoreOptions<T>) {
     listeners.add(listener)
     return () => {
       listeners.delete(listener)
-      if (listeners.size === 0) window.removeEventListener('storage', onStorage)
+      if (listeners.size === 0) {
+        window.removeEventListener('storage', onStorage)
+        // another tab may change the list while nobody listens: read again next time
+        snapshot = null
+      }
     }
   }
 
   /**
-   * Applies a change to the list and saves it. Returning null means no change. A failed write
-   * still updates the in-memory list and sets the problem once. Note: a corrupt or newer stored
-   * value stays in place until the first save here, which overwrites it.
+   * Applies a change to the list and saves it. Returning null means no change. The list is first
+   * re-read when another tab changed the stored text. A failed write still updates the in-memory
+   * list and sets the problem (the same text is not announced again); a good write clears it. A
+   * stored value from another version is never overwritten (memory only); a corrupt value is
+   * overwritten by the first save here.
    */
   function mutate(change: (items: readonly T[]) => Mutation<T> | null): void {
+    if (snapshot !== null && rawText() !== lastText) {
+      snapshot = load()
+      emit()
+    }
     const current = getSnapshot()
     const next = change(current.items)
     if (next === null) return
-    let problem = next.problem ?? current.problem
-    const written = writeJson(key, { version: SUPPORTED_VERSION, [field]: next.items })
-    if (!written.ok && written.problem !== undefined) problem = written.problem
+    let problem: string | null
+    if (locked) {
+      problem = lockedMessage
+    } else {
+      const written = writeJson(key, { version: SUPPORTED_VERSION, [field]: next.items })
+      if (written.ok) {
+        lastText = rawText()
+        problem = next.problem ?? null
+      } else {
+        problem = written.problem ?? next.problem ?? null
+      }
+    }
     snapshot = { items: next.items, problem }
     emit()
   }

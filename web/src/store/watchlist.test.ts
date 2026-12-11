@@ -103,8 +103,33 @@ describe('useWatchlist', () => {
     const { result } = renderHook(() => useWatchlist())
     act(() => {
       localStorage.setItem('nse.watchlist.v1', JSON.stringify({ version: 1, symbols: ['Z'] }))
-      window.dispatchEvent(new StorageEvent('storage', { key: 'nse.watchlist.v1' }))
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'nse.watchlist.v1', storageArea: localStorage }),
+      )
     })
     expect(result.current.symbols).toEqual(['Z'])
+  })
+  it('clears the "full" message after a removal', () => {
+    const { result } = renderHook(() => useWatchlist())
+    act(() => {
+      for (let i = 0; i < 200; i += 1) result.current.toggle(`S${String(i)}`)
+      result.current.toggle('EXTRA')
+    })
+    expect(result.current.problem).toBe('The watchlist is full (200).')
+    act(() => {
+      result.current.toggle('S0')
+    })
+    expect(result.current.problem).toBeNull()
+  })
+  it('does not overwrite a list from another version', () => {
+    const text = JSON.stringify({ version: 3, symbols: ['A'] })
+    localStorage.setItem('nse.watchlist.v1', text)
+    const { result } = renderHook(() => useWatchlist())
+    act(() => {
+      result.current.toggle('b')
+    })
+    expect(result.current.symbols).toEqual(['B'])
+    expect(result.current.problem).toContain('different version')
+    expect(localStorage.getItem('nse.watchlist.v1')).toBe(text)
   })
 })

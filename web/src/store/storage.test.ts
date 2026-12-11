@@ -70,6 +70,7 @@ describe('createListStore', () => {
       key: KEY,
       field: 'items',
       what: 'numbers',
+      lockedMessage: 'locked',
       parse: (raw) => ({
         items: raw.filter((x): x is number => typeof x === 'number'),
         dropped: 0,
@@ -117,7 +118,7 @@ describe('createListStore', () => {
     const listener = vi.fn()
     const off = store.subscribe(listener)
     localStorage.setItem(KEY, JSON.stringify({ version: 1, items: [4, 5] }))
-    window.dispatchEvent(new StorageEvent('storage', { key: KEY }))
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
     expect(store.getSnapshot().items).toEqual([4, 5])
     expect(listener).toHaveBeenCalled()
     off()
@@ -126,7 +127,7 @@ describe('createListStore', () => {
     const store = make()
     const before = store.getSnapshot()
     const off = store.subscribe(() => undefined)
-    window.dispatchEvent(new StorageEvent('storage', { key: 'other' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'other', storageArea: localStorage }))
     expect(store.getSnapshot()).toBe(before)
     off()
   })
@@ -136,5 +137,81 @@ describe('createListStore', () => {
     localStorage.clear()
     store.reset()
     expect(store.getSnapshot().items).toEqual([])
+  })
+
+  it('ignores storage events from another storage area', () => {
+    const store = make()
+    const before = store.getSnapshot()
+    const off = store.subscribe(() => undefined)
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: sessionStorage }))
+    expect(store.getSnapshot()).toBe(before)
+    off()
+  })
+  it("keeps another tab's entries when it wrote while nothing was subscribed", () => {
+    const store = make()
+    const off = store.subscribe(() => undefined)
+    store.mutate(() => ({ items: [1] }))
+    off()
+    localStorage.setItem(KEY, JSON.stringify({ version: 1, items: [1, 2] }))
+    store.mutate((items) => ({ items: [...items, 3] }))
+    expect(store.getSnapshot().items).toEqual([1, 2, 3])
+  })
+  it('re-reads before a change when another tab wrote while still subscribed', () => {
+    const store = make()
+    const off = store.subscribe(() => undefined)
+    store.mutate(() => ({ items: [1] }))
+    localStorage.setItem(KEY, JSON.stringify({ version: 1, items: [1, 9] })) // no event delivered
+    store.mutate((items) => ({ items: [...items, 3] }))
+    expect(store.getSnapshot().items).toEqual([1, 9, 3])
+    off()
+  })
+  it('clears a write problem after a later good write and does not repeat it before', () => {
+    const store = make()
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    store.mutate(() => ({ items: [1] }))
+    expect(store.getSnapshot().problem).toContain('full')
+    spy.mockRestore()
+    store.mutate(() => ({ items: [1, 2] }))
+    expect(store.getSnapshot().problem).toBeNull()
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toEqual({ version: 1, items: [1, 2] })
+  })
+  it('clears the corrupt-read notice after the first save', () => {
+    localStorage.setItem(KEY, '{nope')
+    const store = make()
+    expect(store.getSnapshot().problem).toContain('could not be read')
+    store.mutate(() => ({ items: [1] }))
+    expect(store.getSnapshot().problem).toBeNull()
+  })
+  it('clears a mutation problem on the next mutation without one', () => {
+    const store = make()
+    store.mutate((items) => ({ items: [...items], problem: 'full list' }))
+    expect(store.getSnapshot().problem).toBe('full list')
+    store.mutate(() => ({ items: [] }))
+    expect(store.getSnapshot().problem).toBeNull()
+  })
+  it('never overwrites a value from another version: memory only, with a message', () => {
+    const text = JSON.stringify({ version: 2, items: [1] })
+    localStorage.setItem(KEY, text)
+    const store = make()
+    store.mutate(() => ({ items: [5] }))
+    expect(store.getSnapshot().items).toEqual([5])
+    expect(store.getSnapshot().problem).toBe('locked')
+    expect(localStorage.getItem(KEY)).toBe(text)
+  })
+  it('does not throw for absurdly deep stored JSON', () => {
+    localStorage.setItem(KEY, '['.repeat(200_000) + ']'.repeat(200_000))
+    const store = make()
+    expect(store.getSnapshot().items).toEqual([])
+    expect(store.getSnapshot().problem).toContain('could not be read')
+  })
+  it('does not throw when the validator throws', () => {
+    localStorage.setItem(KEY, JSON.stringify({ version: 1, items: [] }))
+    const result = readJson(KEY, () => {
+      throw new RangeError('deep')
+    })
+    expect(result.value).toBeNull()
+    expect(result.problem).toContain('could not be read')
   })
 })
