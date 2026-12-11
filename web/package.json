@@ -10,6 +10,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
+    "samples": "node scripts/make-samples.mjs",
     "e2e": "playwright test",
     "types": "openapi-typescript openapi.json -o src/api/schema.d.ts",
     "preview": "vite preview"
