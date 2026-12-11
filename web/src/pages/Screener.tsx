@@ -1,3 +1,454 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useCheckLines, useMeta, useScans } from '@/api/hooks'
+import { useScan } from '@/api/useScan'
+import { ColumnMenu } from '@/components/results/ColumnMenu'
+import { ResultsTable, sortRows, type SortState } from '@/components/results/ResultsTable'
+import { RunBar } from '@/components/results/RunBar'
+import { ZeroExplanation } from '@/components/results/ZeroExplanation'
+import { GroupView } from '@/components/rules/GroupView'
+import { UniverseFilters, type SeriesChip } from '@/components/rules/UniverseFilters'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { formatDay } from '@/format/dates'
+import { formatRupees } from '@/format/money'
+import { useMessages } from '@/hooks/useMessages'
+import { csvFileName, downloadText } from '@/lib/download'
+import { toCsv } from '@/model/csv'
+import { explainZero } from '@/model/explainZero'
+import { effectiveOnMap, hasOnCompare, trueFalsePaths } from '@/model/paths'
+import { parseTree, type Node } from '@/model/tree'
+import { decodeState, encodeState, type UrlState } from '@/model/urlState'
+import { filterRows, seriesCounts } from '@/model/universe'
+import { MAX_NAME, useMyScans } from '@/store/myScans'
+
+/** The tree a new scan starts with: all of, one rule `close > 0` (the shape the backend wants). */
+const STARTER: Node = {
+  type: 'group',
+  mode: 'all',
+  children: [
+    {
+      type: 'compare',
+      op: '>',
+      left: { type: 'field', name: 'close' },
+      right: { type: 'number', value: 0 },
+    },
+  ],
+}
+
+type Kind = 'new' | 'library' | 'mine'
+
+interface Meta {
+  kind: Kind
+  name: string
+  description: string
+}
+
+function sortToState(sort: string | null): SortState | null {
+  if (sort === null) return null
+  const at = sort.lastIndexOf(':')
+  return { id: sort.slice(0, at), desc: sort.slice(at + 1) === 'desc' }
+}
+
+function stateToSort(s: SortState | null): string | null {
+  return s === null ? null : `${s.id}:${s.desc ? 'desc' : 'asc'}`
+}
+
+function clip(text: string, max: number): string {
+  return Array.from(text).slice(0, max).join('')
+}
+
+function matchesSearch(symbol: string, search: string): boolean {
+  const q = search.trim().toLowerCase()
+  return q === '' || symbol.toLowerCase().includes(q)
+}
+
+interface WorkspaceProps {
+  tree: Node
+  meta: Meta
+  onEdit: (next: Node) => void
+  onSaveCopy: () => void
+}
+
+/** The screener once its tree is known (mounted only then, so the rule texts are fetched for a real tree). */
+function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const apiMeta = useMeta()
+  const check = useCheckLines(tree)
+  const scan = useScan()
+  const { state, stale } = scan
+  const result = state.result
+
+  // Rule texts: keep the last good answer while a new one loads so the page never flashes to "Rule 1".
+  const [texts, setTexts] = useState<ReadonlyMap<string, string>>(new Map())
+  const [seenCheck, setSeenCheck] = useState<unknown>(undefined)
+  if (check.data !== seenCheck) {
+    setSeenCheck(check.data)
+    if (check.data?.ok === true) setTexts(new Map(check.data.lines.map((l) => [l.path, l.text])))
+  }
+
+  // Filters live in the URL (replace, so Back does not step through every keystroke).
+  const url = useMemo(() => decodeState(params.toString()), [params])
+  const defaultSeries = apiMeta.data?.default_series
+  const series = useMemo(
+    () => (url.series.length > 0 ? url.series : (defaultSeries ?? [])),
+    [url.series, defaultSeries],
+  )
+  const setUrl = (patch: Partial<UrlState>) => {
+    const next = new URLSearchParams(encodeState({ ...url, ...patch }))
+    const run = params.get('run')
+    if (run !== null) next.set('run', run)
+    setParams(next, { replace: true })
+  }
+  const [searchText, setSearchText] = useState(url.search)
+  const [capText, setCapText] = useState(url.minCap === null ? '' : String(url.minCap))
+  const [capError, setCapError] = useState<string | null>(null)
+  const sort = sortToState(url.sort)
+
+  // The tree each shown result came from, so badges can say "before your last change".
+  const [pendingTree, setPendingTree] = useState<Node | null>(null)
+  const [ranTree, setRanTree] = useState<Node | null>(null)
+  const [seenResult, setSeenResult] = useState(result)
+  if (result !== seenResult) {
+    setSeenResult(result)
+    setRanTree(pendingTree)
+  }
+  const outdated = useMemo(
+    () => ranTree !== null && JSON.stringify(ranTree) !== JSON.stringify(tree),
+    [ranTree, tree],
+  )
+
+  const runnable = hasOnCompare(tree)
+  const handleRun = useCallback(() => {
+    setPendingTree(tree)
+    scan.run(tree)
+  }, [scan, tree])
+
+  // ?run=1 runs once on load; the guard also covers StrictMode's second effect pass.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || params.get('run') !== '1') return
+    started.current = true
+    const next = new URLSearchParams(params)
+    next.delete('run')
+    setParams(next, { replace: true })
+    if (runnable) queueMicrotask(handleRun)
+  }, [params, setParams, runnable, handleRun])
+
+  const valueColumns = result?.value_columns
+  const max = apiMeta.data?.value_columns_max
+  const [chosen, setChosen] = useState<string[] | null>(null)
+  const shownColumns = useMemo(() => {
+    const all = valueColumns ?? []
+    if (chosen === null) return max === undefined ? all : all.slice(0, max)
+    return chosen.filter((c) => all.includes(c))
+  }, [valueColumns, chosen, max])
+
+  const seriesRows = useMemo(
+    () => (result ? filterRows(result.rows, { series, minMarketCapCrore: null }) : []),
+    [result, series],
+  )
+  const rows = useMemo(
+    () => (result ? filterRows(result.rows, { series, minMarketCapCrore: url.minCap }) : []),
+    [result, series, url.minCap],
+  )
+
+  const chips: SeriesChip[] = useMemo(() => {
+    if (result) return seriesCounts(result.rows, result.series_stocks)
+    return (apiMeta.data?.series ?? []).map((s) => ({ series: s.code }))
+  }, [result, apiMeta.data])
+
+  const explanation = useMemo(() => {
+    if (!result || seriesRows.length > 0) return null
+    const base = ranTree ?? tree
+    const on = effectiveOnMap(base)
+    const parts = trueFalsePaths(base)
+    const compares = new Set(parts.filter((p) => p.node.type === 'compare').map((p) => p.path))
+    return explainZero({
+      partCounts: result.part_counts,
+      seriesStocks: result.series_stocks,
+      selectedSeries: series,
+      lines: parts.map((p) => ({
+        path: p.path,
+        text: texts.get(p.path) ?? (p.path === '' ? 'Rule' : `Rule ${p.path}`),
+        on: on.get(p.path) ?? true,
+      })),
+      matchesInSelection: 0,
+      isCompare: (path) => compares.has(path),
+    })
+  }, [result, seriesRows, ranTree, tree, series, texts])
+
+  function toggleSeries(code: string) {
+    const next = series.includes(code) ? series.filter((s) => s !== code) : [...series, code]
+    if (next.length > 0) setUrl({ series: next })
+  }
+
+  function changeCap(text: string) {
+    setCapText(text)
+    const t = text.trim()
+    if (t === '') {
+      setCapError(null)
+      setUrl({ minCap: null })
+      return
+    }
+    const n = Number(t)
+    if (!/^\d+(\.\d+)?$/.test(t) || !Number.isFinite(n)) {
+      setCapError('Enter a number')
+      return
+    }
+    setCapError(null)
+    setUrl({ minCap: n })
+  }
+
+  function downloadCsv() {
+    if (!result) return
+    const shown = sortRows(rows, sort).filter((r) => matchesSearch(r.symbol, searchText))
+    downloadText(csvFileName(meta.name, result.day), toCsv(shown, shownColumns), 'text/csv')
+  }
+
+  const dim = stale && state.phase !== 'running'
+  const noSeries = result !== undefined && series.length === 0
+
+  return (
+    <div className="grid gap-4">
+      <header className="grid gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="mr-auto text-xl font-semibold">{meta.name}</h1>
+          {meta.kind === 'library' && (
+            <Button variant="outline" onClick={onSaveCopy}>
+              Save as my scan
+            </Button>
+          )}
+        </div>
+        {meta.description !== '' && (
+          <p className="text-sm text-muted-foreground">{meta.description}</p>
+        )}
+        {meta.kind === 'library' && (
+          <p className="text-sm text-muted-foreground">
+            This is a library scan. Your first change saves a copy in My scans.
+          </p>
+        )}
+      </header>
+
+      <GroupView
+        tree={tree}
+        onChange={onEdit}
+        lines={texts}
+        partCounts={result?.part_counts}
+        selectedSeries={series}
+        outdated={outdated}
+      />
+
+      <UniverseFilters
+        chips={chips}
+        selected={series}
+        onToggleSeries={toggleSeries}
+        minCapText={capText}
+        onMinCapChange={changeCap}
+        minCapError={capError}
+      />
+
+      <RunBar
+        phase={state.phase}
+        elapsedSeconds={state.elapsedSeconds}
+        attempt={state.attempt}
+        onRun={handleRun}
+        onCancel={() => {
+          scan.cancel()
+        }}
+        disabledReason={runnable ? undefined : 'Every rule is switched off'}
+      />
+
+      {state.phase === 'error' && state.error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+        >
+          <p>{state.error.detail}</p>
+          <Button size="sm" variant="outline" onClick={handleRun}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {result && (
+        <section aria-label="Results" className={dim ? 'grid gap-3 opacity-60' : 'grid gap-3'}>
+          {dim && <p className="text-sm font-medium">Data updated. Run again.</p>}
+          <p className="text-sm font-medium">
+            {`${formatRupees(rows.length)} ${rows.length === 1 ? 'match' : 'matches'} · ${formatRupees(result.stocks_scanned)} stocks scanned · ${result.seconds.toFixed(1)} s · ${formatDay(result.day)}`}
+          </p>
+          {seriesRows.length === 0 && explanation !== null ? (
+            <ZeroExplanation explanation={explanation} />
+          ) : seriesRows.length === 0 ? (
+            <p className="text-sm">
+              {noSeries ? 'Choose at least one series.' : 'No stocks match these rules.'}
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <Input
+                  aria-label="Search symbol"
+                  placeholder="Search symbol"
+                  className="sm:w-48"
+                  value={searchText}
+                  onChange={(e) => {
+                    setSearchText(e.target.value)
+                    setUrl({ search: e.target.value })
+                  }}
+                />
+                <ColumnMenu
+                  all={result.value_columns}
+                  selected={shownColumns}
+                  max={max}
+                  onChange={setChosen}
+                />
+                <Button variant="outline" onClick={downloadCsv}>
+                  Download CSV
+                </Button>
+              </div>
+              {rows.length === 0 ? (
+                <p className="text-sm">No stocks pass the market cap filter.</p>
+              ) : (
+                <ResultsTable
+                  rows={rows}
+                  valueColumns={shownColumns}
+                  totalValueColumns={result.value_columns}
+                  sort={sort}
+                  onSortChange={(next) => {
+                    setUrl({ sort: stateToSort(next) })
+                  }}
+                  onOpenStock={(symbol) => {
+                    void navigate(`/stock/${encodeURIComponent(symbol)}`)
+                  }}
+                  search={searchText}
+                />
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function Message({ text }: { text: string }) {
+  return <p className="text-sm">{text}</p>
+}
+
+function NotFoundScan() {
+  return (
+    <div className="grid gap-2">
+      <h1 className="text-xl font-semibold">Scan not found</h1>
+      <p className="text-sm">We cannot find that scan.</p>
+      <Link to="/" className="text-sm underline">
+        Back to Scans
+      </Link>
+    </div>
+  )
+}
+
+interface BodyProps {
+  id: string
+  /** Tells the wrapper the next id is ours, so it keeps this page (tree, last result) instead of resetting. */
+  onAdopt: (id: string) => void
+}
+
+function ScreenerBody({ id, onAdopt }: BodyProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const messages = useMessages()
+  const library = useScans()
+  const { scans: mine, add, update } = useMyScans()
+  const [tree, setTree] = useState<Node | null>(null)
+
+  const isMine = id.startsWith('my-')
+  const mineScan = isMine ? mine.find((s) => s.id === id) : undefined
+  const libScan = !isMine && id !== 'new' ? library.data?.find((s) => s.id === id) : undefined
+
+  let meta: Meta | null = null
+  let initial: Node | null = null
+  let unreadable = false
+  if (id === 'new') {
+    meta = { kind: 'new', name: 'Untitled scan', description: '' }
+    initial = STARTER
+  } else if (mineScan) {
+    meta = { kind: 'mine', name: mineScan.name, description: mineScan.description }
+    initial = mineScan.condition
+  } else if (libScan) {
+    meta = { kind: 'library', name: libScan.name, description: libScan.description }
+    const parsed = parseTree(libScan.condition)
+    if (parsed.ok) initial = parsed.tree
+    else unreadable = true
+  }
+  if (tree === null && initial !== null) setTree(initial)
+
+  const copyWith = (next: Node) => {
+    if (meta === null || meta.kind === 'mine') return
+    const name = meta.kind === 'library' ? clip(`Copy of ${meta.name}`, MAX_NAME) : meta.name
+    const created = add(name, meta.description, next, meta.kind === 'library' ? id : undefined)
+    onAdopt(created.id)
+    setTree(next)
+    void navigate(`/scan/${created.id}${location.search}`, { replace: true })
+  }
+
+  const onEdit = (next: Node) => {
+    if (meta?.kind === 'mine') {
+      setTree(next)
+      if (update(id, { condition: next }) === null) {
+        messages.push('error', 'Your change could not be saved. It is kept on this page only.')
+      }
+    } else {
+      copyWith(next)
+    }
+  }
+
+  if (isMine && !mineScan) return <NotFoundScan />
+  if (!isMine && id !== 'new') {
+    if (library.isPending) return <Message text="Loading scan…" />
+    if (library.isError) {
+      return (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <p>The scan could not be loaded.</p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void library.refetch()
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )
+    }
+    if (!libScan) return <NotFoundScan />
+  }
+  if (unreadable) return <Message text="This scan cannot be opened by this page." />
+  if (tree === null || meta === null) return <Message text="Loading scan…" />
+  return (
+    <Workspace
+      tree={tree}
+      meta={meta}
+      onEdit={onEdit}
+      onSaveCopy={() => {
+        copyWith(tree)
+      }}
+    />
+  )
+}
+
 export default function Screener() {
-  return <h1 className="text-xl font-semibold">Screener</h1>
+  const { id = '' } = useParams()
+  const [session, setSession] = useState({ id, key: 0, adopted: null as string | null })
+  // A new scan id means a fresh page; the id we just created for the first edit keeps this one.
+  if (session.id !== id) {
+    setSession((s) =>
+      s.adopted === id ? { ...s, id, adopted: null } : { id, key: s.key + 1, adopted: null },
+    )
+  }
+  const onAdopt = useCallback((next: string) => {
+    setSession((s) => ({ ...s, adopted: next }))
+  }, [])
+  return <ScreenerBody key={session.key} id={id} onAdopt={onAdopt} />
 }
