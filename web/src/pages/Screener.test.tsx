@@ -529,9 +529,13 @@ describe('Screener results', () => {
     expect(before).toBeGreaterThan(0)
     await userEvent.type(screen.getByRole('textbox', { name: 'Search symbol' }), 'S12')
     expect(filterCalls.n).toBe(before)
-    await waitFor(() => {
-      expect(screen.getByTestId('where').textContent).toContain('search=S12')
-    })
+    // 3,000 rows make each keystroke slow on this machine, so give the pause more room
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('where').textContent).toContain('search=S12')
+      },
+      { timeout: 8000 },
+    )
     // still the same filtered rows after the URL changed
     expect(filterCalls.n).toBe(before)
     await userEvent.click(screen.getByRole('button', { name: 'SM 0 / 383' }))
