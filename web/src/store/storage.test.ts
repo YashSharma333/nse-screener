@@ -267,14 +267,10 @@ describe('keeping a copy of unreadable data', () => {
   it('still saves when the copy cannot be written', () => {
     localStorage.setItem(KEY, '{nope')
     const store = make()
-    const real = Storage.prototype.setItem
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
-      this: Storage,
-      k: string,
-      v: string,
-    ) {
+    const real = localStorage.setItem.bind(localStorage)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((k: string, v: string) => {
       if (k === BROKEN) throw new DOMException('full', 'QuotaExceededError')
-      real.call(this, k, v)
+      real(k, v)
     })
     store.mutate(() => ({ items: [9] }))
     expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toEqual({ version: 1, items: [9] })
