@@ -7,7 +7,9 @@ describe('useMessages', () => {
   it('shows pushed text in the strip', async () => {
     render(<MessageStrip />)
     const { push } = useMessages()
-    act(() => push('success', 'Scan finished in 8.2 s'))
+    act(() => {
+      push('success', 'Scan finished in 8.2 s')
+    })
     expect(await screen.findByText('Scan finished in 8.2 s')).toBeInTheDocument()
   })
 })

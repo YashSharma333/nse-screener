@@ -12,7 +12,9 @@ export function ThemeSwitch() {
     <Button
       variant="ghost"
       size="sm"
-      onClick={() => setPref(nextTheme(pref))}
+      onClick={() => {
+        setPref(nextTheme(pref))
+      }}
       aria-label={`Theme: ${LABEL[pref]}. Click to change.`}
     >
       <Icon aria-hidden="true" />

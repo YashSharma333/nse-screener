@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, vi } from 'vitest'
 import { Header } from './Header'
 
-const health = vi.hoisted(() => ({ data: undefined as unknown }))
+const health = vi.hoisted(() => ({
+  data: undefined as { ok: boolean; stale: boolean; data_date: string | null } | undefined,
+}))
 vi.mock('@/api/hooks', () => ({ useHealth: () => ({ data: health.data }) }))
 
 beforeEach(() => {

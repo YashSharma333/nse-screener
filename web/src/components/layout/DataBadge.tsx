@@ -4,7 +4,12 @@ import { cn } from '@/lib/utils'
 
 export function DataBadge() {
   const { data } = useHealth()
-  if (!data) return <span data-testid="data-badge" className="text-sm text-muted-foreground">Checking data…</span>
+  if (!data)
+    return (
+      <span data-testid="data-badge" className="text-sm text-muted-foreground">
+        Checking data…
+      </span>
+    )
 
   if (data.data_date === null) {
     return (

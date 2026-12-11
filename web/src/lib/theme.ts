@@ -15,7 +15,10 @@ function read(): ThemePreference {
 }
 
 function prefersDark(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  )
 }
 
 export function resolveTheme(pref: ThemePreference): 'light' | 'dark' {
@@ -37,11 +40,13 @@ export function setTheme(pref: ThemePreference) {
     /* ignore */
   }
   apply(pref)
-  listeners.forEach((l) => l())
+  listeners.forEach((l) => {
+    l()
+  })
 }
 
 export function nextTheme(pref: ThemePreference): ThemePreference {
-  return ORDER[(ORDER.indexOf(pref) + 1) % ORDER.length]
+  return ORDER[(ORDER.indexOf(pref) + 1) % ORDER.length] ?? 'system'
 }
 
 function subscribe(cb: () => void) {
@@ -54,7 +59,9 @@ if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (current === 'system') {
       apply('system')
-      listeners.forEach((l) => l())
+      listeners.forEach((l) => {
+        l()
+      })
     }
   })
 }
