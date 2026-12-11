@@ -95,7 +95,13 @@ export function ImportDialog({ open, onOpenChange }: Props) {
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => { close(false); }}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                close(false)
+              }}
+            >
               Cancel
             </Button>
             <Button type="submit">Import</Button>
