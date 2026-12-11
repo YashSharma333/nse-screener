@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useScan } from './useScan'
+import { GENERIC_MESSAGE } from './errors'
 import type { ScanResponse } from './types'
 import { cmp } from '@/model/fixtures'
 
@@ -258,5 +259,73 @@ describe('useScan', () => {
     await flush()
     unmount()
     expect(scanCalls[0]?.signal?.aborted).toBe(true)
+  })
+
+  it.each([
+    ['0', 1000],
+    ['99999999999', 60_000],
+    ['0.2', 1000],
+    ['2.1', 3000],
+  ])('clamps Retry-After %s to %i ms', async (header, ms) => {
+    scanAnswers = [busy(header), ok]
+    const { result } = renderHook(() => useScan(), { wrapper })
+    act(() => { result.current.run(cmp(1)); })
+    await flush()
+    await advance(ms - 1)
+    expect(scanCalls).toHaveLength(1)
+    await advance(1)
+    expect(scanCalls).toHaveLength(2)
+  })
+
+  it('uses 5 seconds when the ApiError has a NaN retryAfter', async () => {
+    scanAnswers = [busy('abc'), ok]
+    const { result } = renderHook(() => useScan(), { wrapper })
+    act(() => { result.current.run(cmp(1)); })
+    await flush()
+    await advance(4999)
+    expect(scanCalls).toHaveLength(1)
+    await advance(1)
+    expect(scanCalls).toHaveLength(2)
+  })
+
+  it('shows the generic message for an unexpected non-network error', async () => {
+    scanAnswers = [() => Promise.resolve(new Response('not json', { status: 200 }))]
+    const { result } = renderHook(() => useScan(), { wrapper })
+    act(() => { result.current.run(cmp(1)); })
+    await flush()
+    expect(result.current.state.phase).toBe('error')
+    expect(result.current.state.error?.detail).toBe(GENERIC_MESSAGE)
+  })
+
+  it('is not stale when health refetches to the result day after a run', async () => {
+    healthDate = '2026-12-09'
+    const { result } = renderHook(() => useScan(), { wrapper })
+    await flush()
+    healthDate = '2026-12-10'
+    act(() => { result.current.run(cmp(1)); })
+    await flush()
+    await flush()
+    expect(result.current.state.phase).toBe('done')
+    expect(result.current.stale).toBe(false)
+  })
+
+  it('ignores a late answer of a cancelled run', async () => {
+    let resolveFirst: (r: Response) => void = () => undefined
+    const later = { ...RESULT, day: '2026-12-09' }
+    scanAnswers = [
+      () => new Promise<Response>((r) => (resolveFirst = r)),
+      () => Promise.resolve(json(200, RESULT)),
+    ]
+    const { result } = renderHook(() => useScan(), { wrapper })
+    act(() => { result.current.run(cmp(1)); })
+    await flush()
+    act(() => { result.current.cancel(); })
+    act(() => { result.current.run(cmp(2)); })
+    await flush()
+    expect(result.current.state.result).toEqual(RESULT)
+    resolveFirst(json(200, later))
+    await flush()
+    expect(result.current.state.result).toEqual(RESULT)
+    expect(result.current.state.phase).toBe('done')
   })
 })

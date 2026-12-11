@@ -1,12 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiPost } from './client'
-import { ApiError, NETWORK_MESSAGE } from './errors'
+import { useQueryClient } from '@tanstack/react-query'
+import { ApiError, GENERIC_MESSAGE, NETWORK_MESSAGE } from './errors'
 import { useHealth } from './hooks'
 import type { ScanResponse } from './types'
 import type { Node } from '@/model/tree'
 
 export const MAX_ATTEMPTS = 6
 const DEFAULT_RETRY_SECONDS = 5
+const MAX_RETRY_SECONDS = 60
+
+/** Whole seconds in 1..60: 0 must not retry at once, a huge value would overflow setTimeout. */
+function retryDelaySeconds(retryAfter: number | undefined): number {
+  const x =
+    retryAfter !== undefined && Number.isFinite(retryAfter) ? retryAfter : DEFAULT_RETRY_SECONDS
+  return Math.min(MAX_RETRY_SECONDS, Math.max(1, Math.ceil(x)))
+}
+
+function toApiError(e: unknown): ApiError {
+  if (e instanceof ApiError) return e
+  // client.ts already turns a failed fetch into ApiError(0); a bare TypeError is the same thing.
+  if (e instanceof TypeError) return new ApiError(0, NETWORK_MESSAGE)
+  return new ApiError(0, GENERIC_MESSAGE)
+}
 
 export type ScanPhase = 'idle' | 'running' | 'waiting' | 'done' | 'error'
 
@@ -45,6 +61,7 @@ export function useScan(): {
   const [result, setResult] = useState<ScanResponse | undefined>()
   const [error, setError] = useState<ApiError | undefined>()
 
+  const queryClient = useQueryClient()
   const mounted = useRef(true)
   const busy = useRef(false)
   const controller = useRef<AbortController | null>(null)
@@ -89,13 +106,15 @@ export function useScan(): {
         )
         finish('done', () => {
           setResult(answer)
+          // A cached health answer may be 60 s old: refetch so it cannot flag a false stale.
+          void queryClient.invalidateQueries({ queryKey: ['health'] })
         })
       } catch (e) {
         if (isAbort(e) || ctrl.signal.aborted || !mounted.current) return
-        const err = e instanceof ApiError ? e : new ApiError(0, NETWORK_MESSAGE)
+        const err = toApiError(e)
         if (err.status === 429 && n < MAX_ATTEMPTS) {
           setPhase('waiting')
-          const seconds = err.retryAfter ?? DEFAULT_RETRY_SECONDS
+          const seconds = retryDelaySeconds(err.retryAfter)
           retryTimer.current = setTimeout(() => {
             retryTimer.current = null
             void attemptPost(condition, n + 1)
@@ -111,7 +130,7 @@ export function useScan(): {
         })
       }
     },
-    [stopAll],
+    [stopAll, queryClient],
   )
 
   const run = useCallback(
