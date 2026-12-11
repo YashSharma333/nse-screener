@@ -56,17 +56,41 @@ describe('library card', () => {
     renderAt(<ScanCard scan={libScan(1, { lastCount: 42 })} dataDate="2026-12-08" />)
     expect(screen.getByText('42 on 8 Dec')).toBeInTheDocument()
   })
-  it('counts switched-off rules from the lines', () => {
-    const lines = [
-      { path: '0', text: 'a', on: true },
-      { path: '1', text: 'b', on: false },
-    ]
-    const { unmount } = renderAt(<ScanCard scan={libScan(1, { lines })} dataDate={null} />)
+  it('counts switched-off rules from the tree, an off group switching off its children', () => {
+    const grp = (children: unknown[], extra: object = {}) =>
+      ({ type: 'group', mode: 'all', children, ...extra }) as never
+    const { unmount } = renderAt(
+      <ScanCard
+        scan={libScan(1, { condition: grp([cmp(1), cmp(2, { enabled: false })]) })}
+        dataDate={null}
+      />,
+    )
     expect(screen.getByText('1 rule off')).toBeInTheDocument()
     unmount()
-    const two = [...lines, { path: '2', text: 'c', on: false }]
-    renderAt(<ScanCard scan={libScan(1, { lines: two })} dataDate={null} />)
-    expect(screen.getByText('2 rules off')).toBeInTheDocument()
+    renderAt(
+      <ScanCard
+        scan={libScan(1, { condition: grp([cmp(1), grp([cmp(2), cmp(3)], { enabled: false })]) })}
+        dataDate={null}
+      />,
+    )
+    expect(screen.getByText('3 rules off')).toBeInTheDocument()
+  })
+  it('shows the same count on a library card and on its copy', () => {
+    const condition = {
+      type: 'group',
+      mode: 'all',
+      children: [cmp(1), { type: 'group', mode: 'any', enabled: false, children: [cmp(2)] }],
+    } as never
+    const { unmount } = renderAt(<ScanCard scan={libScan(1, { condition })} dataDate={null} />)
+    const lib = screen.getByText(/rules? off/).textContent
+    unmount()
+    renderAt(
+      <ScanCard
+        scan={{ kind: 'mine', id: 'my-1', name: 'c', description: '', condition }}
+        dataDate={null}
+      />,
+    )
+    expect(screen.getByText(/rules? off/).textContent).toBe(lib)
   })
   it('has Run, Copy and Download JSON but no Edit or Delete', () => {
     renderAt(<ScanCard scan={libScan(1)} dataDate={null} />)

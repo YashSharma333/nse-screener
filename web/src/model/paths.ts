@@ -47,3 +47,18 @@ export function trueFalsePaths(root: Node): Array<{ path: Path; node: CompareNod
   }
   return found
 }
+
+/** How many rules and groups are effectively switched off: their own `enabled` is false or an ancestor group is off. */
+export function countSwitchedOff(root: Node): number {
+  const off = new Map<Path, boolean>()
+  let count = 0
+  // trueFalsePaths lists a group before its children, so the parent's state is known
+  for (const { path, node } of trueFalsePaths(root)) {
+    const cut = path.lastIndexOf('.')
+    const parent = path === '' ? undefined : off.get(cut === -1 ? '' : path.slice(0, cut))
+    const isOff = parent === true || node.enabled === false
+    off.set(path, isOff)
+    if (isOff) count += 1
+  }
+  return count
+}

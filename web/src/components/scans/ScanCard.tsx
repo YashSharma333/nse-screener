@@ -15,7 +15,7 @@ import {
 import { useMessages } from '@/hooks/useMessages'
 import { downloadText, jsonFileName } from '@/lib/download'
 import { formatDayShort } from '@/format/dates'
-import { trueFalsePaths } from '@/model/paths'
+import { countSwitchedOff } from '@/model/paths'
 import { MAX_NAME, strategyJson, useMyScans } from '@/store/myScans'
 import type { CardScan } from './types'
 
@@ -23,11 +23,6 @@ interface Props {
   scan: CardScan
   /** `data_date` from /api/health, used for "<n> on <date>". */
   dataDate: string | null
-}
-
-function offCount(scan: CardScan): number {
-  if (scan.kind === 'library') return (scan.lines ?? []).filter((l) => !l.on).length
-  return trueFalsePaths(scan.condition).filter(({ node }) => node.enabled === false).length
 }
 
 function Lines({ lines }: { lines: NonNullable<CardScan['lines']> }) {
@@ -66,7 +61,7 @@ export function ScanCard({ scan, dataDate }: Props) {
   const [confirming, setConfirming] = useState(false)
 
   const mine = scan.kind === 'mine'
-  const off = offCount(scan)
+  const off = countSwitchedOff(scan.condition)
   const day = formatDayShort(dataDate)
   const last =
     typeof scan.lastCount === 'number'
