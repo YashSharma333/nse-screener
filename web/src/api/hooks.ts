@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiGet, apiPost } from './client'
+import { ApiError } from './errors'
 import type {
   CatalogResponse,
   CheckResponse,
   HealthResponse,
   MetaResponse,
   SavedScan,
+  StockResponse,
 } from './types'
 
 const FIVE_MINUTES = 5 * 60 * 1000
@@ -51,5 +53,16 @@ export function useCheckLines(condition: unknown) {
     queryFn: ({ signal }) =>
       apiPost<CheckResponse>('/api/conditions/check', { condition }, { signal }),
     staleTime: FIVE_MINUTES,
+  })
+}
+
+/** The newest 63 days of a stock for the hover chart: loaded once per symbol per session, no retry on 404. */
+export function useStockPreview(symbol: string) {
+  return useQuery({
+    queryKey: ['stock-preview', symbol],
+    queryFn: ({ signal }) =>
+      apiGet<StockResponse>(`/api/stocks/${encodeURIComponent(symbol)}?days=63`, { signal }),
+    staleTime: Infinity,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
   })
 }

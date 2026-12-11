@@ -13,6 +13,7 @@ import type { ScanRow } from '@/api/types'
 import { formatChange } from '@/format/percent'
 import { formatCrore } from '@/format/money'
 import { cn } from '@/lib/utils'
+import { HoverChart } from './HoverChart'
 
 export interface SortState {
   id: string
@@ -30,7 +31,7 @@ export interface ResultsTableProps {
   onOpenStock: (symbol: string) => void
   /** Symbol search; applied here, deferred, so typing stays smooth. */
   search: string
-  /** Content of the hover popover for a symbol; nothing is shown without it. */
+  /** Content of the hover popover for a symbol; default is the 63-day chart. */
   hoverSlot?: (symbol: string) => ReactNode
 }
 
@@ -115,7 +116,7 @@ export function ResultsTable({
   onSortChange,
   onOpenStock,
   search,
-  hoverSlot,
+  hoverSlot = (symbol) => <HoverChart symbol={symbol} />,
 }: ResultsTableProps) {
   // Sorted on (rows, sort) only; the search then filters the sorted array.
   const sorted = useMemo(() => sortRows(rows, sort), [rows, sort])
@@ -306,7 +307,7 @@ export function ResultsTable({
           </tbody>
         </table>
       </div>
-      {hover !== null && hoverSlot !== undefined && (
+      {hover !== null && (
         <div
           role="tooltip"
           className="fixed z-50 rounded-lg border bg-popover p-2 shadow-md"
