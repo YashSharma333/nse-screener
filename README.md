@@ -205,6 +205,12 @@ python -m scripts.dump_openapi            # writes web/openapi.json
 cd web && npm run types                   # writes web/src/api/schema.d.ts
 ```
 
+`npm run samples` copies the entry conditions of `strategies/library/*.json` into
+`web/src/model/samples/` (rerun it when a library file changes; a test pins their part counts).
+`npm run e2e` is declared but Playwright arrives with the next web PR, so it does not run yet.
+Browser data lives in `localStorage` only (`nse.myScans.v1`, `nse.watchlist.v1`); Download all (backup)
+on the Scans page exports My scans as one JSON file.
+
 ## Documentation
 
 | File | For |
