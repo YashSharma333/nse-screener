@@ -21,6 +21,7 @@ interface Api {
   libraryState: 'ok' | 'pending' | 'error'
   metaReady: boolean
   metaError: boolean
+  urlLagMs: number
   lines: undefined | Array<{ path: string; text: string; on: boolean }>
   scan: unknown
   stale: boolean
@@ -31,6 +32,7 @@ const api = vi.hoisted((): Api => ({
   libraryState: 'ok',
   metaReady: true,
   metaError: false,
+  urlLagMs: 0,
   lines: undefined,
   scan: { phase: 'idle', elapsedSeconds: 0, attempt: 0 },
   stale: false,
@@ -104,6 +106,24 @@ vi.mock('@/model/universe', async (orig) => {
     filterRows: (...a: Parameters<typeof real.filterRows>) => {
       filterCalls.n += 1
       return real.filterRows(...a)
+    },
+  }
+})
+// Simulates react-router applying a navigation late (it runs inside startTransition).
+vi.mock('react-router-dom', async (orig) => {
+  const real = await orig<typeof import('react-router-dom')>()
+  return {
+    ...real,
+    useSearchParams: () => {
+      const [params, set] = real.useSearchParams()
+      const lagged: typeof set = (next, opts) => {
+        if (api.urlLagMs === 0) set(next, opts)
+        else
+          setTimeout(() => {
+            set(next, opts)
+          }, api.urlLagMs)
+      }
+      return [params, lagged] as const
     },
   }
 })
@@ -247,6 +267,7 @@ beforeEach(() => {
   filterCalls.n = 0
   locations.length = 0
   api.metaError = false
+  api.urlLagMs = 0
   metaRefetch.mockReset()
 })
 
@@ -527,8 +548,10 @@ describe('Screener results', () => {
     renderAt(`/scan/${id}?series=EQ`)
     const before = filterCalls.n
     expect(before).toBeGreaterThan(0)
-    await userEvent.type(screen.getByRole('textbox', { name: 'Search symbol' }), 'S12')
+    const fast = userEvent.setup({ delay: null })
+    await fast.type(screen.getByRole('textbox', { name: 'Search symbol' }), 'S12')
     expect(filterCalls.n).toBe(before)
+    expect(screen.getByTestId('where').textContent).not.toContain('search=') // not before the pause
     // 3,000 rows make each keystroke slow on this machine, so give the pause more room
     await waitFor(
       () => {
@@ -658,8 +681,46 @@ describe('Screener headings', () => {
     renderAt(`/scan/${id}`)
     expect(screen.queryByText('Loading series…')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('There is no data yet.')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Series list unavailable: showing all series.',
+    )
     expect(screen.getByText(/3 matches · 3,101 stocks scanned/)).toBeInTheDocument()
     await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
     expect(metaRefetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('never shows an older shorter text while the URL update is still on its way', async () => {
+    withRows()
+    api.urlLagMs = 200
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.type(box(), 'a')
+    await new Promise((r) => setTimeout(r, 300)) // the write fired, the URL has not moved yet
+    expect(screen.getByTestId('where').textContent).not.toContain('search=')
+    expect(box()).toHaveValue('a')
+    await userEvent.type(box(), 'b')
+    expect(box()).toHaveValue('ab')
+    await new Promise((r) => setTimeout(r, 250)) // the URL lands with the older "a"
+    expect(box()).toHaveValue('ab')
+    await waitFor(() => {
+      expect(screen.getByTestId('where').textContent).toContain('search=ab')
+    })
+    expect(box()).toHaveValue('ab')
+  })
+  it('writes a keystroke typed between the timer firing and the URL landing', async () => {
+    withRows()
+    api.urlLagMs = 300
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.type(box(), 'ab')
+    await new Promise((r) => setTimeout(r, 300)) // written "ab", URL still empty
+    await userEvent.type(box(), 'c')
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('where').textContent).toContain('search=abc')
+      },
+      { timeout: 3000 },
+    )
+    expect(box()).toHaveValue('abc')
   })
 })

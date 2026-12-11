@@ -116,20 +116,50 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
     [url, params, setParams],
   )
   // The URL is the truth for EXTERNAL changes (a link, Back/Forward); typing and sorting are local
-  // first and written to the URL later. `written` is the last search/sort this page wrote or adopted:
-  // a URL value that differs from it came from outside, so it is adopted (no write-back, no loop).
+  // first and written to the URL later. react-router applies a navigation late (inside a transition),
+  // so "did I write this?" is kept in refs, never in React state: `written` is what this page last
+  // asked the URL to hold and `inflight` the values it wrote that have not shown up in the URL yet.
   const [searchText, setSearchText] = useState(url.search)
   const [sort, setSort] = useState<SortState | null>(() => parseSort(url.sort))
-  const [written, setWritten] = useState({ search: url.search, sort: url.sort })
-  if (url.search !== written.search || url.sort !== written.sort) {
-    if (url.search !== written.search) setSearchText(url.search)
-    if (url.sort !== written.sort) setSort(parseSort(url.sort))
-    setWritten({ search: url.search, sort: url.sort })
-  }
+  const written = useRef({ search: url.search, sort: url.sort })
+  const inflight = useRef<{ search: string[]; sort: Array<string | null> }>({
+    search: [],
+    sort: [],
+  })
+  // Counts external URL changes adopted; a pending debounced write from before one is dropped.
+  const epoch = useRef(0)
   const latest = useRef({ url, setUrl })
   useEffect(() => {
     latest.current = { url, setUrl }
   })
+  useEffect(() => {
+    const list = inflight.current.search
+    const at = list.indexOf(url.search)
+    if (at >= 0) {
+      list.splice(0, at + 1) // our own write has landed
+      return
+    }
+    if (url.search === written.current.search) return
+    written.current.search = url.search
+    list.length = 0
+    epoch.current += 1
+    // adopting an external URL change
+    setSearchText(url.search)
+  }, [url.search])
+  useEffect(() => {
+    const list = inflight.current.sort
+    const at = list.indexOf(url.sort)
+    if (at >= 0) {
+      list.splice(0, at + 1)
+      return
+    }
+    if (url.sort === written.current.sort) return
+    written.current.sort = url.sort
+    list.length = 0
+    epoch.current += 1
+    // adopting an external URL change
+    setSort(parseSort(url.sort))
+  }, [url.sort])
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
     () => () => {
@@ -137,22 +167,35 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
     },
     [],
   )
+  /** Writes search and/or sort on top of what this page last wrote (the rendered URL may be behind). */
+  function writeUrl(patch: { search?: string; sort?: string | null }) {
+    if (patch.search !== undefined) {
+      // A write equal to the URL we see (with nothing else on its way) changes nothing, so it never lands.
+      const moves = patch.search !== latest.current.url.search || inflight.current.search.length > 0
+      written.current.search = patch.search
+      if (moves) inflight.current.search.push(patch.search)
+    }
+    if (patch.sort !== undefined) {
+      const moves = patch.sort !== latest.current.url.sort || inflight.current.sort.length > 0
+      written.current.sort = patch.sort
+      if (moves) inflight.current.sort.push(patch.sort)
+    }
+    latest.current.setUrl({ search: written.current.search, sort: written.current.sort })
+  }
   function typeSearch(text: string) {
     setSearchText(text)
     if (searchTimer.current !== null) clearTimeout(searchTimer.current)
-    const base = latest.current.url.search
+    const typedAt = epoch.current
     searchTimer.current = setTimeout(() => {
       searchTimer.current = null
-      // The URL moved from outside while the user was typing: that change wins.
-      if (latest.current.url.search !== base) return
-      setWritten((w) => ({ ...w, search: text }))
-      latest.current.setUrl({ search: text })
+      // An external URL change was adopted after this keystroke: that change wins.
+      if (epoch.current !== typedAt) return
+      writeUrl({ search: text })
     }, SEARCH_URL_DELAY_MS)
   }
   function changeSort(next: SortState | null) {
     setSort(next)
-    setWritten((w) => ({ ...w, sort: formatSort(next) }))
-    setUrl({ sort: formatSort(next) })
+    writeUrl({ sort: formatSort(next) })
   }
   const [capText, setCapText] = useState(url.minCap === null ? '' : String(url.minCap))
   const [capError, setCapError] = useState<string | null>(null)
@@ -333,7 +376,8 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
               <p>
                 {apiMeta.error instanceof ApiError
                   ? apiMeta.error.detail
-                  : 'The series list could not be loaded.'}
+                  : 'The series list could not be loaded.'}{' '}
+                Series list unavailable: showing all series.
               </p>
               <Button
                 size="sm"
