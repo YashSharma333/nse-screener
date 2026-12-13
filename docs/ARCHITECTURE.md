@@ -274,6 +274,12 @@ answer; `model/universe.ts`, `csv.ts` and `urlState.ts` are pure. Filters and so
 the tree. A scan with no matches shows `explainZero` (the rule with the fewest passing stocks per series)
 instead of an empty table.
 
+End-to-end test: `web/e2e/scan.spec.ts` (Playwright) answers every `/api` call from `web/e2e/fixtures/`,
+which `scripts/record_e2e_fixtures.py` writes from the real FastAPI app over the API tests' fake cache
+(deterministic: sorted keys, rounded floats, fixed `seconds` and "today"). `tests/test_e2e_fixtures.py`
+regenerates them and fails when they differ, so the frontend tests cannot drift from the API. An
+unanswered `/api` call fails the test.
+
 Rules the browser mirrors from the engine: a rule's path is `""` for the whole condition and `"1.0"`
 for the first child of the second part, counted in the original tree with switched-off parts included;
 the part limit (300) counts every JSON object including `params`, like the API. The browser never
