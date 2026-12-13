@@ -1,0 +1,253 @@
+{
+  "compare_ops": [
+    ">",
+    ">=",
+    "<",
+    "<=",
+    "=",
+    "!=",
+    "crossed_above",
+    "crossed_below"
+  ],
+  "fields": [
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "market_cap"
+  ],
+  "functions": [
+    "abs",
+    "sqrt",
+    "log",
+    "log10",
+    "floor",
+    "ceil",
+    "round",
+    "square"
+  ],
+  "group_modes": [
+    "all",
+    "any",
+    "any_1",
+    "any_2"
+  ],
+  "index_fields": [
+    "open",
+    "high",
+    "low",
+    "close"
+  ],
+  "indexes": [],
+  "indicators": [
+    {
+      "name": "sma",
+      "outputs": [],
+      "parameters": [
+        {
+          "default": 20,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        }
+      ],
+      "summary": "Simple moving average of ``source`` over ``length`` rows."
+    },
+    {
+      "name": "ema",
+      "outputs": [],
+      "parameters": [
+        {
+          "default": 20,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        }
+      ],
+      "summary": "Exponential moving average (span = ``length``)."
+    },
+    {
+      "name": "wma",
+      "outputs": [],
+      "parameters": [
+        {
+          "default": 20,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        }
+      ],
+      "summary": "Weighted moving average with linear weights (the newest row weighs most)."
+    },
+    {
+      "name": "rsi",
+      "outputs": [],
+      "parameters": [
+        {
+          "default": 14,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        }
+      ],
+      "summary": "Relative strength index with Wilder's smoothing."
+    },
+    {
+      "name": "macd",
+      "outputs": [
+        "line",
+        "signal",
+        "histogram"
+      ],
+      "parameters": [
+        {
+          "default": 12,
+          "name": "fast",
+          "type": "int"
+        },
+        {
+          "default": 26,
+          "name": "slow",
+          "type": "int"
+        },
+        {
+          "default": 9,
+          "name": "signal",
+          "type": "int"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        },
+        {
+          "default": "line",
+          "name": "output",
+          "type": "str"
+        }
+      ],
+      "summary": "MACD; ``output`` is \"line\", \"signal\" or \"histogram\"."
+    },
+    {
+      "name": "bollinger_bands",
+      "outputs": [
+        "upper",
+        "middle",
+        "lower"
+      ],
+      "parameters": [
+        {
+          "default": 20,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": 2.0,
+          "name": "std",
+          "type": "float"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        },
+        {
+          "default": "upper",
+          "name": "output",
+          "type": "str"
+        }
+      ],
+      "summary": "One Bollinger band: ``output`` is \"upper\", \"middle\" or \"lower\"."
+    },
+    {
+      "name": "atr",
+      "outputs": [
+        "value",
+        "percent"
+      ],
+      "parameters": [
+        {
+          "default": 14,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": "value",
+          "name": "output",
+          "type": "str"
+        }
+      ],
+      "summary": "Average true range, Wilder smoothing (alpha = 1/length, like RSI) so it matches charting"
+    },
+    {
+      "name": "true_range",
+      "outputs": [],
+      "parameters": [],
+      "summary": "True range: the largest of high-low, |high-previous close|, |low-previous close|."
+    },
+    {
+      "name": "volatility",
+      "outputs": [],
+      "parameters": [
+        {
+          "default": 20,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        }
+      ],
+      "summary": "Standard deviation of the 1-day fractional change of ``source`` over ``length`` rows."
+    },
+    {
+      "name": "percent_change",
+      "outputs": [],
+      "parameters": [
+        {
+          "default": 1,
+          "name": "length",
+          "type": "int"
+        },
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        }
+      ],
+      "summary": "Percent change of ``source`` over ``length`` rows (10.0 means +10%)."
+    }
+  ],
+  "math_ops": [
+    "+",
+    "-",
+    "*",
+    "/"
+  ],
+  "window_stats": [
+    "max",
+    "min",
+    "sum",
+    "count",
+    "mean"
+  ]
+}

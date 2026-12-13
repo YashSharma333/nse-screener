@@ -1,0 +1,30 @@
+{
+  "data_date": "2026-02-24",
+  "default_series": [
+    "EQ"
+  ],
+  "series": [
+    {
+      "code": "EQ",
+      "label": "Equity"
+    },
+    {
+      "code": "BE",
+      "label": "Trade-to-trade (BE)"
+    },
+    {
+      "code": "BZ",
+      "label": "Trade-to-trade (BZ)"
+    },
+    {
+      "code": "SM",
+      "label": "SME"
+    },
+    {
+      "code": "ST",
+      "label": "SME (trade-for-trade)"
+    }
+  ],
+  "time_limit_seconds": 120.0,
+  "value_columns_max": 8
+}
