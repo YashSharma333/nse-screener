@@ -211,7 +211,7 @@ End-to-end test (Playwright, Chromium only): run `npx playwright install chromiu
 add `--with-deps`, which needs root), then `npm run e2e` in `web/`. It starts the Vite dev server on
 port 5179 and answers every `/api` call from `web/e2e/fixtures/*.json`, real API answers recorded
 by `python -m scripts.record_e2e_fixtures` (rerun it after an API or strategy-library change; a
-test fails when the files are out of date). **Memory:** Chromium needs about 300 MB on top of the
+test fails when the files are out of date). **Memory:** Chromium needs roughly 300 MB of RAM on top of the
 dev server, so do not run it on the 1 GB server next to the live page; use a laptop or CI.
 Browser data lives in `localStorage` only (`nse.myScans.v1`, `nse.watchlist.v1`); Download all (backup)
 on the Scans page exports My scans as one JSON file.
