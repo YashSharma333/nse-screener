@@ -13,8 +13,8 @@ COMMITTED = PROJECT_ROOT / "web" / "e2e" / "fixtures"
 def test_fixtures_are_current(tmp_path: Path) -> None:
     written = record(tmp_path)
     assert written, "the recorder wrote nothing"
-    fresh = {path.name: path.read_text() for path in tmp_path.glob("*.json")}
-    committed = {path.name: path.read_text() for path in COMMITTED.glob("*.json")}
+    fresh = {path.name: path.read_text(encoding="utf-8") for path in tmp_path.glob("*.json")}
+    committed = {path.name: path.read_text(encoding="utf-8") for path in COMMITTED.glob("*.json")}
     assert sorted(fresh) == sorted(committed), "run: python -m scripts.record_e2e_fixtures"
     for name, text in fresh.items():
         assert committed[name] == text, (
@@ -25,6 +25,6 @@ def test_fixtures_are_current(tmp_path: Path) -> None:
 def test_fixtures_hold_no_version_dependent_text() -> None:
     """Status phrases differ between Pythons (422 changed in 3.13): never record them."""
     for path in COMMITTED.glob("*.json"):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         assert "Unprocessable" not in text, path.name
         assert str(PROJECT_ROOT) not in text, path.name

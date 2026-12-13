@@ -1,5 +1,6 @@
 """Record real API answers for the browser tests into web/e2e/fixtures/.
 
+Needs the dev requirements (it imports the API tests' helpers, so pytest must be installed).
 Run from the repo root after any API change or a change to ``strategies/library``:
 ``python -m scripts.record_e2e_fixtures``. ``tests/test_e2e_fixtures.py`` fails when the
 committed files differ from a fresh recording, so the Playwright specs cannot drift from the API.
@@ -62,8 +63,14 @@ def _clean(value: Any) -> Any:
 
 def _write(out: Path, name: str, body: Any) -> Path:
     path = out / f"{name}.json"
-    path.write_text(json.dumps(_clean(body), indent=2, sort_keys=True) + "\n")
+    path.write_text(json.dumps(_clean(body), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path
+
+
+def _reset_caches() -> None:
+    meta_routes.reset_meta_cache()
+    scanning.reset_scan_cache()
+    reset_stock_cache()
 
 
 @contextmanager
@@ -72,16 +79,17 @@ def _fake_world(folder: Path) -> Iterator[TestClient]:
     cache = folder / "indicators.parquet"
     _build_cache(cache)
     last_day = dt.date.fromisoformat(
-        json.loads(cache.with_suffix(".meta.json").read_text())["db_max_date"]
+        json.loads(cache.with_suffix(".meta.json").read_text(encoding="utf-8"))["db_max_date"]
     )
     with (
         mock.patch.object(settings, "INDICATORS_CACHE_PATH", cache),
         mock.patch.object(deps, "today", return_value=last_day + dt.timedelta(days=1)),
     ):
-        meta_routes.reset_meta_cache()
-        scanning.reset_scan_cache()
-        reset_stock_cache()
-        yield TestClient(create_app())
+        _reset_caches()
+        try:
+            yield TestClient(create_app())
+        finally:
+            _reset_caches()  # nothing of the fake cache stays in memory for the next caller
 
 
 def _get(client: TestClient, url: str) -> Any:
