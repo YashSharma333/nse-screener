@@ -102,8 +102,12 @@ test('run a scan, filter by series without a new request, open a stock', async (
 })
 
 test('a busy server is retried and then the table appears', async ({ page }) => {
+  // The page shows "trying again" for exactly Retry-After seconds. The first wait is 2 s, so the
+  // assertion below cannot miss it on a slow machine; the second is 1 s (3 s of waiting in all).
   const api = await serveApi(page, (call) =>
-    call <= 2 ? { status: 429, headers: { 'Retry-After': '1' }, json: BUSY } : { json: scan },
+    call <= 2
+      ? { status: 429, headers: { 'Retry-After': call === 1 ? '2' : '1' }, json: BUSY }
+      : { json: scan },
   )
   await page.goto('/')
 
