@@ -260,12 +260,19 @@ proxies `/api` to `127.0.0.1:8000`.
 | `src/model` | The condition tree as pure functions: `parseTree`, `countParts`, paths, edits, undo history, library samples. No React. |
 | `src/store` | `localStorage` stores for My scans and the watchlist behind `useSyncExternalStore`. |
 | `src/format` | Money, percent and date formats. |
-| `src/components`, `src/pages` | Layout (header, data badge, theme, error boundary), scan cards and the import dialog, the Scans page; later PRs add the screener, rule builder, stock drawer and watchlist. |
+| `src/components`, `src/pages` | Layout (header, data badge, theme, error boundary), scan cards and the import dialog, the Scans page, the Screener page (group view, filters, results table, hover chart, run bar); later PRs add the rule builder, stock drawer and watchlist. |
 
 Types: `web/openapi.json` is written by `scripts/dump_openapi.py` from the live app and committed;
 `tests/test_dump_openapi.py` fails when it is out of date; `npm run types` turns it into
 `src/api/schema.d.ts`. The OpenAPI schema types a condition as a plain object, so the tree types in
 `src/model/tree.ts` are written by hand and the three library files pin them.
+
+The Screener keeps the tree in React state and posts it unchanged to `POST /api/scan` through `useScan`
+(a hook, not TanStack Query: busy answers retry with `Retry-After` up to 6 times and can be cancelled).
+Series and market-cap filters, sorting, symbol search and CSV run in the browser on the rows of the one
+answer; `model/universe.ts`, `csv.ts` and `urlState.ts` are pure. Filters and sort live in the URL, never
+the tree. A scan with no matches shows `explainZero` (the rule with the fewest passing stocks per series)
+instead of an empty table.
 
 Rules the browser mirrors from the engine: a rule's path is `""` for the whole condition and `"1.0"`
 for the first child of the second part, counted in the original tree with switched-off parts included;

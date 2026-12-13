@@ -7,9 +7,16 @@ export function jsonFileName(name: string): string {
   return `${slug === '' ? 'scan' : slug}.json`
 }
 
+/** "RSI Momentum" + "2026-12-08" -> "rsi-momentum-2026-12-08.csv" (same slug rules as jsonFileName). */
+export function csvFileName(name: string, day: string): string {
+  const slug = jsonFileName(name).replace(/\.json$/, '')
+  const safeDay = day.replace(/[^0-9-]/g, '')
+  return `${slug}${safeDay === '' ? '' : `-${safeDay}`}.csv`
+}
+
 /** Saves text as a file through a temporary link; the object URL is revoked right after the click is handled. */
-export function downloadText(fileName: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+export function downloadText(fileName: string, text: string, type = 'application/json'): void {
+  const url = URL.createObjectURL(new Blob([text], { type }))
   const link = document.createElement('a')
   link.href = url
   link.download = fileName

@@ -62,3 +62,27 @@ export function countSwitchedOff(root: Node): number {
   }
   return count
 }
+
+/** For every true/false path: is it effectively on (its own `enabled` is not false and no ancestor group is off)? */
+export function effectiveOnMap(root: Node): Map<Path, boolean> {
+  const on = new Map<Path, boolean>()
+  for (const { path, node } of trueFalsePaths(root)) {
+    const cut = path.lastIndexOf('.')
+    const parent = path === '' ? undefined : on.get(cut === -1 ? '' : path.slice(0, cut))
+    on.set(path, parent !== false && node.enabled !== false)
+  }
+  return on
+}
+
+/** Is the part at `path` effectively on? False for an unknown path. */
+export function effectiveOn(root: Node, path: Path): boolean {
+  return effectiveOnMap(root).get(path) ?? false
+}
+
+/** True when at least one compare is effectively on (a scan with none is refused by the API with 422). */
+export function hasOnCompare(root: Node): boolean {
+  const on = effectiveOnMap(root)
+  return trueFalsePaths(root).some(
+    ({ path, node }) => node.type === 'compare' && on.get(path) === true,
+  )
+}
