@@ -52,12 +52,14 @@ export function useCatalog() {
 export function useCheckLines(condition: unknown) {
   // Rapid edits send one request: the condition used lags the tree by CHECK_DEBOUNCE_MS.
   const lagged = useDebouncedValue(condition, CHECK_DEBOUNCE_MS)
-  return useQuery({
+  const query = useQuery({
     queryKey: ['check-lines', JSON.stringify(lagged)],
     queryFn: ({ signal }) =>
       apiPost<CheckResponse>('/api/conditions/check', { condition: lagged }, { signal }),
     staleTime: FIVE_MINUTES,
   })
+  // `lagging`: an edit is waiting out the debounce, so `query` still answers for the older tree.
+  return { ...query, lagging: !Object.is(lagged, condition) }
 }
 
 /** The newest 63 days of a stock for the hover chart: loaded once per symbol per session, no retry on 404. */
