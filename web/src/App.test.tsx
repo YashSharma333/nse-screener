@@ -26,7 +26,7 @@ describe('App routes', () => {
   it.each([
     ['/', 'Scans'],
     ['/scan/new', 'Untitled scan'],
-    ['/stock/TCS', 'Stock'],
+    ['/stock/TCS', 'TCS'],
     ['/watchlist', 'Watchlist'],
     ['/nowhere', 'Page not found'],
   ])(

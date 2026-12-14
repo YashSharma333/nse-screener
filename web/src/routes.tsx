@@ -2,11 +2,11 @@ import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import NotFound from './pages/NotFound'
-import Stock from './pages/Stock'
 import Watchlist from './pages/Watchlist'
 
 // The screener (table, chart, rule builder) is the heavy page, so it loads on first visit.
 const Screener = lazy(() => import('./pages/Screener'))
+const Stock = lazy(() => import('./pages/Stock'))
 
 export function AppRoutes() {
   return (
@@ -20,7 +20,14 @@ export function AppRoutes() {
           </Suspense>
         }
       />
-      <Route path="/stock/:symbol" element={<Stock />} />
+      <Route
+        path="/stock/:symbol"
+        element={
+          <Suspense fallback={<p className="text-sm">Loading…</p>}>
+            <Stock />
+          </Suspense>
+        }
+      />
       <Route path="/watchlist" element={<Watchlist />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
