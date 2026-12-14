@@ -31,7 +31,10 @@ describe('App routes', () => {
     ['/nowhere', 'Page not found'],
   ])('%s shows one heading %s', async (path, heading) => {
     at(path)
-    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
+    // a lazy page is transformed on first use, which is slow on a small box: allow it time
+    expect(
+      await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 15000 }),
+    ).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   })
 })
