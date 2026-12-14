@@ -18,7 +18,11 @@ export interface LeaveGuardProps {
 }
 
 function Blocker({ when, onSave }: LeaveGuardProps) {
-  const blocker = useBlocker(when)
+  // Only leaving the page counts: a changed filter in the address (same path) must not open the dialog.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      when && currentLocation.pathname !== nextLocation.pathname,
+  )
   const [failed, setFailed] = useState(false)
   const blocked = blocker.state === 'blocked'
   return (
@@ -86,6 +90,8 @@ function Blocker({ when, onSave }: LeaveGuardProps) {
  * the page's beforeunload handler still covers closing the tab.
  */
 export function LeaveGuard(props: LeaveGuardProps) {
+  // react-router 7.18.7 (checked) has no public way to ask "is this a data router?"; useInRouterContext
+  // is true for a plain router too, and useBlocker throws there. So this one UNSAFE_ export is read.
   const dataRouter = useContext(UNSAFE_DataRouterContext)
   return dataRouter === null ? null : <Blocker {...props} />
 }

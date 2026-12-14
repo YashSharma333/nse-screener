@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom'
 import { vi } from 'vitest'
@@ -68,5 +68,36 @@ describe('LeaveGuard', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('fine')).toBeInTheDocument()
+  })
+  it('does not ask for a change of the search part or an in-page replace, only for another page', async () => {
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/',
+          element: (
+            <>
+              <p>page one</p>
+              <LeaveGuard when onSave={() => true} />
+            </>
+          ),
+        },
+        { path: '/other', element: <p>page two</p> },
+      ],
+      { initialEntries: ['/?series=EQ'] },
+    )
+    render(<RouterProvider router={router} />)
+    await act(async () => {
+      await router.navigate('/?series=BE')
+    })
+    await act(async () => {
+      await router.navigate('/?series=SM', { replace: true })
+    })
+    expect(router.state.location.search).toBe('?series=SM')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => {
+      await router.navigate('/other')
+    })
+    expect(screen.getByRole('dialog', { name: 'Save as my scan?' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
   })
 })
