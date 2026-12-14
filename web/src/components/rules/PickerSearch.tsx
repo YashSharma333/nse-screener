@@ -31,7 +31,8 @@ export function PickerSearch<E extends PickerEntry>({
   // one flat list in section order, so the arrows walk what is on screen
   const ordered = sections.flatMap((s) => shown.filter((e) => e.section === s))
   const current = Math.min(active, ordered.length - 1)
-  const optionId = (e: PickerEntry) => `${base}-${e.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+  const optionId = (e: PickerEntry) =>
+    `${base}-${String(entries.indexOf(e as E))}-${e.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
   const activeEntry = ordered[current]
 
   function move(by: number) {
