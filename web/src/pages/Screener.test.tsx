@@ -513,6 +513,83 @@ describe('Screener sources', () => {
     await userEvent.keyboard('{Control>}z{/Control}')
     expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
   })
+  describe('Ctrl+Z is left alone when it is not meant for the page', () => {
+    async function edited() {
+      const id = seededMine()
+      renderAt(`/scan/${id}`)
+      await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+      return JSON.stringify(currentStore().scans[0]?.condition)
+    }
+    function press(target: Element | Window, init: KeyboardEventInit = {}) {
+      const event = new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      })
+      act(() => {
+        target.dispatchEvent(event)
+      })
+      return event
+    }
+    it.each([
+      [
+        'a dialog',
+        () => {
+          const d = document.createElement('div')
+          d.setAttribute('role', 'dialog')
+          return d
+        },
+      ],
+      [
+        'an empty contenteditable',
+        () => {
+          const d = document.createElement('div')
+          d.setAttribute('contenteditable', '')
+          return d
+        },
+      ],
+      [
+        'a plaintext-only contenteditable',
+        () => {
+          const d = document.createElement('div')
+          d.setAttribute('contenteditable', 'plaintext-only')
+          return d
+        },
+      ],
+    ])('ignores it inside %s', async (_name, make) => {
+      const after = await edited()
+      const box = make()
+      document.body.append(box)
+      const event = press(box)
+      expect(event.defaultPrevented).toBe(false)
+      expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+      box.remove()
+    })
+    it('ignores Alt+Ctrl+Z, a repeating key and an event someone else already handled', async () => {
+      const after = await edited()
+      press(window, { altKey: true })
+      press(window, { repeat: true })
+      const taken = new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      taken.preventDefault()
+      act(() => {
+        window.dispatchEvent(taken)
+      })
+      expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+    })
+    it('still undoes with a plain Ctrl+Z on the page', async () => {
+      const after = await edited()
+      const event = press(document.body)
+      expect(event.defaultPrevented).toBe(true)
+      expect(JSON.stringify(currentStore().scans[0]?.condition)).not.toBe(after)
+    })
+  })
   it('edits the scan as JSON through the same save path', async () => {
     const id = seededMine()
     renderAt(`/scan/${id}`)

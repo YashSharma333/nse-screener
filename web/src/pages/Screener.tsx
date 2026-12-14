@@ -121,28 +121,37 @@ function Workspace({
     [check.lines],
   )
 
-  // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z step through the edits, except while typing in a field or dialog.
-  const { onUndo, onRedo } = history
+  // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z step through the edits, except while typing in a field or dialog,
+  // with Alt, on a held key, or when something else already used the key. The listener is added once
+  // and reads the newest undo and redo through refs.
+  const undoRedo = useRef(history)
+  useEffect(() => {
+    undoRedo.current = history
+  })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || e.defaultPrevented) return
       const target = e.target instanceof Element ? e.target : null
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]'))
+      if (
+        target?.closest(
+          'input, textarea, select, [role="dialog"], [contenteditable]:not([contenteditable="false"])',
+        )
+      )
         return
       const key = e.key.toLowerCase()
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault()
-        onUndo()
+        undoRedo.current.onUndo()
       } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
         e.preventDefault()
-        onRedo()
+        undoRedo.current.onRedo()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
     }
-  }, [onUndo, onRedo])
+  }, [])
 
   // Closing the tab with edits that were not stored asks first; otherwise never.
   useEffect(() => {
