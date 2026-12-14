@@ -1,0 +1,5 @@
+{
+  "_why": "Plan 2026-12-10-web-app: the dashboard must stay fast on a phone. The main chunk (what every page loads first) may be at most 250 kB gzipped, and the Lightweight Charts chunk must only load on demand (stock drawer, hover chart), never with the dashboard. Change the number here, with a reason in the PR.",
+  "maxMainGzipKb": 250,
+  "lazyChunkPrefix": "lightweight-charts"
+}

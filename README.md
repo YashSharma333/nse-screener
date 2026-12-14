@@ -195,6 +195,7 @@ cd web && npm ci                          # install the exact pinned versions
 uvicorn api.main:app --host 127.0.0.1 --port 8000   # in another shell: the API
 npm run dev                               # http://localhost:5173, /api is proxied to port 8000
 npm run lint && npm run typecheck && npm test && npm run build
+npm run check:bundle                    # after the build: main chunk <= 250 kB gzipped, charts chunk loads on demand
 ```
 
 After the API changes (a route, a field), refresh the generated types from the repo root and
