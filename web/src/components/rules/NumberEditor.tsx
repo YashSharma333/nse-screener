@@ -25,6 +25,8 @@ export function parseNumber(text: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+// The catalog gives no minimum or maximum for a number, so only the shape is checked here
+// (a number, whole when the parameter is an int); the server checks the range when the rule runs.
 /** A number word: click it to edit. Enter applies, Escape cancels, a bad entry keeps the old value. */
 export function NumberEditor({
   value,
