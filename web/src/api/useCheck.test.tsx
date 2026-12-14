@@ -5,7 +5,7 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import { useCheck } from './useCheck'
 import type { Node } from '@/model/tree'
 import { sampleTree } from '@/model/fixtures'
-import { setEnabled } from '@/model/edit'
+import { removeAt, setEnabled } from '@/model/edit'
 
 function wrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -167,5 +167,41 @@ describe('useCheck', () => {
     await tick(500)
     expect(result.current.status).toBe('checking')
     expect(result.current.lines).toEqual(OK.lines)
+  })
+  it('an error answer does not wipe the texts of a tree that has the same rules', async () => {
+    const t0 = sampleTree()
+    const { result, rerender } = renderHook(({ t }) => useCheck(t), {
+      wrapper: wrapper(),
+      initialProps: { t: t0 as Node },
+    })
+    await tick(0)
+    await act(async () => {
+      pending[0]?.resolve(OK)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    rerender({ t: setEnabled(t0, '0', false) })
+    await tick(400)
+    await act(async () => {
+      pending[1]?.resolve({ ok: false, errors: [{ path: '', message: 'bad' }], lines: [] })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(result.current.status).toBe('errors')
+    expect(result.current.lines).toEqual(OK.lines)
+  })
+  it('shows no old texts once rules were moved or removed', async () => {
+    const t0 = sampleTree()
+    const { result, rerender } = renderHook(({ t }) => useCheck(t), {
+      wrapper: wrapper(),
+      initialProps: { t: t0 as Node },
+    })
+    await tick(0)
+    await act(async () => {
+      pending[0]?.resolve(OK)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(result.current.lines).toEqual(OK.lines)
+    rerender({ t: removeAt(t0, '0') })
+    await tick(500)
+    expect(result.current.lines).toEqual([])
   })
 })
