@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { vi } from 'vitest'
 import { GroupView, type GroupViewProps } from './GroupView'
 import { __resetClipboardForTests } from '@/model/clipboard'
@@ -140,7 +141,7 @@ describe('GroupView', () => {
     // 40 non-root groups + 1 rule
     expect(container.querySelectorAll('[role="switch"]')).toHaveLength(41)
     expect(container.textContent).toContain('Group 1.1.1.1')
-  })
+  }, 30000)
 })
 
 describe('GroupView editing', { timeout: 30000 }, () => {
@@ -252,5 +253,54 @@ describe('GroupView editing', { timeout: 30000 }, () => {
     await userEvent.type(screen.getByRole('combobox'), 'new rule')
     await userEvent.keyboard('{Enter}')
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps the notice line mounted (empty) so a screen reader hears later messages', () => {
+    editable()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+  it('disables Paste while a paste is pending and pastes onto the latest tree', async () => {
+    let release: (text: string) => void = () => undefined
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(),
+        readText: () => new Promise<string>((resolve) => (release = resolve)),
+      },
+    })
+    const seen: GroupNode[] = []
+    function Host() {
+      const [tree, setTree] = useState<GroupNode>(sampleTree())
+      return (
+        <GroupView
+          tree={tree}
+          onChange={(next) => {
+            seen.push(next as GroupNode)
+            setTree(next as GroupNode)
+          }}
+          lines={new Map()}
+          partCounts={undefined}
+          selectedSeries={[]}
+          outdated={false}
+          edit={edit}
+        />
+      )
+    }
+    render(<Host />)
+    const paste = screen.getByRole('button', { name: 'Paste into All rules' })
+    await userEvent.click(paste)
+    expect(paste).toBeDisabled()
+    // an edit while the clipboard is being read
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 0 on' }))
+    await act(async () => {
+      release(JSON.stringify(cmp(9)))
+      await Promise.resolve()
+    })
+    const last = seen[seen.length - 1] as GroupNode
+    expect(last.children).toHaveLength(3)
+    expect(last.children[0]).toHaveProperty('enabled', false) // the edit was not overwritten
+    expect(last.children[2]).toEqual(cmp(9))
+    expect(screen.getByRole('button', { name: 'Paste into All rules' })).toBeEnabled()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
   })
 })

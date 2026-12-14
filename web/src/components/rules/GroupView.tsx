@@ -1,5 +1,5 @@
 import { Copy, ClipboardPaste } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AddMenu, type SavedChoice } from './AddMenu'
 import { PassBadge } from './PassBadge'
 import { RuleLine } from './RuleLine'
@@ -47,8 +47,11 @@ export interface GroupViewProps {
 interface Ctx extends Omit<GroupViewProps, 'tree'> {
   root: Node
   /** Applies a changed tree: refuses more than 300 parts (with a message), otherwise calls onChange. */
-  apply: (next: Node) => void
+  apply: (next: Node, adding?: boolean) => void
   say: (text: string | null) => void
+  /** Reads the clipboard and inserts the rule at the end of the group at this path. */
+  paste: (path: Path) => void
+  pasting: boolean
   on: ReadonlyMap<Path, boolean>
   titles: ReadonlyMap<Path, string>
 }
@@ -207,7 +210,7 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
               catalog={ctx.edit.catalog}
               saved={ctx.edit.saved}
               onAdd={(added) => {
-                ctx.apply(insertAt(ctx.root, path, node.children.length, added))
+                ctx.apply(insertAt(ctx.root, path, node.children.length, added), true)
               }}
             />
             <Button
@@ -215,14 +218,9 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
               variant="outline"
               size="sm"
               aria-label={`Paste into ${title}`}
+              disabled={ctx.pasting}
               onClick={() => {
-                void pasteNode().then((result) => {
-                  if (!result.ok) {
-                    ctx.say(result.message)
-                    return
-                  }
-                  ctx.apply(insertAt(ctx.root, path, node.children.length, result.node))
-                })
+                ctx.paste(path)
               }}
             >
               <ClipboardPaste aria-hidden />
@@ -246,24 +244,60 @@ export function GroupView({ tree, onChange, ...rest }: GroupViewProps) {
   const on = useMemo(() => effectiveOnMap(tree), [tree])
   const titles = useMemo(() => groupTitles(tree), [tree])
   const [notice, setNotice] = useState<string | null>(null)
-  const apply = (next: Node) => {
+  const [pasting, setPasting] = useState(false)
+  const apply = (next: Node, adding = false) => {
     if (next === tree) return
     if (countParts(next) > MAX_PARTS) {
-      setNotice(`A scan can have at most ${String(MAX_PARTS)} parts, so that was not added.`)
+      setNotice(
+        adding
+          ? `A scan can have at most ${String(MAX_PARTS)} parts, so that was not added.`
+          : `A scan can have at most ${String(MAX_PARTS)} parts.`,
+      )
       return
     }
     setNotice(null)
     onChange(next)
   }
-  const ctx: Ctx = { ...rest, onChange, root: tree, on, titles, apply, say: setNotice }
+  // The clipboard is read asynchronously: paste onto the tree as it is then, not as it was at the click.
+  const latest = useRef({ tree, apply })
+  useEffect(() => {
+    latest.current = { tree, apply }
+  })
+  const paste = (path: Path) => {
+    if (pasting) return
+    setPasting(true)
+    void pasteNode().then((result) => {
+      setPasting(false)
+      if (!result.ok) {
+        setNotice(result.message)
+        return
+      }
+      const { tree: now, apply: applyNow } = latest.current
+      const group = getAt(now, path)
+      if (group?.type !== 'group') {
+        setNotice('That group is no longer there.')
+        return
+      }
+      applyNow(insertAt(now, path, group.children.length, result.node), true)
+    })
+  }
+  const ctx: Ctx = {
+    ...rest,
+    onChange,
+    root: tree,
+    on,
+    titles,
+    apply,
+    say: setNotice,
+    paste,
+    pasting,
+  }
   return (
     <div className="grid gap-1">
       <Part ctx={ctx} path="" node={tree} />
-      {notice !== null && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {notice}
-        </p>
-      )}
+      <p role="status" className="text-sm text-muted-foreground">
+        {notice}
+      </p>
     </div>
   )
 }
