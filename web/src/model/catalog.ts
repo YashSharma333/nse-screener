@@ -28,6 +28,25 @@ export function wordLabel(name: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
+const OP_WORDS: Record<string, string> = {
+  '>': 'Greater than',
+  '>=': 'Greater than or equal to',
+  '<': 'Less than',
+  '<=': 'Less than or equal to',
+  '=': 'Equal to',
+  '!=': 'Not equal to',
+}
+
+/** Plain name of a compare operator; a word-style one ("crossed_x") is made readable ("Crossed x"). */
+export function opLabel(op: string): string {
+  return OP_WORDS[op] ?? wordLabel(op)
+}
+
+/** "today", "1 day ago", "5 days ago". */
+export function daysAgoText(days: number | undefined): string {
+  return days === undefined || days === 0 ? 'today' : ago(days).trim()
+}
+
 /** The parameter name that holds the source part (it lives in the node's `source`, not in `params`). */
 const SOURCE_PARAM = 'source'
 
@@ -173,4 +192,12 @@ export function operandChoices(catalog: Catalog): OperandChoice[] {
       }),
     })
   return out
+}
+
+/** Copy of a node with days_ago set; 0 removes the key so an untouched node dumps like the backend's. */
+export function setDaysAgo<N extends { days_ago?: number }>(node: N, days: number): N {
+  const copy = { ...node }
+  if (days === 0) delete copy.days_ago
+  else copy.days_ago = days
+  return copy
 }

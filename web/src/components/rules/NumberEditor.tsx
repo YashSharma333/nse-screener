@@ -13,6 +13,8 @@ export interface NumberEditorProps {
   integer?: boolean
   /** Smallest allowed value. */
   min?: number
+  /** Text on the button when it should differ from the number ("5 days ago"). */
+  display?: string
 }
 
 /** Reads typed text as a number: integers and decimals; null when it is not one. */
@@ -24,7 +26,14 @@ export function parseNumber(text: string): number | null {
 }
 
 /** A number word: click it to edit. Enter applies, Escape cancels, a bad entry keeps the old value. */
-export function NumberEditor({ value, label, onApply, integer = false, min }: NumberEditorProps) {
+export function NumberEditor({
+  value,
+  label,
+  onApply,
+  integer = false,
+  min,
+  display,
+}: NumberEditorProps) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(String(value))
   const [error, setError] = useState<string | null>(null)
@@ -60,7 +69,9 @@ export function NumberEditor({ value, label, onApply, integer = false, min }: Nu
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger asChild>
-        <WordButton aria-label={`${label}: ${String(value)}. Edit`}>{String(value)}</WordButton>
+        <WordButton aria-label={`${label}: ${display ?? String(value)}. Edit`}>
+          {display ?? String(value)}
+        </WordButton>
       </PopoverTrigger>
       <PopoverContent className="w-56">
         <form
