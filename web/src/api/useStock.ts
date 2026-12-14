@@ -29,6 +29,9 @@ export function useStock(symbol: string, days: number) {
         signal,
       }),
     enabled: isValidSymbol(symbol),
+    // Another range of the same stock keeps the old chart on screen while it loads.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === symbol ? previous : undefined,
     staleTime: FIVE_MINUTES,
     retry: noRetryOn404,
   })

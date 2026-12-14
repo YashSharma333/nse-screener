@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, vi } from 'vitest'
+import { cmp } from '@/model/fixtures'
 import { HISTORY_DAYS_MAX, isValidSymbol, useExplain, useStock } from './useStock'
 
 function wrapper() {
@@ -64,7 +65,7 @@ describe('useStock', () => {
 })
 
 describe('useExplain', () => {
-  const condition = { type: 'compare' }
+  const condition = cmp(1)
   it('posts only when enabled', async () => {
     const { rerender } = renderHook(
       ({ on }: { on: boolean }) => useExplain('AAA', condition, on),
