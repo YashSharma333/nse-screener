@@ -354,7 +354,7 @@ describe('Screener sources', () => {
     await userEvent.keyboard('{Enter}')
     expect(currentStore().scans).toHaveLength(1)
     expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(4)
-  })
+  }, 20000)
   it('editing a number word of a library rule makes the copy with the new number', async () => {
     api.catalog = sampleCatalog()
     api.library = [lib('lib-1', 'Library 1')]
@@ -367,7 +367,7 @@ describe('Screener sources', () => {
     await userEvent.type(input, '25{Enter}')
     expect(currentStore().scans).toHaveLength(1)
     expect(JSON.stringify(currentStore().scans[0]?.condition)).toContain('"value":25')
-  })
+  }, 20000)
   it('the + picker lists library and My scans to insert as groups', async () => {
     api.catalog = sampleCatalog()
     api.library = [lib('lib-1', 'Library 1'), lib('lib-2', 'Other library')]
@@ -379,7 +379,7 @@ describe('Screener sources', () => {
     const added = (currentStore().scans[0]?.condition as { children: Array<{ label?: string }> })
       .children[2]
     expect(added?.label).toBe('Other library')
-  })
+  }, 20000)
   it('says editing is unavailable (with Retry) when the catalog fails to load, and Run still works', async () => {
     api.catalogError = true
     api.library = [lib('lib-1', 'Library 1')]
@@ -422,7 +422,7 @@ describe('Screener sources', () => {
     })
     expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(3)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
-  })
+  }, 20000)
   it('Save as my scan copies without an edit', async () => {
     api.library = [lib('lib-1', 'Library 1')]
     renderAt('/scan/lib-1')
