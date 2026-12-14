@@ -49,6 +49,7 @@ async function serveApi(
         case 'GET /api/catalog':
           return json('catalog')
         case 'GET /api/stocks/AAA':
+        case 'GET /api/stocks/AAA?days=250':
           return json('stock_AAA')
         case 'GET /api/stocks/AAA?days=63':
           return json('stock_AAA_days63')
@@ -94,8 +95,12 @@ test('run a scan, filter by series without a new request, open a stock', async (
   await symbol.hover()
   await expect(page.getByRole('tooltip').locator('canvas').first()).toBeVisible()
 
-  // Clicking the row opens the stock page.
+  // Clicking the row opens the stock drawer; "Open full page" goes to the stock page.
   await bodyRows(page).first().click()
+  const drawer = page.getByRole('dialog', { name: 'AAA' })
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByRole('region', { name: 'Why it matched' })).toBeVisible()
+  await drawer.getByRole('link', { name: 'Open full page' }).click()
   await expect(page).toHaveURL(/\/stock\/AAA$/)
 
   expect(api.unrouted).toEqual([])

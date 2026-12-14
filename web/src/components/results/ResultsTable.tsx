@@ -196,6 +196,7 @@ export function ResultsTable({
           <button
             type="button"
             tabIndex={0}
+            data-symbol={c.getValue()}
             className="rounded font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             onMouseEnter={(e) => {
               startHover(c.getValue(), e.currentTarget)

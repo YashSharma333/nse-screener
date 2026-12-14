@@ -152,6 +152,28 @@ vi.mock('react-router-dom', async (orig) => {
     },
   }
 })
+vi.mock('@/components/stock/StockDrawer', () => ({
+  StockDrawer: (p: {
+    symbol: string | null
+    condition: unknown
+    symbols: string[]
+    onSymbolChange: (s: string) => void
+    onClose: () => void
+  }) =>
+    p.symbol === null ? null : (
+      <div data-testid="drawer">
+        {`${p.symbol}|${p.symbols.join(',')}|${p.condition === null ? 'none' : 'condition'}`}
+        <button
+          onClick={() => {
+            p.onSymbolChange(p.symbols[p.symbols.indexOf(p.symbol ?? '') + 1] ?? '')
+          }}
+        >
+          next
+        </button>
+        <button onClick={p.onClose}>close drawer</button>
+      </div>
+    ),
+}))
 vi.mock('@/hooks/useMessages', () => ({ useMessages: () => ({ push }) }))
 vi.mock('@/lib/download', async (orig) => {
   const real = await orig<typeof import('@/lib/download')>()
@@ -942,12 +964,17 @@ describe('Screener results', () => {
     expect(screen.getByText('Data updated. Run again.')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Results' })).toHaveClass('opacity-60')
   })
-  it('opens a stock on row click', async () => {
+  it('opens the stock drawer on row click with the table order, and closes it', async () => {
     withResult()
     const id = seededMine()
     renderAt(`/scan/${id}`)
+    expect(screen.queryByTestId('drawer')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'TCS' }))
-    expect(screen.getByTestId('where').textContent).toBe('/stock/TCS')
+    expect(screen.getByTestId('drawer')).toHaveTextContent('TCS|ABB,TCS,INFY|condition')
+    await userEvent.click(screen.getByRole('button', { name: 'next' }))
+    expect(screen.getByTestId('drawer')).toHaveTextContent('INFY|')
+    await userEvent.click(screen.getByRole('button', { name: 'close drawer' }))
+    expect(screen.queryByTestId('drawer')).not.toBeInTheDocument()
   })
   it('limits the default columns to the API maximum', () => {
     withResult()

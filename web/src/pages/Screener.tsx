@@ -8,6 +8,7 @@ import { ColumnMenu } from '@/components/results/ColumnMenu'
 import { ResultsTable, sortRows, type SortState } from '@/components/results/ResultsTable'
 import { RunBar } from '@/components/results/RunBar'
 import { ZeroExplanation } from '@/components/results/ZeroExplanation'
+import { StockDrawer } from '@/components/stock/StockDrawer'
 import type { SavedChoice } from '@/components/rules/AddMenu'
 import { GroupView } from '@/components/rules/GroupView'
 import { JsonEditor } from '@/components/rules/JsonEditor'
@@ -87,7 +88,6 @@ function Workspace({
   onSaveNow,
   notice = null,
 }: WorkspaceProps) {
-  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const apiMeta = useMeta()
   const catalogQuery = useCatalog()
@@ -384,6 +384,16 @@ function Workspace({
     setUrl({ minCap: n })
   }
 
+  const [openSymbol, setOpenSymbol] = useState<string | null>(null)
+  // The table's order (sorted, searched) is what ArrowUp and ArrowDown walk in the drawer.
+  const drawerSymbols = useMemo(
+    () =>
+      sortRows(rows, sort)
+        .filter((r) => matchesSearch(r.symbol, searchText))
+        .map((r) => r.symbol),
+    [rows, sort, searchText],
+  )
+
   function downloadCsv() {
     if (!result) return
     const shown = sortRows(rows, sort).filter((r) => matchesSearch(r.symbol, searchText))
@@ -583,9 +593,7 @@ function Workspace({
                   onSortChange={(next) => {
                     changeSort(next)
                   }}
-                  onOpenStock={(symbol) => {
-                    void navigate(`/stock/${encodeURIComponent(symbol)}`)
-                  }}
+                  onOpenStock={setOpenSymbol}
                   search={searchText}
                 />
               )}
@@ -593,6 +601,15 @@ function Workspace({
           )}
         </section>
       )}
+      <StockDrawer
+        symbol={openSymbol}
+        condition={ranTree ?? tree}
+        symbols={drawerSymbols}
+        onSymbolChange={setOpenSymbol}
+        onClose={() => {
+          setOpenSymbol(null)
+        }}
+      />
     </div>
   )
 }
