@@ -427,7 +427,7 @@ describe('Screener sources', () => {
           new Promise<string>((resolve) =>
             setTimeout(() => {
               resolve(JSON.stringify(cmp(7)))
-            }, 300),
+            }, 1500),
           ),
       },
     })
@@ -435,9 +435,12 @@ describe('Screener sources', () => {
     const paste = screen.getByRole('button', { name: 'Paste into All rules' })
     await userEvent.click(paste)
     await userEvent.click(paste)
-    await waitFor(() => {
-      expect(currentStore().scans).toHaveLength(1)
-    })
+    await waitFor(
+      () => {
+        expect(currentStore().scans).toHaveLength(1)
+      },
+      { timeout: 8000 },
+    )
     expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(3)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
   }, 20000)

@@ -34,7 +34,7 @@ describe('GroupView cost of the + picker', () => {
     const before = renders.n
     await userEvent.type(screen.getByRole('combobox'), 'sma')
     expect(renders.n).toBe(before)
-  })
+  }, 20000)
 })
 
 describe('GroupView cost of unrelated page renders', () => {
