@@ -117,4 +117,10 @@ describe('copyNode and pasteNode', () => {
       message: 'That rule is from a newer version of this app.',
     })
   })
+  it('a bare rule on the system clipboard is a newer copy than the one in memory', async () => {
+    await copyNode(cmp(1))
+    mockClipboard(JSON.stringify(cmp(7)))
+    const result = await pasteNode()
+    expect(result).toEqual({ ok: true, node: cmp(7) })
+  })
 })

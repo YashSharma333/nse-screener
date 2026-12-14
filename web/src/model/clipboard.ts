@@ -40,8 +40,19 @@ function isWrapper(text: string): boolean {
   }
 }
 
+/** True when the text is a rule or a group the app would accept (a bare one copied from a JSON view). */
+function isBareRule(text: string): boolean {
+  if (text.length > MAX_TEXT_LENGTH) return false
+  try {
+    const parsed = parseTree(JSON.parse(text))
+    return parsed.ok && isTrueFalse(parsed.tree)
+  } catch {
+    return false
+  }
+}
+
 /**
- * Which text to paste: the system clipboard when it holds one of our wrappers; otherwise the rule
+ * Which text to paste: the system clipboard when it holds one of our wrappers or a valid bare rule; otherwise the rule
  * copied earlier in this page session (so copying a word elsewhere does not break "Paste"), and
  * only when there is none, whatever the system clipboard holds (a bare node is accepted, anything
  * else gets a fixed refusal).
@@ -53,7 +64,7 @@ async function readText(): Promise<string> {
   } catch {
     // reading refused or unavailable: fall through to the in-memory slot
   }
-  if (isWrapper(system)) return system
+  if (isWrapper(system) || isBareRule(system)) return system
   return memory !== '' ? memory : system
 }
 
