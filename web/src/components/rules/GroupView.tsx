@@ -1,6 +1,8 @@
-import { Copy, ClipboardPaste } from 'lucide-react'
+import { ClipboardPaste, Copy, CopyPlus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AddMenu, type SavedChoice } from './AddMenu'
+import { DragHandle } from './DragHandle'
+import { NoteEditor } from './NoteEditor'
 import { PassBadge } from './PassBadge'
 import { RuleLine } from './RuleLine'
 import { RuleRow } from './RuleRow'
@@ -16,9 +18,18 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { copyNode, pasteNode } from '@/model/clipboard'
-import { insertAt, replaceAt, setEnabled, setGroupMode } from '@/model/edit'
+import {
+  duplicateAt,
+  insertAt,
+  moveTo,
+  removeAt,
+  replaceAt,
+  setEnabled,
+  setGroupMode,
+  setNote,
+} from '@/model/edit'
 import { MODE_LABELS } from '@/model/groupModes'
-import { childPath, effectiveOnMap, getAt, type Path } from '@/model/paths'
+import { childPath, effectiveOnMap, getAt, parsePath, type Path } from '@/model/paths'
 import {
   countParts,
   GROUP_MODES,
@@ -40,6 +51,10 @@ export interface GroupViewProps {
   selectedSeries: string[]
   /** The tree was edited after the run the counts belong to. */
   outdated: boolean
+  /** Messages from the live check per rule path: the rule is outlined and the text shows under it. */
+  errorsByPath?: Record<string, string[]>
+  /** Messages about the whole condition, shown above the group. */
+  rootErrors?: string[]
   /** Present when the scan can be edited: rules become clickable words, groups get + and paste. */
   edit?: { catalog: CatalogResponse; saved: readonly SavedChoice[] }
 }
@@ -83,24 +98,80 @@ function groupTitles(root: Node): Map<Path, string> {
   return titles
 }
 
-function CopyButton({ ctx, path, name }: { ctx: Ctx; path: Path; name: string }) {
+function RowButtons({ ctx, path, name }: { ctx: Ctx; path: Path; name: string }) {
+  const node = getAt(ctx.root, path)
+  const steps = parsePath(path) ?? []
+  const parentPath = steps.slice(0, -1).join('.')
+  const index = steps[steps.length - 1] ?? 0
+  const parent = path === '' ? undefined : getAt(ctx.root, parentPath)
+  const siblings = parent?.type === 'group' ? parent.children.length : 0
+  const note =
+    node !== undefined && node.type !== 'group' && node.type !== 'compare' ? undefined : node?.note
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      aria-label={`Copy ${name}`}
-      title={`Copy ${name}`}
-      onClick={() => {
-        const node = getAt(ctx.root, path)
-        if (node === undefined) return
-        void copyNode(node).then(() => {
-          ctx.say('Copied. Use Paste in any group.')
-        })
-      }}
-    >
-      <Copy aria-hidden />
-    </Button>
+    <>
+      <NoteEditor
+        name={name}
+        note={note}
+        onSave={(text) => {
+          ctx.apply(setNote(ctx.root, path, text === '' ? null : text))
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Copy ${name}`}
+        title={`Copy ${name}`}
+        onClick={() => {
+          if (node === undefined) return
+          void copyNode(node).then(() => {
+            ctx.say('Copied. Use Paste in any group.')
+          })
+        }}
+      >
+        <Copy aria-hidden />
+      </Button>
+      {path !== '' && (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Duplicate ${name}`}
+            title={`Duplicate ${name}`}
+            onClick={() => {
+              ctx.apply(duplicateAt(ctx.root, path), true)
+            }}
+          >
+            <CopyPlus aria-hidden />
+          </Button>
+          <DragHandle
+            name={name}
+            canMoveUp={index > 0}
+            canMoveDown={index < siblings - 1}
+            onMove={(direction) => {
+              ctx.apply(
+                moveTo(ctx.root, path, parentPath, direction === 'up' ? index - 1 : index + 1),
+              )
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete ${name}`}
+            title={`Delete ${name}`}
+            onClick={() => {
+              const next = removeAt(ctx.root, path)
+              if (next === ctx.root) ctx.say('A group needs at least one rule.')
+              else ctx.apply(next)
+            }}
+          >
+            <Trash2 aria-hidden />
+          </Button>
+        </>
+      )}
+    </>
   )
 }
 
@@ -129,8 +200,10 @@ function RuleItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
         ) : undefined
       }
       actions={
-        ctx.edit !== undefined ? <CopyButton ctx={ctx} path={path} name={label} /> : undefined
+        ctx.edit !== undefined ? <RowButtons ctx={ctx} path={path} name={label} /> : undefined
       }
+      problems={ctx.errorsByPath?.[path]}
+      note={(node as { note?: string }).note}
       badge={
         <PassBadge
           counts={ctx.partCounts?.[path]}
@@ -196,8 +269,16 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
           series={ctx.selectedSeries}
           outdated={ctx.outdated}
         />
-        {ctx.edit !== undefined && <CopyButton ctx={ctx} path={path} name={title} />}
+        {ctx.edit !== undefined && <RowButtons ctx={ctx} path={path} name={title} />}
       </div>
+      {ctx.errorsByPath?.[path]?.map((message) => (
+        <p key={message} role="alert" className="text-sm text-red-700 dark:text-red-300">
+          Problem: {message}
+        </p>
+      ))}
+      {node.note !== undefined && node.note !== '' && (
+        <p className="text-xs italic text-muted-foreground">Note: {node.note}</p>
+      )}
       <div className={cn('grid gap-1', path !== '' && 'pl-3')}>
         {node.children.map((child, i) => (
           <Part key={childPath(path, i)} ctx={ctx} path={childPath(path, i)} node={child} />
@@ -240,7 +321,7 @@ function Part({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
 }
 
 /** The condition tree as numbered groups and rules, each with an on/off switch and a pass badge. */
-export function GroupView({ tree, onChange, ...rest }: GroupViewProps) {
+export function GroupView({ tree, onChange, rootErrors, ...rest }: GroupViewProps) {
   const on = useMemo(() => effectiveOnMap(tree), [tree])
   const titles = useMemo(() => groupTitles(tree), [tree])
   const [notice, setNotice] = useState<string | null>(null)
@@ -294,6 +375,15 @@ export function GroupView({ tree, onChange, ...rest }: GroupViewProps) {
   }
   return (
     <div className="grid gap-1">
+      {rootErrors?.map((message) => (
+        <p
+          key={message}
+          role="alert"
+          className="text-sm font-medium text-red-700 dark:text-red-300"
+        >
+          Problem: {message}
+        </p>
+      ))}
       <Part ctx={ctx} path="" node={tree} />
       <p role="status" className="text-sm text-muted-foreground">
         {notice}

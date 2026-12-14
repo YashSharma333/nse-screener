@@ -16,6 +16,10 @@ export interface RuleRowProps {
   words?: ReactNode
   /** Extra buttons at the end of the row (copy). */
   actions?: ReactNode
+  /** Messages from the live check for this rule: it gets an outline and the messages under it. */
+  problems?: readonly string[]
+  /** The rule's note, shown under it as text. */
+  note?: string
 }
 
 /** One rule: switch, plain-English text and pass badge. Off is shown by dimming, strike-through and "(off)". */
@@ -28,9 +32,19 @@ export function RuleRow({
   badge,
   words,
   actions,
+  problems,
+  note,
 }: RuleRowProps) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-x-3 gap-y-1 py-1',
+        problems !== undefined &&
+          problems.length > 0 &&
+          'rounded-md outline outline-2 outline-red-500',
+      )}
+      data-invalid={problems !== undefined && problems.length > 0 ? 'true' : undefined}
+    >
       <Switch
         size="sm"
         checked={checked}
@@ -50,6 +64,14 @@ export function RuleRow({
       {!effectivelyOn && <span className="text-sm text-muted-foreground">(off)</span>}
       {badge}
       {actions}
+      {problems?.map((message) => (
+        <p key={message} className="basis-full pl-9 text-sm text-red-700 dark:text-red-300">
+          Problem: {message}
+        </p>
+      ))}
+      {note !== undefined && note !== '' && (
+        <p className="basis-full pl-9 text-xs italic text-muted-foreground">Note: {note}</p>
+      )}
     </div>
   )
 }

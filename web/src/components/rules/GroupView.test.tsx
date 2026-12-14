@@ -238,11 +238,16 @@ describe('GroupView editing', { timeout: 30000 }, () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
   })
   it('refuses a paste or an add that would pass 300 parts, and changes nothing', async () => {
-    // 99 rules x 3 parts + the group = 298 parts: one more rule (3) makes 301
+    // 57 rules of 5 parts + 4 rules of 3 parts + the group = 298 parts: one more rule (3) makes 301
+    const field = { type: 'field', name: 'close' } as const
+    const big = (): ReturnType<typeof cmp> => ({
+      ...cmp(1),
+      left: { type: 'math', op: '+', left: field, right: field },
+    })
     const full: GroupNode = {
       type: 'group',
       mode: 'all',
-      children: Array.from({ length: 99 }, () => cmp(1)),
+      children: [...Array.from({ length: 57 }, big), ...Array.from({ length: 4 }, () => cmp(1))],
     }
     const { onChange } = editable({ tree: full })
     await userEvent.click(screen.getAllByRole('button', { name: /^Copy Rule 0/ })[0] as HTMLElement)
@@ -302,5 +307,90 @@ describe('GroupView editing', { timeout: 30000 }, () => {
     expect(last.children[2]).toEqual(cmp(9))
     expect(screen.getByRole('button', { name: 'Paste into All rules' })).toBeEnabled()
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+  })
+})
+
+describe('GroupView check messages and row buttons', { timeout: 30000 }, () => {
+  const edit = { catalog: sampleCatalog(), saved: [] }
+  it('outlines a rule that has an error and shows the message under it', () => {
+    setup({ errorsByPath: { '1.0': ['RSI length must be 2 or more'] } })
+    const message = screen.getByText(/RSI length must be 2 or more/)
+    expect(message.closest('[data-invalid]')).not.toBeNull()
+    expect(screen.getByText('close is above 3').closest('[data-invalid]')).toBeNull()
+  })
+  it('shows an error about the whole condition above the group', () => {
+    setup({ rootErrors: ['Every rule is switched off'] })
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Every rule is switched off')
+    const heading = screen.getByRole('heading', { name: 'All rules' })
+    expect(alert.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+  it('adds a note from the 💬 button and shows it under the rule', async () => {
+    const { onChange } = setup({ edit })
+    await userEvent.click(screen.getByRole('button', { name: 'Note for Rule 0' }))
+    await userEvent.type(screen.getByRole('textbox', { name: /Note/ }), 'why I added this')
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    const next = onChange.mock.calls[0]?.[0] as GroupNode
+    expect(next.children[0]).toHaveProperty('note', 'why I added this')
+  })
+  it('shows an existing note as text', () => {
+    setup({
+      edit,
+      tree: { type: 'group', mode: 'all', children: [cmp(1, { note: '<b>keep</b>' })] },
+    })
+    expect(screen.getByText(/<b>keep<\/b>/)).toBeInTheDocument()
+  })
+  it('refuses a 201-character note and keeps the editor open', async () => {
+    const { onChange } = setup({ edit })
+    await userEvent.click(screen.getByRole('button', { name: 'Note for Rule 0' }))
+    await userEvent.click(screen.getByRole('textbox', { name: /Note/ }))
+    await userEvent.paste('x'.repeat(201))
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(screen.getByText('A note can have at most 200 characters.')).toBeInTheDocument()
+    expect(screen.getByText('201 / 200')).toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+  it('duplicates a rule right after itself', async () => {
+    const { onChange } = setup({ edit })
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Rule 0' }))
+    const next = onChange.mock.calls[0]?.[0] as GroupNode
+    expect(next.children).toHaveLength(3)
+    expect(next.children[1]).toEqual(next.children[0])
+  })
+  it('deletes a rule without asking, and says why the last one of a group stays', async () => {
+    const { onChange } = setup({ edit })
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Rule 0' }))
+    expect((onChange.mock.calls[0]?.[0] as GroupNode).children).toHaveLength(1)
+  })
+  it('keeps the last rule of a group and says so', async () => {
+    const { onChange } = setup({
+      edit,
+      tree: { type: 'group', mode: 'all', children: [cmp(1)] },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Rule 0' }))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveTextContent('A group needs at least one rule.')
+  })
+  it('moves a rule down from the keyboard menu: order becomes [1, 0]', async () => {
+    const { onChange } = setup({ edit })
+    await userEvent.click(screen.getByRole('button', { name: 'Move Rule 0' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }))
+    const next = onChange.mock.calls[0]?.[0] as GroupNode
+    expect(next.children[0]?.type).toBe('group')
+    expect(next.children[1]).toEqual(cmp(1))
+  })
+  it('cannot move the first rule up or the last one down', async () => {
+    setup({ edit })
+    await userEvent.click(screen.getByRole('button', { name: 'Move Rule 0' }))
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).not.toHaveAttribute('aria-disabled')
+  })
+  it('has no row buttons when the scan is not editable', () => {
+    setup()
+    expect(screen.queryByRole('button', { name: /Note for/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
   })
 })
