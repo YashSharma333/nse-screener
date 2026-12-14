@@ -43,6 +43,7 @@ export function NoteEditor({ name, note, onSave }: NoteEditorProps) {
           type="button"
           variant="ghost"
           size="icon-sm"
+          className="max-sm:size-9"
           aria-label={`Note for ${name}`}
           title={note === undefined ? `Add a note to ${name}` : `Edit the note of ${name}`}
         >

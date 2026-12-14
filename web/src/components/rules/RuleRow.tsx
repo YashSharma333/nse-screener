@@ -64,8 +64,12 @@ export function RuleRow({
       {!effectivelyOn && <span className="text-sm text-muted-foreground">(off)</span>}
       {badge}
       {actions}
-      {problems?.map((message) => (
-        <p key={message} className="basis-full pl-9 text-sm text-red-700 dark:text-red-300">
+      {problems?.map((message, i) => (
+        <p
+          key={`${String(i)} ${message}`}
+          role="alert"
+          className="basis-full pl-9 text-sm text-red-700 dark:text-red-300"
+        >
           Problem: {message}
         </p>
       ))}

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { vi } from 'vitest'
@@ -392,5 +392,70 @@ describe('GroupView check messages and row buttons', { timeout: 30000 }, () => {
     setup()
     expect(screen.queryByRole('button', { name: /Note for/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('GroupView problem messages and paste guards', () => {
+  const tree = sampleTree()
+  const base = {
+    tree,
+    onChange: vi.fn(),
+    lines: new Map<string, string>(),
+    partCounts: undefined,
+    selectedSeries: [] as string[],
+    outdated: false,
+  }
+  it('announces a rule problem as an alert and shows a repeated message twice without a key clash', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    render(<GroupView {...base} errorsByPath={{ '0': ['Same words', 'Same words'] }} />)
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+  function slowClipboard(ms: number) {
+    const readText = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          setTimeout(() => {
+            resolve(JSON.stringify({ nse: 'rule', version: 1, node: cmp(9) }))
+          }, ms)
+        }),
+    )
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText, writeText: vi.fn() },
+    })
+    return readText
+  }
+  it('two clicks on Paste in the same tick read the clipboard once', async () => {
+    const read = slowClipboard(20)
+    const onChange = vi.fn()
+    render(
+      <GroupView {...base} onChange={onChange} edit={{ catalog: sampleCatalog(), saved: [] }} />,
+    )
+    const button = screen.getByRole('button', { name: 'Paste into All rules' })
+    act(() => {
+      button.click()
+      button.click()
+    })
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledTimes(1)
+    })
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+  it('a paste that lands after the view was removed changes nothing', async () => {
+    slowClipboard(150)
+    const onChange = vi.fn()
+    const view = render(
+      <GroupView {...base} onChange={onChange} edit={{ catalog: sampleCatalog(), saved: [] }} />,
+    )
+    act(() => {
+      screen.getByRole('button', { name: 'Paste into All rules' }).click()
+    })
+    view.unmount()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(onChange).not.toHaveBeenCalled()
   })
 })

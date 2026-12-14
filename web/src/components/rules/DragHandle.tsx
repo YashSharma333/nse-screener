@@ -22,7 +22,13 @@ export function DragHandle({ name, canMoveUp, canMoveDown, onMove }: DragHandleP
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${name}`}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="max-sm:size-9"
+          aria-label={`Move ${name}`}
+        >
           <GripVertical aria-hidden />
         </Button>
       </DropdownMenuTrigger>

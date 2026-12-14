@@ -36,3 +36,30 @@ describe('GroupView cost of the + picker', () => {
     expect(renders.n).toBe(before)
   })
 })
+
+describe('GroupView cost of unrelated page renders', () => {
+  it('a re-render with new but equal props does not re-render the rule rows', () => {
+    const tree = sampleTree()
+    const lines = new Map<string, string>()
+    const edit = { catalog: sampleCatalog(), saved: [] }
+    const view = () => (
+      <GroupView
+        tree={tree}
+        onChange={vi.fn()}
+        lines={lines}
+        partCounts={undefined}
+        selectedSeries={['EQ']}
+        outdated={false}
+        errorsByPath={{}}
+        rootErrors={[]}
+        edit={edit}
+      />
+    )
+    const { rerender } = render(view())
+    const before = renders.n
+    expect(before).toBeGreaterThan(0)
+    rerender(view())
+    rerender(view())
+    expect(renders.n).toBe(before)
+  })
+})
