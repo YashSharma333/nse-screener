@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -39,8 +39,21 @@ export function PickerSearch<E extends PickerEntry>({
     setActive(Math.max(0, Math.min(ordered.length - 1, current + by)))
   }
 
+  // scroll the active choice into view only when the active choice changes
+  const activeId = activeEntry === undefined ? null : optionId(activeEntry)
+  useEffect(() => {
+    if (activeId === null) return
+    const node = document.getElementById(activeId)
+    if (node !== null && 'scrollIntoView' in node) node.scrollIntoView({ block: 'nearest' })
+  }, [activeId])
+
   function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'ArrowDown') {
+    if (e.nativeEvent.isComposing) return // an input method is choosing characters: Enter is theirs
+    if (e.key === 'Home' || e.key === 'End') {
+      if (ordered.length === 0) return
+      e.preventDefault()
+      setActive(e.key === 'Home' ? 0 : ordered.length - 1)
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault()
       move(1)
     } else if (e.key === 'ArrowUp') {
@@ -57,7 +70,7 @@ export function PickerSearch<E extends PickerEntry>({
       <Input
         role="combobox"
         aria-label="Search rules to add"
-        aria-expanded
+        aria-expanded={ordered.length > 0}
         aria-controls={`${base}-list`}
         aria-activedescendant={activeEntry === undefined ? undefined : optionId(activeEntry)}
         aria-autocomplete="list"
@@ -98,10 +111,6 @@ export function PickerSearch<E extends PickerEntry>({
                     role="option"
                     tabIndex={-1}
                     aria-selected={isActive}
-                    ref={(node) => {
-                      if (isActive && node && 'scrollIntoView' in node)
-                        node.scrollIntoView({ block: 'nearest' })
-                    }}
                     className={cn(
                       'cursor-default rounded-md px-2 py-1.5 text-sm',
                       isActive && 'bg-muted font-medium',

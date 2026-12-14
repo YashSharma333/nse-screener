@@ -1,11 +1,16 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { AddMenu, type SavedChoice } from './AddMenu'
 import { defaultIndicator } from '@/model/catalog'
 import { cmp } from '@/model/fixtures'
 import { sampleCatalog } from '@/model/samples/catalog'
-import type { GroupNode, Node } from '@/model/tree'
+import { parseTree, type GroupNode, type Node } from '@/model/tree'
+
+vi.mock('@/model/tree', async (orig) => {
+  const real = await orig<typeof import('@/model/tree')>()
+  return { ...real, parseTree: vi.fn(real.parseTree) }
+})
 
 const catalog = sampleCatalog()
 const saved: SavedChoice[] = [
@@ -165,5 +170,46 @@ describe('AddMenu', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(onAdd).not.toHaveBeenCalled()
+  })
+
+  it('does no work for a closed menu: saved scans are only read when it opens', async () => {
+    vi.mocked(parseTree).mockClear()
+    const { user } = setup()
+    expect(vi.mocked(parseTree)).not.toHaveBeenCalled()
+    await open(user)
+    expect(vi.mocked(parseTree)).toHaveBeenCalled()
+  })
+  it('skips group modes it has no words for', async () => {
+    const onAdd = vi.fn<(node: Node) => void>()
+    const odd = { ...catalog, group_modes: [...catalog.group_modes, 'weird_mode'] }
+    render(<AddMenu groupPath="" title="All rules" catalog={odd} saved={[]} onAdd={onAdd} />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Add to All rules' }))
+    await user.type(screen.getByRole('combobox'), 'sub-group')
+    expect(screen.getAllByRole('option')).toHaveLength(4)
+    expect(screen.queryByText(/undefined|weird/)).not.toBeInTheDocument()
+  })
+  it('ignores Enter while an input method is composing', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'sma')
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
+    expect(onAdd).not.toHaveBeenCalled()
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(onAdd).toHaveBeenCalledTimes(1)
+  })
+  it('Home and End jump to the first and last match, and aria-expanded tells the truth', async () => {
+    const { user } = setup()
+    const box = await open(user)
+    expect(box).toHaveAttribute('aria-expanded', 'true')
+    await user.type(box, 'ma')
+    const count = screen.getAllByRole('option').length
+    fireEvent.keyDown(box, { key: 'End' })
+    expect(screen.getAllByRole('option')[count - 1]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(box, { key: 'Home' })
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true')
+    await user.clear(box)
+    await user.type(box, 'zzz')
+    expect(box).toHaveAttribute('aria-expanded', 'false')
   })
 })

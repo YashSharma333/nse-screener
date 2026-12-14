@@ -62,6 +62,8 @@ function buildEntries(catalog: CatalogResponse, saved: readonly SavedChoice[]): 
     },
   ]
   for (const mode of catalog.group_modes as GroupMode[]) {
+    // a mode this app has no words for is left out rather than shown as "undefined"
+    if (!Object.hasOwn(MODE_LABELS, mode)) continue
     entries.push({
       id: `build-group-${mode}`,
       section: 'Build',
@@ -113,11 +115,32 @@ function buildEntries(catalog: CatalogResponse, saved: readonly SavedChoice[]): 
   return entries
 }
 
+interface PickerProps {
+  catalog: CatalogResponse
+  saved: readonly SavedChoice[]
+  onPick: (node: Node) => void
+}
+
+/** The search and its choices; mounted only while the dialog is open, so a closed menu costs nothing. */
+function AddPicker({ catalog, saved, onPick }: PickerProps) {
+  const entries = useMemo(() => buildEntries(catalog, saved), [catalog, saved])
+  const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
+  return (
+    <PickerSearch
+      entries={entries}
+      sections={SECTIONS}
+      onPick={(entry) => {
+        const node = byId.get(entry.id)?.make()
+        if (node === null || node === undefined) return
+        onPick(node)
+      }}
+    />
+  )
+}
+
 /** The "+" button at the end of a group: a searchable dialog that adds a rule, a sub-group or a saved scan. */
 export function AddMenu({ groupPath, title, catalog, saved, onAdd }: AddMenuProps) {
   const [open, setOpen] = useState(false)
-  const entries = useMemo(() => buildEntries(catalog, saved), [catalog, saved])
-  const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -148,12 +171,10 @@ export function AddMenu({ groupPath, title, catalog, saved, onAdd }: AddMenuProp
           <DialogTitle>Add to {title}</DialogTitle>
           <DialogDescription>Pick a rule, a sub-group or a saved scan.</DialogDescription>
         </DialogHeader>
-        <PickerSearch
-          entries={entries}
-          sections={SECTIONS}
-          onPick={(entry) => {
-            const node = byId.get(entry.id)?.make()
-            if (node === null || node === undefined) return
+        <AddPicker
+          catalog={catalog}
+          saved={saved}
+          onPick={(node) => {
             setOpen(false)
             onAdd(node)
           }}
