@@ -1,8 +1,75 @@
 import { defaultIndicator, describeOperand, operandChoices } from './catalog'
+import type { CatalogResponse } from '@/api/types'
+import { parseTree } from './tree'
 import { sampleCatalog } from './samples/catalog'
 import type { IndicatorNode, Node } from './tree'
 
 const catalog = sampleCatalog()
+// the real API answer (indexes is empty, types are int/float/str, true_range has no parameters)
+const real = Object.values(
+  import.meta.glob<CatalogResponse>('../../e2e/fixtures/catalog.json', {
+    eager: true,
+    import: 'default',
+  }),
+)[0] as CatalogResponse
+
+describe('against the real catalog answer', () => {
+  it('describes every indicator with its engine default source', () => {
+    for (const ind of real.indicators) {
+      const node = defaultIndicator(ind.name, real)
+      const text = describeOperand(node, real)
+      expect(text.startsWith(`${ind.name.toUpperCase()}(`)).toBe(true)
+      if (ind.parameters.some((p) => p.name === 'source')) expect(text).toContain('Close')
+    }
+    expect(describeOperand({ type: 'indicator', name: 'sma' }, real)).toBe('SMA(Close, 20)')
+    expect(describeOperand(defaultIndicator('true_range', real), real)).toBe('TRUE_RANGE()')
+  })
+  it('sets every real parameter (except the source) to its default', () => {
+    const bb = defaultIndicator('bollinger_bands', real)
+    expect(bb.params).toEqual({ length: 20, std: 2, output: 'upper' })
+  })
+  it('makes only trees the shape check accepts, for every choice', () => {
+    const choices = operandChoices(real)
+    expect(choices.length).toBeGreaterThan(30)
+    for (const c of choices) {
+      const tree = {
+        type: 'compare',
+        op: real.compare_ops[0],
+        left: c.make(),
+        right: { type: 'number', value: 1 },
+      }
+      const parsed = parseTree(tree)
+      expect(parsed, c.label).toEqual({ ok: true, tree })
+    }
+  })
+  it('has no Index section when the catalog lists no indexes', () => {
+    expect(operandChoices(real).some((c) => c.section === 'Index')).toBe(false)
+  })
+})
+
+describe('small catalogs and edge cases', () => {
+  const empty: CatalogResponse = {
+    ...catalog,
+    fields: [],
+    index_fields: [],
+    indexes: [],
+    indicators: [],
+  }
+  it('describing never throws on an empty catalog', () => {
+    expect(describeOperand({ type: 'indicator', name: 'sma' }, empty)).toBe('SMA()')
+    expect(describeOperand({ type: 'index', index: 'NIFTY 50' }, empty)).toBe('NIFTY 50')
+    expect(describeOperand({ type: 'field', name: 'close' }, empty)).toBe('Close')
+  })
+  it('reads a window of one day as "1 day"', () => {
+    const win = {
+      type: 'window',
+      stat: 'max',
+      length: 1,
+      source: { type: 'field', name: 'high' },
+    } as const
+    expect(describeOperand(win, catalog)).toBe('Max(High, 1 day)')
+  })
+})
 
 describe('describeOperand', () => {
   it('describes fields, indicators, indexes and windows', () => {
@@ -86,6 +153,23 @@ describe('no engine names typed in the app', () => {
       // model/tree.ts mirrors the backend's node shapes (COMPARE_OPS): the one allowed list
       .filter(([path]) => !path.endsWith('/model/tree.ts'))
       .filter(([, text]) => /["'`](rsi|sma|crossed_above)["'`]/.test(text))
+      .map(([path]) => path)
+    expect(hits).toEqual([])
+  })
+})
+
+describe('no price names typed in the rule builder', () => {
+  // The global test above cannot cover close/open: model/tree.ts mirrors the backend's node
+  // shapes, pages/Screener.tsx starts a new scan with a close rule, and the results table has
+  // columns of its own. The rule-builder code itself must take every field name from the catalog.
+  it('has no close, open, high, low or volume literal in catalog.ts or components/rules', () => {
+    const files = import.meta.glob<string>(
+      ['/src/model/catalog.ts', '/src/components/rules/*.tsx', '!/src/components/rules/*.test.tsx'],
+      { eager: true, query: '?raw', import: 'default' },
+    )
+    expect(Object.keys(files).length).toBeGreaterThan(8)
+    const hits = Object.entries(files)
+      .filter(([, text]) => /["'`](close|open|high|low|volume)["'`]/.test(text))
       .map(([path]) => path)
     expect(hits).toEqual([])
   })

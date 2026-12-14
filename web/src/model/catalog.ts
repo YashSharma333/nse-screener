@@ -76,11 +76,18 @@ function ago(days: number | undefined): string {
   return ` ${String(days)} ${days === 1 ? 'day' : 'days'} ago`
 }
 
-/** The default source of an indicator, window or price pick: the first listed field that is a price. */
-function defaultSourceField(catalog: Catalog): FieldName {
-  const first = catalog.fields[0]
-  if (first === undefined) throw new Error('the catalog lists no fields')
-  return (catalog.fields.find((f) => f === 'close') ?? first) as FieldName
+/**
+ * The price an indicator reads when its node has no `source`: the default of the catalog's own
+ * `source` parameter (of that indicator, else of the first indicator that has one). '' when the
+ * catalog says nothing; this never throws, so a half-loaded catalog still renders.
+ */
+export function defaultSourceName(catalog: Catalog, indicatorName?: string): string {
+  const own = indicatorName === undefined ? undefined : indicatorInfo(indicatorName, catalog)
+  for (const info of own === undefined ? catalog.indicators : [own, ...catalog.indicators]) {
+    const p = info.parameters.find((q) => q.name === SOURCE_PARAM)
+    if (typeof p?.default === 'string') return p.default
+  }
+  return ''
 }
 
 /** A short readable label for a number part: "Close 1 day ago", "SMA(Close, 50)", "NIFTY 500 Close". */
@@ -91,14 +98,17 @@ export function describeOperand(node: Node, catalog: Catalog): string {
     case 'field':
       return `${wordLabel(node.name)}${ago(node.days_ago)}`
     case 'index':
-      return `${node.index} ${wordLabel(node.name ?? catalog.index_fields[0] ?? '')}${ago(node.days_ago)}`
+      return (
+        `${node.index} ${wordLabel(node.name ?? catalog.index_fields[0] ?? '')}`.trim() +
+        ago(node.days_ago)
+      )
     case 'indicator': {
       const parts: string[] = []
       if (hasSource(node.name, catalog))
         parts.push(
           node.source
             ? describeOperand(node.source, catalog)
-            : wordLabel(defaultSourceField(catalog)),
+            : wordLabel(defaultSourceName(catalog, node.name)),
         )
       for (const p of editableParams(node.name, catalog)) {
         const value: unknown = node.params?.[p.name] ?? p.default
@@ -107,7 +117,7 @@ export function describeOperand(node: Node, catalog: Catalog): string {
       return `${node.name.toUpperCase()}(${parts.join(', ')})${ago(node.days_ago)}`
     }
     case 'window':
-      return `${wordLabel(node.stat)}(${describeOperand(node.source, catalog)}, ${String(node.length)} days)${ago(node.days_ago)}`
+      return `${wordLabel(node.stat)}(${describeOperand(node.source, catalog)}, ${String(node.length)} ${node.length === 1 ? 'day' : 'days'})${ago(node.days_ago)}`
     case 'math':
       return `(${describeOperand(node.left, catalog)} ${node.op} ${describeOperand(node.right, catalog)})`
     case 'func':
@@ -131,7 +141,12 @@ export function defaultIndicator(name: string, catalog: Catalog): IndicatorNode 
 
 /** Everything the "+" picker and the operand menus may offer, in the order of spec 7.3a. */
 export function operandChoices(catalog: Catalog): OperandChoice[] {
-  const source = (): Node => ({ type: 'field', name: defaultSourceField(catalog) })
+  // a node must be built here, so a catalog with no price at all is an error
+  const price = defaultSourceName(catalog) || catalog.fields[0]
+  const source = (): Node => {
+    if (price === undefined) throw new Error('the catalog lists no fields')
+    return { type: 'field', name: price as FieldName }
+  }
   const out: OperandChoice[] = [
     { section: 'Build', label: 'Number', make: () => ({ type: 'number', value: 0 }) },
   ]
@@ -200,4 +215,29 @@ export function setDaysAgo<N extends { days_ago?: number }>(node: N, days: numbe
   if (days === 0) delete copy.days_ago
   else copy.days_ago = days
   return copy
+}
+
+/**
+ * Changes an indicator's name and keeps what still fits: parameters with the same name, the same
+ * kind of value (and, for a choice, a value the new indicator offers), the source when the new
+ * indicator reads one, and days_ago. Everything else takes the catalog default.
+ */
+export function renameIndicator(
+  node: IndicatorNode,
+  name: string,
+  catalog: Catalog,
+): IndicatorNode {
+  const fresh = defaultIndicator(name, catalog)
+  const params: Record<string, number | string> = { ...fresh.params }
+  for (const p of editableParams(name, catalog)) {
+    const old: unknown = node.params?.[p.name]
+    if (typeof old !== 'number' && typeof old !== 'string') continue
+    if (typeof old !== typeof params[p.name]) continue
+    const choices = paramChoices(name, p, catalog)
+    if (choices !== null && !choices.includes(String(old))) continue
+    params[p.name] = old
+  }
+  const next: IndicatorNode = { ...fresh, params }
+  if (node.source !== undefined && hasSource(name, catalog)) next.source = node.source
+  return node.days_ago === undefined ? next : { ...next, days_ago: node.days_ago }
 }
