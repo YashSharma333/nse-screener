@@ -238,4 +238,32 @@ describe('AddMenu', () => {
     fireEvent.keyDown(box, { key: 'Home' })
     expect(options()[last]).toHaveAttribute('aria-selected', 'true') // Home with the caret inside does not jump
   })
+  it('cuts a long saved-scan name by characters, never inside an emoji', async () => {
+    const onAdd = vi.fn()
+    const saved = [
+      {
+        id: 'lib-1',
+        name: '😀'.repeat(250),
+        source: 'Library' as const,
+        condition: cmp(1),
+      },
+    ]
+    render(
+      <AddMenu
+        groupPath=""
+        title="All rules"
+        catalog={sampleCatalog()}
+        saved={saved}
+        onAdd={onAdd}
+      />,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Add to All rules' }))
+    await user.click(
+      screen.getAllByRole('option').find((o) => /😀/u.test(o.textContent)) as HTMLElement,
+    )
+    const added = onAdd.mock.calls[0]?.[0] as { label?: string }
+    expect(Array.from(added.label ?? '')).toHaveLength(200)
+    expect(added.label).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  }, 30000)
 })

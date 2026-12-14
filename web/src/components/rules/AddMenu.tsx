@@ -48,7 +48,8 @@ interface AddEntry extends PickerEntry {
 const SECTIONS = ['Build', 'Price', 'Index', 'Indicators', 'Math'] as const
 
 function clip(text: string): string {
-  return text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) : text
+  // by code points, so an emoji is never cut in half
+  return Array.from(text).slice(0, MAX_TEXT).join('')
 }
 
 /** Everything the picker offers; only true/false parts can live in a group, so a number-kind pick becomes "<pick> > 0". */
