@@ -1,0 +1,949 @@
+[
+  {
+    "condition": {
+      "children": [
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "ema",
+            "params": {
+              "length": 20
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 200
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 200
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">=",
+          "right": {
+            "left": {
+              "type": "number",
+              "value": 0.85
+            },
+            "op": "*",
+            "right": {
+              "days_ago": 1,
+              "length": 252,
+              "source": {
+                "days_ago": 0,
+                "name": "high",
+                "type": "field"
+              },
+              "stat": "max",
+              "type": "window"
+            },
+            "type": "math"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "volume",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "left": {
+              "type": "number",
+              "value": 1.5
+            },
+            "op": "*",
+            "right": {
+              "days_ago": 1,
+              "name": "sma",
+              "params": {
+                "length": 20
+              },
+              "source": {
+                "days_ago": 0,
+                "name": "volume",
+                "type": "field"
+              },
+              "type": "indicator"
+            },
+            "type": "math"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 20
+            },
+            "source": {
+              "days_ago": 0,
+              "name": "volume",
+              "type": "field"
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "type": "number",
+            "value": 250000.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "rsi",
+            "params": {
+              "length": 9
+            },
+            "type": "indicator"
+          },
+          "op": ">=",
+          "right": {
+            "left": {
+              "days_ago": 0,
+              "name": "wma",
+              "params": {
+                "length": 21
+              },
+              "source": {
+                "days_ago": 0,
+                "name": "rsi",
+                "params": {
+                  "length": 9
+                },
+                "type": "indicator"
+              },
+              "type": "indicator"
+            },
+            "op": "+",
+            "right": {
+              "type": "number",
+              "value": 1.1
+            },
+            "type": "math"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "rsi",
+            "params": {
+              "length": 9
+            },
+            "type": "indicator"
+          },
+          "op": ">=",
+          "right": {
+            "type": "number",
+            "value": 45.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "rsi",
+            "params": {
+              "length": 9
+            },
+            "type": "indicator"
+          },
+          "op": "<=",
+          "right": {
+            "type": "number",
+            "value": 65.0
+          },
+          "type": "compare"
+        }
+      ],
+      "label": "RSI momentum entry",
+      "mode": "all",
+      "type": "group"
+    },
+    "description": "Fast momentum shift strategy (RSI 9 > WMA 21 of RSI 9) with 4% initial stop, 3% trailing stop, and 8% percentage target.",
+    "id": "rsi_momentum_trail",
+    "last_count": null,
+    "lines": [
+      {
+        "on": true,
+        "path": "",
+        "text": "RSI momentum entry: all of 10 parts"
+      },
+      {
+        "on": true,
+        "path": "0",
+        "text": "EMA(close, 20) > SMA(close, 50)"
+      },
+      {
+        "on": true,
+        "path": "1",
+        "text": "SMA(close, 50) > SMA(close, 200)"
+      },
+      {
+        "on": true,
+        "path": "2",
+        "text": "close > SMA(close, 50)"
+      },
+      {
+        "on": true,
+        "path": "3",
+        "text": "close > SMA(close, 200)"
+      },
+      {
+        "on": true,
+        "path": "4",
+        "text": "close \u2265 0.85 \u00d7 max(high, 252) [1 day ago]"
+      },
+      {
+        "on": true,
+        "path": "5",
+        "text": "volume > 1.5 \u00d7 SMA(volume, 20) [1 day ago]"
+      },
+      {
+        "on": true,
+        "path": "6",
+        "text": "SMA(volume, 20) > 250,000"
+      },
+      {
+        "on": true,
+        "path": "7",
+        "text": "RSI(close, 9) \u2265 WMA(RSI(close, 9), 21) + 1.1"
+      },
+      {
+        "on": true,
+        "path": "8",
+        "text": "RSI(close, 9) \u2265 45"
+      },
+      {
+        "on": true,
+        "path": "9",
+        "text": "RSI(close, 9) \u2264 65"
+      }
+    ],
+    "name": "RSI Momentum Swing Trail"
+  },
+  {
+    "condition": {
+      "children": [
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "ema",
+            "params": {
+              "length": 20
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 200
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 200
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">=",
+          "right": {
+            "left": {
+              "type": "number",
+              "value": 0.85
+            },
+            "op": "*",
+            "right": {
+              "days_ago": 1,
+              "length": 252,
+              "source": {
+                "days_ago": 0,
+                "name": "high",
+                "type": "field"
+              },
+              "stat": "max",
+              "type": "window"
+            },
+            "type": "math"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "volume",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "left": {
+              "type": "number",
+              "value": 1.5
+            },
+            "op": "*",
+            "right": {
+              "days_ago": 1,
+              "name": "sma",
+              "params": {
+                "length": 20
+              },
+              "source": {
+                "days_ago": 0,
+                "name": "volume",
+                "type": "field"
+              },
+              "type": "indicator"
+            },
+            "type": "math"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 20
+            },
+            "source": {
+              "days_ago": 0,
+              "name": "volume",
+              "type": "field"
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "type": "number",
+            "value": 250000.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "left": {
+              "left": {
+                "left": {
+                  "days_ago": 0,
+                  "name": "close",
+                  "type": "field"
+                },
+                "op": "-",
+                "right": {
+                  "days_ago": 60,
+                  "name": "close",
+                  "type": "field"
+                },
+                "type": "math"
+              },
+              "op": "/",
+              "right": {
+                "days_ago": 60,
+                "name": "close",
+                "type": "field"
+              },
+              "type": "math"
+            },
+            "op": "*",
+            "right": {
+              "type": "number",
+              "value": 100.0
+            },
+            "type": "math"
+          },
+          "op": "<=",
+          "right": {
+            "type": "number",
+            "value": 40.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "left": {
+              "left": {
+                "left": {
+                  "days_ago": 0,
+                  "name": "close",
+                  "type": "field"
+                },
+                "op": "-",
+                "right": {
+                  "days_ago": 120,
+                  "name": "close",
+                  "type": "field"
+                },
+                "type": "math"
+              },
+              "op": "/",
+              "right": {
+                "days_ago": 120,
+                "name": "close",
+                "type": "field"
+              },
+              "type": "math"
+            },
+            "op": "*",
+            "right": {
+              "type": "number",
+              "value": 100.0
+            },
+            "type": "math"
+          },
+          "op": ">=",
+          "right": {
+            "type": "number",
+            "value": 30.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "left": {
+              "left": {
+                "left": {
+                  "days_ago": 0,
+                  "name": "close",
+                  "type": "field"
+                },
+                "op": "-",
+                "right": {
+                  "days_ago": 252,
+                  "name": "close",
+                  "type": "field"
+                },
+                "type": "math"
+              },
+              "op": "/",
+              "right": {
+                "days_ago": 180,
+                "name": "close",
+                "type": "field"
+              },
+              "type": "math"
+            },
+            "op": "*",
+            "right": {
+              "type": "number",
+              "value": 100.0
+            },
+            "type": "math"
+          },
+          "op": "<=",
+          "right": {
+            "type": "number",
+            "value": 300.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "left": {
+              "left": {
+                "left": {
+                  "days_ago": 0,
+                  "name": "close",
+                  "type": "field"
+                },
+                "op": "-",
+                "right": {
+                  "days_ago": 180,
+                  "name": "close",
+                  "type": "field"
+                },
+                "type": "math"
+              },
+              "op": "/",
+              "right": {
+                "days_ago": 252,
+                "name": "close",
+                "type": "field"
+              },
+              "type": "math"
+            },
+            "op": "*",
+            "right": {
+              "type": "number",
+              "value": 100.0
+            },
+            "type": "math"
+          },
+          "op": "<=",
+          "right": {
+            "type": "number",
+            "value": 300.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "left": {
+              "left": {
+                "left": {
+                  "days_ago": 0,
+                  "name": "close",
+                  "type": "field"
+                },
+                "op": "-",
+                "right": {
+                  "days_ago": 180,
+                  "name": "close",
+                  "type": "field"
+                },
+                "type": "math"
+              },
+              "op": "/",
+              "right": {
+                "days_ago": 252,
+                "name": "close",
+                "type": "field"
+              },
+              "type": "math"
+            },
+            "op": "*",
+            "right": {
+              "type": "number",
+              "value": 100.0
+            },
+            "type": "math"
+          },
+          "op": ">=",
+          "right": {
+            "type": "number",
+            "value": 50.0
+          },
+          "type": "compare"
+        }
+      ],
+      "mode": "all",
+      "type": "group"
+    },
+    "description": "Momentum surge entry with anti-exhaustion filter, 1.5x ATR initial stop, 2.0R profit target, and breakeven ratchet at 1.0R.",
+    "id": "swing_momentum_2r",
+    "last_count": null,
+    "lines": [
+      {
+        "on": true,
+        "path": "",
+        "text": "all of 12 parts"
+      },
+      {
+        "on": true,
+        "path": "0",
+        "text": "EMA(close, 20) > SMA(close, 50)"
+      },
+      {
+        "on": true,
+        "path": "1",
+        "text": "SMA(close, 50) > SMA(close, 200)"
+      },
+      {
+        "on": true,
+        "path": "2",
+        "text": "close > SMA(close, 50)"
+      },
+      {
+        "on": true,
+        "path": "3",
+        "text": "close > SMA(close, 200)"
+      },
+      {
+        "on": true,
+        "path": "4",
+        "text": "close \u2265 0.85 \u00d7 max(high, 252) [1 day ago]"
+      },
+      {
+        "on": true,
+        "path": "5",
+        "text": "volume > 1.5 \u00d7 SMA(volume, 20) [1 day ago]"
+      },
+      {
+        "on": true,
+        "path": "6",
+        "text": "SMA(volume, 20) > 250,000"
+      },
+      {
+        "on": true,
+        "path": "7",
+        "text": "((close \u2212 close [60 days ago]) \u00f7 close [60 days ago]) \u00d7 100 \u2264 40"
+      },
+      {
+        "on": true,
+        "path": "8",
+        "text": "((close \u2212 close [120 days ago]) \u00f7 close [120 days ago]) \u00d7 100 \u2265 30"
+      },
+      {
+        "on": true,
+        "path": "9",
+        "text": "((close \u2212 close [252 days ago]) \u00f7 close [180 days ago]) \u00d7 100 \u2264 300"
+      },
+      {
+        "on": true,
+        "path": "10",
+        "text": "((close \u2212 close [180 days ago]) \u00f7 close [252 days ago]) \u00d7 100 \u2264 300"
+      },
+      {
+        "on": true,
+        "path": "11",
+        "text": "((close \u2212 close [180 days ago]) \u00f7 close [252 days ago]) \u00d7 100 \u2265 50"
+      }
+    ],
+    "name": "Swing Momentum 2R Fixed Target"
+  },
+  {
+    "condition": {
+      "children": [
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "ema",
+            "params": {
+              "length": 20
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 200
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 50
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 200
+            },
+            "type": "indicator"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "close",
+            "type": "field"
+          },
+          "op": ">=",
+          "right": {
+            "left": {
+              "type": "number",
+              "value": 0.85
+            },
+            "op": "*",
+            "right": {
+              "days_ago": 1,
+              "length": 252,
+              "source": {
+                "days_ago": 0,
+                "name": "high",
+                "type": "field"
+              },
+              "stat": "max",
+              "type": "window"
+            },
+            "type": "math"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "volume",
+            "type": "field"
+          },
+          "op": ">",
+          "right": {
+            "left": {
+              "type": "number",
+              "value": 1.5
+            },
+            "op": "*",
+            "right": {
+              "days_ago": 1,
+              "name": "sma",
+              "params": {
+                "length": 20
+              },
+              "source": {
+                "days_ago": 0,
+                "name": "volume",
+                "type": "field"
+              },
+              "type": "indicator"
+            },
+            "type": "math"
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "sma",
+            "params": {
+              "length": 20
+            },
+            "source": {
+              "days_ago": 0,
+              "name": "volume",
+              "type": "field"
+            },
+            "type": "indicator"
+          },
+          "op": ">",
+          "right": {
+            "type": "number",
+            "value": 250000.0
+          },
+          "type": "compare"
+        },
+        {
+          "left": {
+            "days_ago": 0,
+            "name": "rsi",
+            "params": {
+              "length": 14
+            },
+            "type": "indicator"
+          },
+          "op": "<",
+          "right": {
+            "type": "number",
+            "value": 70.0
+          },
+          "type": "compare"
+        }
+      ],
+      "label": "Swing volume entry",
+      "mode": "all",
+      "type": "group"
+    },
+    "description": "Trend alignment with volume surge entry, 2.0x ATR initial stop, and dynamic 2.0x ATR trailing ratchet with breakeven at 1.5R.",
+    "id": "swing_volume_atr_trail",
+    "last_count": null,
+    "lines": [
+      {
+        "on": true,
+        "path": "",
+        "text": "Swing volume entry: all of 8 parts"
+      },
+      {
+        "on": true,
+        "path": "0",
+        "text": "EMA(close, 20) > SMA(close, 50)"
+      },
+      {
+        "on": true,
+        "path": "1",
+        "text": "SMA(close, 50) > SMA(close, 200)"
+      },
+      {
+        "on": true,
+        "path": "2",
+        "text": "close > SMA(close, 50)"
+      },
+      {
+        "on": true,
+        "path": "3",
+        "text": "close > SMA(close, 200)"
+      },
+      {
+        "on": true,
+        "path": "4",
+        "text": "close \u2265 0.85 \u00d7 max(high, 252) [1 day ago]"
+      },
+      {
+        "on": true,
+        "path": "5",
+        "text": "volume > 1.5 \u00d7 SMA(volume, 20) [1 day ago]"
+      },
+      {
+        "on": true,
+        "path": "6",
+        "text": "SMA(volume, 20) > 250,000"
+      },
+      {
+        "on": true,
+        "path": "7",
+        "text": "RSI(close, 14) < 70"
+      }
+    ],
+    "name": "Swing Volume ATR Trailing"
+  }
+]

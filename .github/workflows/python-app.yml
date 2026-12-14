@@ -96,6 +96,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -117,3 +118,7 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Install Chromium for the end-to-end test
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end test
+        run: npm run e2e

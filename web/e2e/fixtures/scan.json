@@ -1,0 +1,48 @@
+{
+  "day": "2026-02-24",
+  "part_counts": {
+    "": {
+      "EQ": 1,
+      "SM": 1
+    },
+    "0": {
+      "EQ": 1,
+      "SM": 0
+    },
+    "1": {
+      "EQ": 0,
+      "SM": 1
+    }
+  },
+  "rows": [
+    {
+      "change_1d": 0.251256,
+      "close": 399.0,
+      "market_cap_crore": 5000.0,
+      "series": "EQ",
+      "symbol": "AAA",
+      "values": {
+        "SMA(close, 50)": 374.5
+      }
+    },
+    {
+      "change_1d": -0.14245,
+      "close": 70.1,
+      "market_cap_crore": 5000.0,
+      "series": "SM",
+      "symbol": "BBB",
+      "values": {
+        "SMA(close, 50)": 72.55
+      }
+    }
+  ],
+  "seconds": 0.5,
+  "series_stocks": {
+    "EQ": 1,
+    "SM": 1
+  },
+  "stocks_scanned": 2,
+  "value_columns": [
+    "SMA(close, 50)"
+  ]
+}
