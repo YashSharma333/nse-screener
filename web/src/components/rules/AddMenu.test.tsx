@@ -206,10 +206,36 @@ describe('AddMenu', () => {
     const count = screen.getAllByRole('option').length
     fireEvent.keyDown(box, { key: 'End' })
     expect(screen.getAllByRole('option')[count - 1]).toHaveAttribute('aria-selected', 'true')
+    ;(box as HTMLInputElement).setSelectionRange(0, 0)
     fireEvent.keyDown(box, { key: 'Home' })
     expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true')
     await user.clear(box)
     await user.type(box, 'zzz')
     expect(box).toHaveAttribute('aria-expanded', 'false')
+  })
+  it('ignores Enter with keyCode 229 (Safari composition)', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'sma')
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 })
+    expect(onAdd).not.toHaveBeenCalled()
+  })
+  it('Home and End move the caret inside typed text and only jump when the caret is at the edge', async () => {
+    const { user } = setup()
+    const box = (await open(user)) as HTMLInputElement
+    await user.type(box, 'ma')
+    const options = () => screen.getAllByRole('option')
+    const last = options().length - 1
+    box.setSelectionRange(1, 1) // caret in the middle: the keys belong to the text
+    fireEvent.keyDown(box, { key: 'End' })
+    expect(options()[last]).toHaveAttribute('aria-selected', 'false')
+    fireEvent.keyDown(box, { key: 'Home' })
+    expect(options()[0]).toHaveAttribute('aria-selected', 'true') // still the first, unchanged
+    box.setSelectionRange(2, 2) // caret at the end
+    fireEvent.keyDown(box, { key: 'End' })
+    expect(options()[last]).toHaveAttribute('aria-selected', 'true')
+    box.setSelectionRange(1, 1)
+    fireEvent.keyDown(box, { key: 'Home' })
+    expect(options()[last]).toHaveAttribute('aria-selected', 'true') // Home with the caret inside does not jump
   })
 })

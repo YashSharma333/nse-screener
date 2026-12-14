@@ -48,9 +48,16 @@ export function PickerSearch<E extends PickerEntry>({
   }, [activeId])
 
   function onKeyDown(e: KeyboardEvent) {
-    if (e.nativeEvent.isComposing) return // an input method is choosing characters: Enter is theirs
+    // an input method is choosing characters (Safari reports keyCode 229): Enter is theirs
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- only keyCode says so in Safari
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     if (e.key === 'Home' || e.key === 'End') {
-      if (ordered.length === 0) return
+      // inside typed text these keys move the caret; they jump in the list only at the edge or when empty
+      const box = e.currentTarget as HTMLInputElement
+      const atEdge =
+        box.value === '' ||
+        (e.key === 'Home' ? box.selectionStart === 0 : box.selectionEnd === box.value.length)
+      if (ordered.length === 0 || !atEdge) return
       e.preventDefault()
       setActive(e.key === 'Home' ? 0 : ordered.length - 1)
     } else if (e.key === 'ArrowDown') {
