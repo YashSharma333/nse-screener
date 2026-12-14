@@ -72,6 +72,8 @@ interface WorkspaceProps {
   unsaved: boolean
   /** Tries to store the current tree again; true when it worked. */
   onSaveNow: () => boolean
+  /** A quiet line about the scan itself, e.g. that another tab changed it. */
+  notice?: string | null
 }
 
 /** The screener once its tree is known (mounted only then, so the rule texts are fetched for a real tree). */
@@ -83,6 +85,7 @@ function Workspace({
   history,
   unsaved,
   onSaveNow,
+  notice = null,
 }: WorkspaceProps) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -134,7 +137,7 @@ function Workspace({
       const target = e.target instanceof Element ? e.target : null
       if (
         target?.closest(
-          'input, textarea, select, [role="dialog"], [contenteditable]:not([contenteditable="false"])',
+          'input, textarea, select, [role="dialog"], [role="listbox"], [role="menu"], [contenteditable]:not([contenteditable="false"])',
         )
       )
         return
@@ -158,6 +161,8 @@ function Workspace({
     if (!unsaved) return
     const onLeave = (e: BeforeUnloadEvent) => {
       e.preventDefault()
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- some browsers only ask when this is set too
+      e.returnValue = ''
     }
     window.addEventListener('beforeunload', onLeave)
     return () => {
@@ -454,6 +459,9 @@ function Workspace({
         )}
       </div>
       <LeaveGuard when={unsaved} onSave={onSaveNow} />
+      <p role="status" className="text-sm text-muted-foreground">
+        {notice}
+      </p>
       <GroupView
         tree={tree}
         onChange={onEdit}
@@ -628,6 +636,11 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   // The tree the page opened with: what is safe if storing the edits fails.
   const [opened, setOpened] = useState<Node | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
+  // The copy made by the first edit: until the address shows its id, later edits go to it, not to a new copy.
+  const copiedId = useRef<string | null>(null)
+  // The text of the tree this tab last stored, to tell its own writes from another tab's.
+  const [lastSaved, setLastSaved] = useState<string | null>(null)
+  const [changedElsewhere, setChangedElsewhere] = useState(false)
   const tree = history?.present ?? null
   const setTree = (next: Node) => {
     setHistory((h) => (h ?? createHistory(next)).push(next))
@@ -657,23 +670,46 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
     setOpened(initial)
   }
 
+  // Another tab changed this My scan: show its version (nothing of it is overwritten) and say so.
+  if (mineScan !== undefined && history !== null) {
+    const stored = JSON.stringify(mineScan.condition)
+    if (
+      stored !== JSON.stringify(history.present) &&
+      stored !== lastSaved &&
+      stored !== JSON.stringify(opened)
+    ) {
+      setHistory(createHistory(mineScan.condition))
+      setOpened(mineScan.condition)
+      setLastSaved(stored)
+      setChangedElsewhere(true)
+    }
+  }
+
   const copyWith = (next: Node) => {
+    if (copiedId.current !== null) {
+      setTree(next)
+      persist(next, copiedId.current)
+      return
+    }
     if (meta === null || meta.kind === 'mine') return
     const name = meta.kind === 'library' ? clip(`Copy of ${meta.name}`, MAX_NAME) : meta.name
     const created = add(name, meta.description, next, meta.kind === 'library' ? id : undefined)
+    copiedId.current = created.id
+    setLastSaved(JSON.stringify(next))
     onAdopt(created.id)
     setTree(next)
     void navigate(`/scan/${created.id}${location.search}`, { replace: true })
   }
 
   /** Stores a tree in the open My scan; false (and a message) when it could not be stored. */
-  const persist = (next: Node): boolean => {
-    const stored = mineScan?.condition
+  const persist = (next: Node, target = id): boolean => {
+    const stored = mine.find((m) => m.id === target)?.condition
     if (stored !== undefined && JSON.stringify(stored) === JSON.stringify(next)) {
       setSaveFailed(false)
       return true
     }
-    const ok = update(id, { condition: next }) !== null
+    setLastSaved(JSON.stringify(next))
+    const ok = update(target, { condition: next }) !== null
     setSaveFailed(!ok)
     if (!ok) messages.push('error', 'Your change could not be saved. It is kept on this page only.')
     return ok
@@ -691,6 +727,7 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   const step = (to: History<Node>) => {
     setHistory(to)
     if (meta?.kind === 'mine') persist(to.present)
+    else if (copiedId.current !== null) persist(to.present, copiedId.current)
   }
   const onUndo = () => {
     if (history?.canUndo === true) step(history.undo())
@@ -740,6 +777,11 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
         onUndo,
         onRedo,
       }}
+      notice={
+        changedElsewhere
+          ? 'This scan was changed in another tab. Showing the latest version.'
+          : null
+      }
       unsaved={shouldWarnOnLeave(problem !== null || saveFailed ? opened : tree, tree)}
       onSaveNow={() => {
         if (meta.kind !== 'mine') {

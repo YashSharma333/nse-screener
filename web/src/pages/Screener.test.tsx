@@ -646,6 +646,85 @@ describe('Screener sources', () => {
   })
 })
 
+describe('Screener first-edit copy and other tabs', () => {
+  it('two edits before the address changes make one copy holding the second edit, and undo in the gap is stored', () => {
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1')
+    const first = screen.getByRole('switch', { name: 'Rule 1 on' })
+    const second = screen.getByRole('switch', { name: 'Rule 0 on' })
+    act(() => {
+      first.click()
+      second.click()
+    })
+    expect(currentStore().scans).toHaveLength(1)
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toContain('"enabled":false')
+    // both clicks used the tree as rendered before either ran, so the stored tree is the second edit's
+    const stored = JSON.stringify(currentStore().scans[0]?.condition)
+    expect(stored.match(/"enabled":false/g)).toHaveLength(1)
+    act(() => {
+      first.click()
+      screen.getByRole('button', { name: 'Undo' }).click()
+    })
+    expect(currentStore().scans).toHaveLength(1)
+  }, 20000)
+  it('shows the version from another tab and says so, instead of overwriting it', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    const other: Node = { type: 'group', mode: 'any', children: [cmp(9)] }
+    act(() => {
+      currentStore().update(id, { condition: other })
+    })
+    expect(
+      await screen.findByText('This scan was changed in another tab. Showing the latest version.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Rule 1 on' })).not.toBeInTheDocument()
+    expect(currentStore().scans[0]?.condition).toEqual(other)
+  }, 20000)
+  it('asks the browser to confirm leaving with returnValue set', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    const e = new Event('beforeunload', { cancelable: true })
+    const seen: unknown[] = []
+    Object.defineProperty(e, 'returnValue', {
+      configurable: true,
+      get: () => '',
+      set: (v: unknown) => seen.push(v),
+    })
+    window.dispatchEvent(e)
+    expect(seen).toEqual([''])
+    expect(e.defaultPrevented).toBe(true)
+    spy.mockRestore()
+  })
+  it('Ctrl+Z is ignored inside an open menu or list', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    const after = JSON.stringify(currentStore().scans[0]?.condition)
+    for (const role of ['listbox', 'menu']) {
+      const box = document.createElement('div')
+      box.setAttribute('role', role)
+      document.body.append(box)
+      const ev = new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      act(() => {
+        box.dispatchEvent(ev)
+      })
+      expect(ev.defaultPrevented).toBe(false)
+      box.remove()
+    }
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+  })
+})
+
 describe('Screener leave guard', () => {
   it('Save keeps the page and says so while the copy of a library scan still cannot be stored', async () => {
     api.library = [lib('lib-1', 'Library 1')]
