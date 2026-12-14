@@ -354,3 +354,22 @@ message; My scan rules are fetched when a card is expanded, so search covers nam
 **Consequences.** Later PRs reuse the model and stores unchanged; a stricter parser later cannot destroy
 saved scans silently (the `.broken` copy); the inline theme script in `index.html` needs a hash if plan 3
 adds a Content-Security-Policy.
+
+## 34. Rule builder: edits, router and limits
+
+**Decision.** (1) One edit path: every change to a scan is a pure function on the tree, applied by the
+Screener, which also copies a library scan on the first edit and keeps undo history; the browser still
+never evaluates a condition and posts the tree unchanged. (2) Notes use the engine's own `note` key
+(compare and group only, 200 characters, ignored by the cache key). (3) Reordering uses a Move up /
+Move down menu, not pointer dragging (keyboard and touch first). (4) The app uses a data router
+(`createBrowserRouter`) so `useBlocker` can ask Save / Discard / Stay; "unsaved" means a browser-storage
+write failed, because edits otherwise save at once. `UNSAFE_DataRouterContext` is the only way in
+React Router 7.18.7 to tell a data router from a plain one; re-check it when upgrading. (5) A failed
+live check counts as ok (quiet notice): the server stays the authority and Run reports its own error.
+(6) `axe-core` 4.14.1 is a pinned dev dependency used directly (jest-axe only wraps it); colour contrast
+and landmarks are not machine-checked in jsdom. (7) Known limits: window, math and function operands
+are read-only text, no UI to set a group label, a scan whose top part is a single rule has no "+".
+**Consequences.** Later work (stock drawer, watchlist) reuses the edit path and limits; trees the UI
+can build but the engine refuses (for example "at least two" with one rule) come back as check errors
+shown under the rule and block Run.
+
