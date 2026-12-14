@@ -91,4 +91,11 @@ describe('JsonEditor', () => {
     expect(screen.getByRole('textbox', { name: 'Scan as JSON' })).toHaveValue('{"half":')
     expect(screen.getByRole('status')).toHaveTextContent(/changed while this was open/)
   })
+  it('does not turn the tree into text while the dialog is closed', () => {
+    const { rerender } = render(<JsonEditor tree={sampleTree()} onApply={vi.fn()} />)
+    const spy = vi.spyOn(JSON, 'stringify')
+    rerender(<JsonEditor tree={sampleTree()} onApply={vi.fn()} />)
+    expect(spy.mock.calls.filter((c) => c[2] === 2)).toHaveLength(0)
+    spy.mockRestore()
+  })
 })

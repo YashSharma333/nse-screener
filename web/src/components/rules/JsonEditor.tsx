@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -48,14 +48,16 @@ export function JsonEditor({ tree, onApply }: JsonEditorProps) {
   const [text, setText] = useState('')
   const [opened, setOpened] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const current = JSON.stringify(tree, null, 2)
+  // Only built while the dialog is open: a closed editor costs nothing on each page render.
+  const current = useMemo(() => (open ? JSON.stringify(tree, null, 2) : ''), [open, tree])
   // The text is only set when the dialog opens: a change elsewhere never overwrites what is typed.
   const changedElsewhere = open && current !== opened
 
   function change(next: boolean) {
     if (next) {
-      setText(current)
-      setOpened(current)
+      const now = JSON.stringify(tree, null, 2)
+      setText(now)
+      setOpened(now)
       setError(null)
     }
     setOpen(next)
