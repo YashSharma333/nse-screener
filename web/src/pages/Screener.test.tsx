@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useEffect, useState } from 'react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -21,6 +21,7 @@ interface Api {
   library: unknown[]
   catalog: unknown
   catalogError: boolean
+  checkAnswer: unknown
   libraryState: 'ok' | 'pending' | 'error'
   metaReady: boolean
   metaError: boolean
@@ -34,6 +35,7 @@ const api = vi.hoisted((): Api => ({
   library: [],
   catalog: undefined,
   catalogError: false,
+  checkAnswer: undefined,
   libraryState: 'ok',
   metaReady: true,
   metaError: false,
@@ -81,8 +83,13 @@ vi.mock('@/api/hooks', () => ({
   useHealth: () => ({ data: undefined }),
   // react-query keeps `data` referentially stable, so the mock does too
   useCheckLines: () => ({
-    data: api.lines === undefined ? undefined : stableCheck(api.lines),
-    isError: api.lines === undefined,
+    data:
+      api.checkAnswer !== undefined
+        ? api.checkAnswer
+        : api.lines === undefined
+          ? undefined
+          : stableCheck(api.lines),
+    isError: api.checkAnswer === undefined && api.lines === undefined,
     isPending: false,
   }),
 }))
@@ -265,6 +272,7 @@ beforeEach(() => {
   api.library = []
   api.catalog = undefined
   api.catalogError = false
+  api.checkAnswer = undefined
   catalogRefetch.mockReset()
   api.libraryState = 'ok'
   api.metaReady = true
@@ -423,6 +431,108 @@ describe('Screener sources', () => {
     expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(3)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
   }, 20000)
+  it('disables Run with the first check message as its tooltip, outlines the rule and shows the root error', () => {
+    api.checkAnswer = {
+      ok: false,
+      errors: [
+        { path: '1', message: 'RSI length must be 2 or more' },
+        { path: '', message: 'Every rule is switched off' },
+      ],
+      lines: [],
+    }
+    renderAt(`/scan/${seededMine()}`)
+    const run = screen.getByRole('button', { name: 'Run' })
+    expect(run).toBeDisabled()
+    expect(run).toHaveAttribute('title', 'RSI length must be 2 or more')
+    const under = screen
+      .getAllByText(/RSI length must be 2 or more/)
+      .filter((el) => el.closest('[data-invalid]') !== null)
+    expect(under).toHaveLength(1)
+    expect(screen.getAllByText(/Every rule is switched off/).length).toBeGreaterThan(0)
+  })
+  it('a failed check leaves Run enabled and says so quietly', () => {
+    renderAt(`/scan/${seededMine()}`) // the default mock answers with an error
+    expect(screen.getByText('Could not check the rule just now.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled()
+  })
+  it('undo and redo restore the exact tree (buttons and Ctrl+Z / Ctrl+Y)', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    const before = JSON.stringify(currentStore().scans[0]?.condition)
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    const after = JSON.stringify(currentStore().scans[0]?.condition)
+    expect(after).not.toBe(before)
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(before)
+    await userEvent.click(screen.getByRole('button', { name: 'Redo' }))
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(before)
+    await userEvent.keyboard('{Control>}y{/Control}')
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+  })
+  it('delete then Ctrl+Z puts the rule back in the same place', async () => {
+    api.catalog = sampleCatalog()
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    const before = JSON.stringify(currentStore().scans[0]?.condition)
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Rule 0' }))
+    expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(1)
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(before)
+  }, 20000)
+  it('undo after a library first edit goes back to the original in the same copy', async () => {
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1')
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    expect(currentStore().scans).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(currentStore().scans).toHaveLength(1)
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(JSON.stringify(twoRules))
+  })
+  it('does not steal Ctrl+Z from a text box', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    const after = JSON.stringify(currentStore().scans[0]?.condition)
+    await userEvent.click(screen.getByRole('textbox', { name: /Min market cap/ }))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+  })
+  it('edits the scan as JSON through the same save path', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
+    const box = screen.getByRole('textbox', { name: 'Scan as JSON' })
+    fireEvent.change(box, {
+      target: { value: JSON.stringify({ type: 'group', mode: 'any', children: [cmp(9)] }) },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(currentStore().scans[0]?.condition).toEqual({
+      type: 'group',
+      mode: 'any',
+      children: [cmp(9)],
+    })
+  })
+  it('asks the browser to confirm leaving only while an edit could not be saved', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    const quiet = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(quiet)
+    expect(quiet.defaultPrevented).toBe(false)
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    const warned = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(warned)
+    expect(warned.defaultPrevented).toBe(true)
+    spy.mockRestore()
+  })
   it('Save as my scan copies without an edit', async () => {
     api.library = [lib('lib-1', 'Library 1')]
     renderAt('/scan/lib-1')

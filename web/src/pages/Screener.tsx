@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
-import { useCatalog, useCheckLines, useMeta, useScans } from '@/api/hooks'
+import { useCatalog, useMeta, useScans } from '@/api/hooks'
+import { useCheck } from '@/api/useCheck'
 import { useScan } from '@/api/useScan'
 import { ColumnMenu } from '@/components/results/ColumnMenu'
 import { ResultsTable, sortRows, type SortState } from '@/components/results/ResultsTable'
@@ -9,7 +10,9 @@ import { RunBar } from '@/components/results/RunBar'
 import { ZeroExplanation } from '@/components/results/ZeroExplanation'
 import type { SavedChoice } from '@/components/rules/AddMenu'
 import { GroupView } from '@/components/rules/GroupView'
+import { JsonEditor } from '@/components/rules/JsonEditor'
 import { UniverseFilters, type SeriesChip } from '@/components/rules/UniverseFilters'
+import { LeaveGuard } from '@/components/LeaveGuard'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatDay } from '@/format/dates'
@@ -18,6 +21,8 @@ import { useMessages } from '@/hooks/useMessages'
 import { csvFileName, downloadText } from '@/lib/download'
 import { toCsv } from '@/model/csv'
 import { explainZero } from '@/model/explainZero'
+import { shouldWarnOnLeave } from '@/model/guard'
+import { createHistory, type History } from '@/model/history'
 import { effectiveOnMap, hasOnCompare, trueFalsePaths } from '@/model/paths'
 import { parseTree, type Node } from '@/model/tree'
 import { decodeState, encodeState, formatSort, parseSort, type UrlState } from '@/model/urlState'
@@ -62,10 +67,23 @@ interface WorkspaceProps {
   meta: Meta
   onEdit: (next: Node) => void
   onSaveCopy: () => void
+  history: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void }
+  /** Edits that were not stored (a full or blocked browser store): leaving asks first. */
+  unsaved: boolean
+  /** Tries to store the current tree again; true when it worked. */
+  onSaveNow: () => boolean
 }
 
 /** The screener once its tree is known (mounted only then, so the rule texts are fetched for a real tree). */
-function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
+function Workspace({
+  tree,
+  meta,
+  onEdit,
+  onSaveCopy,
+  history,
+  unsaved,
+  onSaveNow,
+}: WorkspaceProps) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const apiMeta = useMeta()
@@ -92,18 +110,51 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
     ]
     return { catalog, saved }
   }, [catalog, library, mine])
-  const check = useCheckLines(tree)
+  const check = useCheck(tree)
   const scan = useScan()
   const { state, stale } = scan
   const result = state.result
 
-  // Rule texts: keep the last good answer while a new one loads so the page never flashes to "Rule 1".
-  const [texts, setTexts] = useState<ReadonlyMap<string, string>>(new Map())
-  const [seenCheck, setSeenCheck] = useState<unknown>(undefined)
-  if (check.data !== seenCheck) {
-    setSeenCheck(check.data)
-    if (check.data?.ok === true) setTexts(new Map(check.data.lines.map((l) => [l.path, l.text])))
-  }
+  // Plain-English rule lines: the last good answer stays while the next one loads, so the page never flashes to "Rule 1".
+  const texts = useMemo<ReadonlyMap<string, string>>(
+    () => new Map(check.lines.map((l) => [l.path, l.text])),
+    [check.lines],
+  )
+
+  // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z step through the edits, except while typing in a field or dialog.
+  const { onUndo, onRedo } = history
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]'))
+        return
+      const key = e.key.toLowerCase()
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault()
+        onUndo()
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault()
+        onRedo()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onUndo, onRedo])
+
+  // Closing the tab with edits that were not stored asks first; otherwise never.
+  useEffect(() => {
+    if (!unsaved) return
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    window.addEventListener('beforeunload', onLeave)
+    return () => {
+      window.removeEventListener('beforeunload', onLeave)
+    }
+  }, [unsaved])
 
   // Filters live in the URL (replace, so Back does not step through every keystroke).
   const url = useMemo(() => decodeState(params.toString()), [params])
@@ -367,9 +418,38 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
           </Button>
         </div>
       )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!history.canUndo}
+          onClick={history.onUndo}
+        >
+          Undo
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!history.canRedo}
+          onClick={history.onRedo}
+        >
+          Redo
+        </Button>
+        <JsonEditor tree={tree} onApply={onEdit} />
+        {check.notice !== null && (
+          <span role="status" className="text-sm text-muted-foreground">
+            {check.notice}
+          </span>
+        )}
+      </div>
+      <LeaveGuard when={unsaved} onSave={onSaveNow} />
       <GroupView
         tree={tree}
         onChange={onEdit}
+        errorsByPath={check.errorsByPath}
+        rootErrors={check.rootErrors}
         edit={edit}
         lines={texts}
         partCounts={result?.part_counts}
@@ -394,7 +474,15 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
         onCancel={() => {
           scan.cancel()
         }}
-        disabledReason={runnable ? undefined : 'Every rule is switched off'}
+        disabledReason={
+          !runnable
+            ? 'Every rule is switched off'
+            : check.status === 'errors'
+              ? (check.firstError ?? 'The rules have a problem')
+              : check.status === 'checking'
+                ? 'Checking the rules…'
+                : undefined
+        }
       />
 
       {state.phase === 'error' && state.error && (
@@ -525,8 +613,16 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   const location = useLocation()
   const messages = useMessages()
   const library = useScans()
-  const { scans: mine, add, update } = useMyScans()
-  const [tree, setTree] = useState<Node | null>(null)
+  const { scans: mine, add, update, problem } = useMyScans()
+  // Every edit is one history entry; undo and redo work across the first-edit copy of a library scan.
+  const [history, setHistory] = useState<History<Node> | null>(null)
+  // The tree the page opened with: what is safe if storing the edits fails.
+  const [opened, setOpened] = useState<Node | null>(null)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const tree = history?.present ?? null
+  const setTree = (next: Node) => {
+    setHistory((h) => (h ?? createHistory(next)).push(next))
+  }
 
   const isMine = id.startsWith('my-')
   const mineScan = isMine ? mine.find((s) => s.id === id) : undefined
@@ -547,7 +643,10 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
     if (parsed.ok) initial = parsed.tree
     else unreadable = true
   }
-  if (tree === null && initial !== null) setTree(initial)
+  if (history === null && initial !== null) {
+    setHistory(createHistory(initial))
+    setOpened(initial)
+  }
 
   const copyWith = (next: Node) => {
     if (meta === null || meta.kind === 'mine') return
@@ -558,15 +657,37 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
     void navigate(`/scan/${created.id}${location.search}`, { replace: true })
   }
 
+  /** Stores a tree in the open My scan; false (and a message) when it could not be stored. */
+  const persist = (next: Node): boolean => {
+    const stored = mineScan?.condition
+    if (stored !== undefined && JSON.stringify(stored) === JSON.stringify(next)) {
+      setSaveFailed(false)
+      return true
+    }
+    const ok = update(id, { condition: next }) !== null
+    setSaveFailed(!ok)
+    if (!ok) messages.push('error', 'Your change could not be saved. It is kept on this page only.')
+    return ok
+  }
+
   const onEdit = (next: Node) => {
     if (meta?.kind === 'mine') {
       setTree(next)
-      if (update(id, { condition: next }) === null) {
-        messages.push('error', 'Your change could not be saved. It is kept on this page only.')
-      }
+      persist(next)
     } else {
       copyWith(next)
     }
+  }
+
+  const step = (to: History<Node>) => {
+    setHistory(to)
+    if (meta?.kind === 'mine') persist(to.present)
+  }
+  const onUndo = () => {
+    if (history?.canUndo === true) step(history.undo())
+  }
+  const onRedo = () => {
+    if (history?.canRedo === true) step(history.redo())
   }
 
   if (isMine && !mineScan) return <NotFoundScan />
@@ -604,6 +725,14 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
       onSaveCopy={() => {
         copyWith(tree)
       }}
+      history={{
+        canUndo: history?.canUndo === true,
+        canRedo: history?.canRedo === true,
+        onUndo,
+        onRedo,
+      }}
+      unsaved={shouldWarnOnLeave(problem !== null || saveFailed ? opened : tree, tree)}
+      onSaveNow={() => meta.kind !== 'mine' || persist(tree)}
     />
   )
 }
