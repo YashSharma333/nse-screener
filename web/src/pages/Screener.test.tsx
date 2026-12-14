@@ -20,6 +20,7 @@ beforeAll(() => {
 interface Api {
   library: unknown[]
   catalog: unknown
+  catalogError: boolean
   libraryState: 'ok' | 'pending' | 'error'
   metaReady: boolean
   metaError: boolean
@@ -32,6 +33,7 @@ interface Api {
 const api = vi.hoisted((): Api => ({
   library: [],
   catalog: undefined,
+  catalogError: false,
   libraryState: 'ok',
   metaReady: true,
   metaError: false,
@@ -57,6 +59,7 @@ function stableCheck(lines: Array<{ path: string; text: string; on: boolean }>) 
 }
 const run = vi.fn()
 const metaRefetch = vi.fn()
+const catalogRefetch = vi.fn()
 const push = vi.fn()
 const downloadText = vi.fn()
 
@@ -68,7 +71,7 @@ vi.mock('@/api/hooks', () => ({
     refetch: vi.fn(),
   }),
   // the catalog stays undefined (words are plain) unless a test sets it
-  useCatalog: () => ({ data: api.catalog }),
+  useCatalog: () => ({ data: api.catalog, isError: api.catalogError, refetch: catalogRefetch }),
   useMeta: () => ({
     data: api.metaReady ? META : undefined,
     isError: api.metaError,
@@ -261,6 +264,8 @@ beforeEach(() => {
   __resetForTests()
   api.library = []
   api.catalog = undefined
+  api.catalogError = false
+  catalogRefetch.mockReset()
   api.libraryState = 'ok'
   api.metaReady = true
   api.lines = undefined
@@ -374,6 +379,49 @@ describe('Screener sources', () => {
     const added = (currentStore().scans[0]?.condition as { children: Array<{ label?: string }> })
       .children[2]
     expect(added?.label).toBe('Other library')
+  })
+  it('says editing is unavailable (with Retry) when the catalog fails to load, and Run still works', async () => {
+    api.catalogError = true
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Editing is unavailable: the rule list did not load.',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Retry loading the rule list' }))
+    expect(catalogRefetch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: /^Add to/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(run).toHaveBeenCalled()
+  })
+  it('shows nothing extra while the catalog is still loading', () => {
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1')
+    expect(screen.queryByText(/Editing is unavailable/)).not.toBeInTheDocument()
+  })
+  it('two quick pastes on a library scan make one copy', async () => {
+    api.catalog = sampleCatalog()
+    api.library = [lib('lib-1', 'Library 1')]
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(),
+        readText: () =>
+          new Promise<string>((resolve) =>
+            setTimeout(() => {
+              resolve(JSON.stringify(cmp(7)))
+            }, 300),
+          ),
+      },
+    })
+    renderAt('/scan/lib-1')
+    const paste = screen.getByRole('button', { name: 'Paste into All rules' })
+    await userEvent.click(paste)
+    await userEvent.click(paste)
+    await waitFor(() => {
+      expect(currentStore().scans).toHaveLength(1)
+    })
+    expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(3)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
   })
   it('Save as my scan copies without an edit', async () => {
     api.library = [lib('lib-1', 'Library 1')]

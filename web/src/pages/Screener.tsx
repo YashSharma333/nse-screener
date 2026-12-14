@@ -69,7 +69,8 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const apiMeta = useMeta()
-  const catalog = useCatalog().data
+  const catalogQuery = useCatalog()
+  const catalog = catalogQuery.data
   const library = useScans().data
   const { scans: mine } = useMyScans()
   // Rules are editable once the catalog is known; the saved scans feed the "+" picker (only copied, never run here).
@@ -350,6 +351,22 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
         )}
       </header>
 
+      {catalogQuery.isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>Editing is unavailable: the rule list did not load.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Retry loading the rule list"
+            onClick={() => {
+              void catalogQuery.refetch()
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
       <GroupView
         tree={tree}
         onChange={onEdit}
