@@ -263,6 +263,15 @@ function importJson(text: string): ImportResult {
   return { ok: true, scan: scans[0] as MyScan, count: scans.length }
 }
 
+/**
+ * Writes the list to storage again (after a failed write) and says whether it worked. An empty
+ * change still saves, so the unsaved scans in memory reach storage once there is room again.
+ */
+function retrySave(): boolean {
+  store.mutate((items) => ({ items: [...items] }))
+  return store.getSnapshot().problem === null
+}
+
 /** Test only: forgets the in-memory scans so the next read loads from storage again. */
 export function __resetForTests(): void {
   store.reset()
@@ -279,6 +288,7 @@ export function useMyScans() {
     remove,
     duplicate,
     importJson,
+    retrySave,
     exportOne,
     exportAll,
   }

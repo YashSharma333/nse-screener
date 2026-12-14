@@ -613,7 +613,7 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   const location = useLocation()
   const messages = useMessages()
   const library = useScans()
-  const { scans: mine, add, update, problem } = useMyScans()
+  const { scans: mine, add, update, problem, retrySave } = useMyScans()
   // Every edit is one history entry; undo and redo work across the first-edit copy of a library scan.
   const [history, setHistory] = useState<History<Node> | null>(null)
   // The tree the page opened with: what is safe if storing the edits fails.
@@ -732,7 +732,16 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
         onRedo,
       }}
       unsaved={shouldWarnOnLeave(problem !== null || saveFailed ? opened : tree, tree)}
-      onSaveNow={() => meta.kind !== 'mine' || persist(tree)}
+      onSaveNow={() => {
+        if (meta.kind !== 'mine') {
+          // a new or library scan: store the copy now (nothing to do while it is still untouched)
+          if (opened === null || JSON.stringify(opened) === JSON.stringify(tree)) return true
+          copyWith(tree)
+          return retrySave()
+        }
+        // a My scan: update it, then write the list to storage again if the last write failed
+        return persist(tree) && (problem === null && !saveFailed ? true : retrySave())
+      }}
     />
   )
 }

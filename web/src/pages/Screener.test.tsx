@@ -1,7 +1,17 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useEffect, useState } from 'react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import {
+  createMemoryRouter,
+  Link,
+  MemoryRouter,
+  RouterProvider,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom'
 import { beforeEach, vi } from 'vitest'
 import { ApiError } from '@/api/errors'
 import type { ScanResponse } from '@/api/types'
@@ -554,6 +564,43 @@ describe('Screener sources', () => {
     expect(screen.getByTestId('where').textContent).toBe(`/scan/${id}`)
     expect(push).not.toHaveBeenCalled()
   })
+})
+
+describe('Screener leave guard', () => {
+  it('Save keeps the page and says so while the copy of a library scan still cannot be stored', async () => {
+    api.library = [lib('lib-1', 'Library 1')]
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/scan/:id',
+          element: (
+            <>
+              <Probe />
+              <Screener />
+              <Link to="/elsewhere">leave</Link>
+            </>
+          ),
+        },
+        { path: '/elsewhere', element: <p>elsewhere</p> },
+      ],
+      { initialEntries: ['/scan/lib-1'] },
+    )
+    render(<RouterProvider router={router} />)
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
+    await userEvent.click(screen.getByRole('link', { name: 'leave' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(
+      screen.getByText('It could not be saved. Your changes are still on this page.'),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toMatch(/^\/scan\/my-/)
+    spy.mockRestore()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(router.state.location.pathname).toBe('/elsewhere')
+    expect(localStorage.getItem('nse.myScans.v1')).toContain('enabled')
+  }, 20000)
 })
 
 describe('Screener run', () => {
