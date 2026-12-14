@@ -29,14 +29,32 @@ export async function copyNode(node: Node): Promise<void> {
   }
 }
 
-async function readText(): Promise<string> {
+/** True when the text is our wrapper (so it was copied from this app, maybe in another tab). */
+function isWrapper(text: string): boolean {
+  if (text.length > MAX_TEXT_LENGTH) return false
   try {
-    const text = await navigator.clipboard.readText()
-    if (text !== '') return text
+    const json: unknown = JSON.parse(text)
+    return typeof json === 'object' && json !== null && 'nse' in json
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Which text to paste: the system clipboard when it holds one of our wrappers; otherwise the rule
+ * copied earlier in this page session (so copying a word elsewhere does not break "Paste"), and
+ * only when there is none, whatever the system clipboard holds (a bare node is accepted, anything
+ * else gets a fixed refusal).
+ */
+async function readText(): Promise<string> {
+  let system = ''
+  try {
+    system = await navigator.clipboard.readText()
   } catch {
     // reading refused or unavailable: fall through to the in-memory slot
   }
-  return memory
+  if (isWrapper(system)) return system
+  return memory !== '' ? memory : system
 }
 
 /** The rule on the clipboard: our wrapper or a bare node, shape-checked, true/false parts only. */
@@ -54,9 +72,14 @@ export async function pasteNode(): Promise<PasteResult> {
   if (typeof json === 'object' && json !== null && 'nse' in json) {
     const wrapper = json as { nse: unknown; version?: unknown; node?: unknown }
     if (wrapper.nse !== WRAPPER || !('node' in wrapper)) return { ok: false, message: NOT_OURS }
-    if (wrapper.version !== VERSION) {
+    if (
+      typeof wrapper.version === 'number' &&
+      Number.isInteger(wrapper.version) &&
+      wrapper.version > VERSION
+    ) {
       return { ok: false, message: 'That rule is from a newer version of this app.' }
     }
+    if (wrapper.version !== VERSION) return { ok: false, message: NOT_OURS }
     candidate = wrapper.node
   }
   // parseTree accepts any part at the root, so a valid number or price still needs the kind check

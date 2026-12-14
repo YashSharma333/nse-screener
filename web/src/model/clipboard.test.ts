@@ -98,4 +98,23 @@ describe('copyNode and pasteNode', () => {
     mockClipboard('x'.repeat(2_000_000))
     expect(await pasteNode()).toEqual({ ok: false, message: NOT_OURS })
   })
+
+  it('prefers a rule copied in this session over unrelated clipboard text, but not over a wrapper', async () => {
+    await copyNode(cmp(11))
+    mockClipboard('some other text')
+    expect(await pasteNode()).toEqual({ ok: true, node: cmp(11) })
+    mockClipboard(JSON.stringify({ nse: 'rule', version: 1, node: cmp(12) }))
+    expect(await pasteNode()).toEqual({ ok: true, node: cmp(12) })
+  })
+  it('only a version number above 1 is "newer"; other versions are not our rule', async () => {
+    for (const version of [0, -1, 'x', null, 1.5]) {
+      mockClipboard(JSON.stringify({ nse: 'rule', version, node: cmp(1) }))
+      expect(await pasteNode()).toEqual({ ok: false, message: NOT_OURS })
+    }
+    mockClipboard(JSON.stringify({ nse: 'rule', version: 3, node: cmp(1) }))
+    expect(await pasteNode()).toEqual({
+      ok: false,
+      message: 'That rule is from a newer version of this app.',
+    })
+  })
 })
