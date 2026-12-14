@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
-import { useCheckLines, useMeta, useScans } from '@/api/hooks'
+import { useCatalog, useCheckLines, useMeta, useScans } from '@/api/hooks'
 import { useScan } from '@/api/useScan'
 import { ColumnMenu } from '@/components/results/ColumnMenu'
 import { ResultsTable, sortRows, type SortState } from '@/components/results/ResultsTable'
 import { RunBar } from '@/components/results/RunBar'
 import { ZeroExplanation } from '@/components/results/ZeroExplanation'
+import type { SavedChoice } from '@/components/rules/AddMenu'
 import { GroupView } from '@/components/rules/GroupView'
 import { UniverseFilters, type SeriesChip } from '@/components/rules/UniverseFilters'
 import { Button } from '@/components/ui/button'
@@ -68,6 +69,28 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const apiMeta = useMeta()
+  const catalog = useCatalog().data
+  const library = useScans().data
+  const { scans: mine } = useMyScans()
+  // Rules are editable once the catalog is known; the saved scans feed the "+" picker (only copied, never run here).
+  const edit = useMemo(() => {
+    if (catalog === undefined) return undefined
+    const saved: SavedChoice[] = [
+      ...(library ?? []).map((s) => ({
+        id: s.id,
+        name: s.name,
+        source: 'Library' as const,
+        condition: s.condition,
+      })),
+      ...mine.map((s) => ({
+        id: s.id,
+        name: s.name,
+        source: 'My scans' as const,
+        condition: s.condition,
+      })),
+    ]
+    return { catalog, saved }
+  }, [catalog, library, mine])
   const check = useCheckLines(tree)
   const scan = useScan()
   const { state, stale } = scan
@@ -330,6 +353,7 @@ function Workspace({ tree, meta, onEdit, onSaveCopy }: WorkspaceProps) {
       <GroupView
         tree={tree}
         onChange={onEdit}
+        edit={edit}
         lines={texts}
         partCounts={result?.part_counts}
         selectedSeries={series}

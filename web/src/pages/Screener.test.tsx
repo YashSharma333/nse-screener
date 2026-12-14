@@ -7,6 +7,7 @@ import { ApiError } from '@/api/errors'
 import type { ScanResponse } from '@/api/types'
 import type { ScanState } from '@/api/useScan'
 import { cmp } from '@/model/fixtures'
+import { sampleCatalog } from '@/model/samples/catalog'
 import type { Node } from '@/model/tree'
 import { __resetForTests, useMyScans } from '@/store/myScans'
 import Screener from './Screener'
@@ -18,6 +19,7 @@ beforeAll(() => {
 
 interface Api {
   library: unknown[]
+  catalog: unknown
   libraryState: 'ok' | 'pending' | 'error'
   metaReady: boolean
   metaError: boolean
@@ -29,6 +31,7 @@ interface Api {
 }
 const api = vi.hoisted((): Api => ({
   library: [],
+  catalog: undefined,
   libraryState: 'ok',
   metaReady: true,
   metaError: false,
@@ -64,6 +67,8 @@ vi.mock('@/api/hooks', () => ({
     isError: api.libraryState === 'error',
     refetch: vi.fn(),
   }),
+  // the catalog stays undefined (words are plain) unless a test sets it
+  useCatalog: () => ({ data: api.catalog }),
   useMeta: () => ({
     data: api.metaReady ? META : undefined,
     isError: api.metaError,
@@ -255,6 +260,7 @@ beforeEach(() => {
   localStorage.clear()
   __resetForTests()
   api.library = []
+  api.catalog = undefined
   api.libraryState = 'ok'
   api.metaReady = true
   api.lines = undefined
@@ -318,6 +324,56 @@ describe('Screener sources', () => {
     expect(screen.queryByRole('button', { name: 'Save as my scan' })).not.toBeInTheDocument()
     expect(JSON.stringify(copy?.condition)).toContain('"enabled":false')
     expect(screen.getByRole('heading', { level: 1, name: 'Copy of Library 1' })).toBeInTheDocument()
+  })
+  it('shows no + and no clickable words until the catalog is loaded', () => {
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1')
+    expect(screen.queryByRole('button', { name: /^Add to/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Operator/ })).not.toBeInTheDocument()
+  })
+  it('a library first edit through the + picker creates exactly one My scan copy', async () => {
+    api.catalog = sampleCatalog()
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1?series=EQ')
+    await userEvent.click(screen.getByRole('button', { name: 'Add to All rules' }))
+    await userEvent.type(screen.getByRole('combobox'), 'new rule')
+    await userEvent.keyboard('{Enter}')
+    expect(currentStore().scans).toHaveLength(1)
+    const copy = currentStore().scans[0]
+    expect(copy?.copiedFrom).toBe('lib-1')
+    expect((copy?.condition as { children: unknown[] }).children).toHaveLength(3)
+    expect(screen.getByTestId('where').textContent).toBe(`/scan/${copy?.id ?? ''}?series=EQ`)
+    // a second add edits that copy; it does not create another
+    await userEvent.click(screen.getByRole('button', { name: 'Add to All rules' }))
+    await userEvent.type(screen.getByRole('combobox'), 'new rule')
+    await userEvent.keyboard('{Enter}')
+    expect(currentStore().scans).toHaveLength(1)
+    expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(4)
+  })
+  it('editing a number word of a library rule makes the copy with the new number', async () => {
+    api.catalog = sampleCatalog()
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1')
+    await userEvent.click(
+      screen.getAllByRole('button', { name: /^Right number: 2/ })[0] as HTMLElement,
+    )
+    const input = screen.getByRole('textbox', { name: /Right number/ })
+    await userEvent.clear(input)
+    await userEvent.type(input, '25{Enter}')
+    expect(currentStore().scans).toHaveLength(1)
+    expect(JSON.stringify(currentStore().scans[0]?.condition)).toContain('"value":25')
+  })
+  it('the + picker lists library and My scans to insert as groups', async () => {
+    api.catalog = sampleCatalog()
+    api.library = [lib('lib-1', 'Library 1'), lib('lib-2', 'Other library')]
+    renderAt('/scan/lib-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Add to All rules' }))
+    await userEvent.type(screen.getByRole('combobox'), 'saved scan')
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    await userEvent.click(screen.getByRole('option', { name: /Other library/ }))
+    const added = (currentStore().scans[0]?.condition as { children: Array<{ label?: string }> })
+      .children[2]
+    expect(added?.label).toBe('Other library')
   })
   it('Save as my scan copies without an edit', async () => {
     api.library = [lib('lib-1', 'Library 1')]
