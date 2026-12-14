@@ -1,0 +1,129 @@
+import { useId, useState, type KeyboardEvent } from 'react'
+import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
+
+export interface PickerEntry {
+  id: string
+  section: string
+  /** Shown as text (never markup) and matched against the search. */
+  label: string
+}
+
+export interface PickerSearchProps<E extends PickerEntry> {
+  entries: readonly E[]
+  onPick: (entry: E) => void
+  /** Section names in the order to show them. */
+  sections: readonly string[]
+}
+
+/** A search box over a list of choices: type to filter, arrows to move, Enter to pick. */
+export function PickerSearch<E extends PickerEntry>({
+  entries,
+  onPick,
+  sections,
+}: PickerSearchProps<E>) {
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const base = useId()
+  const needle = query.trim().toLowerCase()
+  const shown =
+    needle === '' ? entries : entries.filter((e) => e.label.toLowerCase().includes(needle))
+  // one flat list in section order, so the arrows walk what is on screen
+  const ordered = sections.flatMap((s) => shown.filter((e) => e.section === s))
+  const current = Math.min(active, ordered.length - 1)
+  const optionId = (e: PickerEntry) => `${base}-${e.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+  const activeEntry = ordered[current]
+
+  function move(by: number) {
+    if (ordered.length === 0) return
+    setActive(Math.max(0, Math.min(ordered.length - 1, current + by)))
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      move(1)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      move(-1)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (activeEntry !== undefined) onPick(activeEntry)
+    }
+  }
+
+  return (
+    <div className="grid gap-2">
+      <Input
+        role="combobox"
+        aria-label="Search rules to add"
+        aria-expanded
+        aria-controls={`${base}-list`}
+        aria-activedescendant={activeEntry === undefined ? undefined : optionId(activeEntry)}
+        aria-autocomplete="list"
+        autoComplete="off"
+        placeholder="Search: rsi, close, max…"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setActive(0)
+        }}
+        onKeyDown={onKeyDown}
+      />
+      <div
+        id={`${base}-list`}
+        role="listbox"
+        aria-label="Choices"
+        className="max-h-72 overflow-y-auto"
+      >
+        {ordered.length === 0 && (
+          <p role="status" className="p-2 text-sm text-muted-foreground">
+            Nothing matches
+          </p>
+        )}
+        {sections.map((section) => {
+          const items = ordered.filter((e) => e.section === section)
+          if (items.length === 0) return null
+          return (
+            <div key={section} role="group" aria-label={section}>
+              <p aria-hidden className="px-2 pt-2 text-xs font-medium text-muted-foreground">
+                {section}
+              </p>
+              {items.map((e) => {
+                const isActive = e === activeEntry
+                return (
+                  <div
+                    key={e.id}
+                    id={optionId(e)}
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={isActive}
+                    ref={(node) => {
+                      if (isActive && node && 'scrollIntoView' in node)
+                        node.scrollIntoView({ block: 'nearest' })
+                    }}
+                    className={cn(
+                      'cursor-default rounded-md px-2 py-1.5 text-sm',
+                      isActive && 'bg-muted font-medium',
+                    )}
+                    onMouseMove={() => {
+                      setActive(ordered.indexOf(e))
+                    }}
+                    onClick={() => {
+                      onPick(e)
+                    }}
+                    onKeyDown={(k) => {
+                      if (k.key === 'Enter') onPick(e)
+                    }}
+                  >
+                    {e.label}
+                  </div>
+                )
+              })}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

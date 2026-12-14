@@ -1,0 +1,169 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { vi } from 'vitest'
+import { AddMenu, type SavedChoice } from './AddMenu'
+import { defaultIndicator } from '@/model/catalog'
+import { cmp } from '@/model/fixtures'
+import { sampleCatalog } from '@/model/samples/catalog'
+import type { GroupNode, Node } from '@/model/tree'
+
+const catalog = sampleCatalog()
+const saved: SavedChoice[] = [
+  {
+    id: 'lib-1',
+    name: 'Momentum <b>x</b>',
+    source: 'Library',
+    condition: { type: 'group', mode: 'all', children: [cmp(7)] },
+  },
+  { id: 'my-1', name: 'Mine', source: 'My scans', condition: cmp(9) },
+  { id: 'bad', name: 'Broken', source: 'Library', condition: { type: 'nope' } },
+]
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => undefined
+})
+
+function setup(list: SavedChoice[] = saved) {
+  const onAdd = vi.fn<(node: Node) => void>()
+  render(<AddMenu groupPath="" title="All rules" catalog={catalog} saved={list} onAdd={onAdd} />)
+  return { onAdd, user: userEvent.setup() }
+}
+async function open(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Add to All rules' }))
+  return screen.getByRole('combobox', { name: /Search/ })
+}
+
+describe('AddMenu', () => {
+  it('opens with the search box focused', async () => {
+    const { user } = setup()
+    const box = await open(user)
+    expect(box).toHaveFocus()
+  })
+  it('lists exactly the RSI entry for "rsi" and says "Nothing matches" for "zzz"', async () => {
+    const { user } = setup()
+    const box = await open(user)
+    await user.type(box, 'rsi')
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(1)
+    expect(options[0]).toHaveTextContent(/RSI/)
+    await user.clear(box)
+    await user.type(box, 'zzz')
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
+    expect(screen.getByText('Nothing matches')).toBeInTheDocument()
+  })
+  it('matches case-insensitively', async () => {
+    const { user } = setup()
+    const box = await open(user)
+    await user.type(box, 'MACD')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+  })
+  it('picking SMA inserts a compare SMA > 0', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'sma')
+    await user.click(screen.getByRole('option', { name: /SMA/ }))
+    expect(onAdd).toHaveBeenCalledWith({
+      type: 'compare',
+      op: '>',
+      left: defaultIndicator('sma', catalog),
+      right: { type: 'number', value: 0 },
+    })
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  })
+  it('a price pick becomes "<price> > 0"', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'volume')
+    await user.click(screen.getByRole('option', { name: /Volume/ }))
+    expect(onAdd.mock.calls[0]?.[0]).toMatchObject({
+      type: 'compare',
+      left: { type: 'field', name: 'volume' },
+    })
+  })
+  it('offers the four group modes; "At least two" makes an any_2 group with two starter rules', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'sub-group')
+    expect(screen.getAllByRole('option')).toHaveLength(4)
+    await user.click(screen.getByRole('option', { name: /At least 2/ }))
+    const group = onAdd.mock.calls[0]?.[0] as GroupNode
+    expect(group.mode).toBe('any_2')
+    expect(group.children).toHaveLength(2)
+    expect(group.children[0]).toMatchObject({ type: 'compare', op: '>' })
+  })
+  it('a plain sub-group has one starter rule; "New rule" is a close-style starter compare', async () => {
+    const { user, onAdd } = setup()
+    let box = await open(user)
+    await user.type(box, 'sub-group')
+    await user.click(screen.getByRole('option', { name: /All of these/ }))
+    expect((onAdd.mock.calls[0]?.[0] as GroupNode).children).toHaveLength(1)
+    box = await open(user)
+    await user.type(box, 'new rule')
+    await user.click(screen.getByRole('option'))
+    expect(onAdd.mock.calls[1]?.[0]).toEqual({
+      type: 'compare',
+      op: '>',
+      left: { type: 'field', name: 'close' },
+      right: { type: 'number', value: 0 },
+    })
+  })
+  it('inserts a saved scan as a labelled deep copy and skips unreadable ones', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'saved scan')
+    expect(screen.getAllByRole('option')).toHaveLength(2) // the broken one is left out
+    await user.click(screen.getByRole('option', { name: /Momentum/ }))
+    const node = onAdd.mock.calls[0]?.[0] as GroupNode
+    expect(node.type).toBe('group')
+    expect(node.label).toBe('Momentum <b>x</b>')
+    expect(node.children[0]).toEqual(cmp(7))
+    expect(node).not.toBe(saved[0]?.condition)
+    expect(node.children[0]).not.toBe((saved[0]?.condition as GroupNode).children[0])
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  })
+  it('wraps a saved scan that is a single rule in a group named after it', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'mine')
+    await user.click(screen.getByRole('option', { name: /Mine/ }))
+    expect(onAdd.mock.calls[0]?.[0]).toEqual({
+      type: 'group',
+      mode: 'all',
+      label: 'Mine',
+      children: [cmp(9)],
+    })
+  })
+  it('shows a saved scan name as text, never as markup', async () => {
+    const { user } = setup()
+    const box = await open(user)
+    await user.type(box, 'saved scan')
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText(/Momentum <b>x<\/b>/)).toBeInTheDocument()
+    expect(dialog.querySelector('b')).toBeNull()
+  })
+  it('works from the keyboard alone: Tab to +, Enter, type, arrow down, Enter', async () => {
+    const { user, onAdd } = setup()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Add to All rules' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('combobox')).toHaveFocus()
+    await user.keyboard('sma{ArrowDown}{Enter}')
+    expect(onAdd).toHaveBeenCalledTimes(1)
+    expect(onAdd.mock.calls[0]?.[0]).toMatchObject({ type: 'compare', left: { name: 'sma' } })
+  })
+  it('arrow keys move through several matches and Escape closes without adding', async () => {
+    const { user, onAdd } = setup()
+    const box = await open(user)
+    await user.type(box, 'ma')
+    const options = screen.getAllByRole('option')
+    expect(options.length).toBeGreaterThan(1)
+    expect(options[0]).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{ArrowUp}{ArrowUp}')
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(onAdd).not.toHaveBeenCalled()
+  })
+})

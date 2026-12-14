@@ -2,6 +2,7 @@
 // No indicator, field or operator name is typed here: everything comes from the catalog.
 import type { CatalogResponse } from '@/api/types'
 import type {
+  CompareNode,
   CompareOp,
   FieldName,
   FunctionName,
@@ -240,4 +241,17 @@ export function renameIndicator(
   const next: IndicatorNode = { ...fresh, params }
   if (node.source !== undefined && hasSource(name, catalog)) next.source = node.source
   return node.days_ago === undefined ? next : { ...next, days_ago: node.days_ago }
+}
+
+/** A new rule to start from: "<default price> > 0" (the first catalog operator). */
+export function starterRule(catalog: Catalog): CompareNode {
+  // a node must be built here, so a catalog with no fields is an error
+  const price = defaultSourceName(catalog) || catalog.fields[0]
+  if (price === undefined) throw new Error('the catalog lists no fields')
+  return {
+    type: 'compare',
+    op: (catalog.compare_ops[0] ?? '>') as CompareOp,
+    left: { type: 'field', name: price as FieldName },
+    right: { type: 'number', value: 0 },
+  }
 }

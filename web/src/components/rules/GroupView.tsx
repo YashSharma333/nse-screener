@@ -11,16 +11,11 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { setEnabled, setGroupMode } from '@/model/edit'
+import { MODE_LABELS } from '@/model/groupModes'
 import { childPath, effectiveOnMap, type Path } from '@/model/paths'
 import { GROUP_MODES, type GroupMode, type GroupNode, type Node } from '@/model/tree'
 
-/** What each group mode means, from the backend (src/conditions/nodes.py). */
-export const MODE_LABELS: Record<GroupMode, string> = {
-  all: 'All of these',
-  any: 'At least 1 of these',
-  any_1: 'Exactly 1 of these',
-  any_2: 'At least 2 of these',
-}
+export { MODE_LABELS }
 
 export interface GroupViewProps {
   tree: Node
