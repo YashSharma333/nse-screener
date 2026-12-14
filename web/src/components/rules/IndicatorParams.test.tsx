@@ -66,4 +66,19 @@ describe('IndicatorParams', () => {
     await user.click(screen.getByRole('menuitemradio', { name: 'TRUE_RANGE' }))
     expect(onChange).toHaveBeenCalledWith({ type: 'indicator', name: 'true_range', params: {} })
   })
+  it('keeps days_ago of a field source when the source changes', async () => {
+    const { onChange, user } = setup({
+      type: 'indicator',
+      name: 'sma',
+      params: { length: 20 },
+      source: { type: 'field', name: 'high', days_ago: 2 },
+    })
+    await user.click(screen.getByRole('button', { name: 'Left SMA source: High' }))
+    await user.click(screen.getByRole('menuitemradio', { name: 'Low' }))
+    expect((onChange.mock.calls[0]?.[0] as IndicatorNode).source).toEqual({
+      type: 'field',
+      name: 'low',
+      days_ago: 2,
+    })
+  })
 })

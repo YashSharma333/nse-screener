@@ -61,7 +61,9 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
           text={wordLabel(source)}
           options={catalog.fields.map((f) => ({ value: f, label: wordLabel(f) }))}
           onSelect={(name) => {
-            onChange({ ...node, source: { type: 'field', name: name as FieldName } })
+            // keep days_ago when the source is already a price
+            const keep = node.source?.type === 'field' ? node.source : { type: 'field' as const }
+            onChange({ ...node, source: { ...keep, name: name as FieldName } })
           }}
         />
       )}
