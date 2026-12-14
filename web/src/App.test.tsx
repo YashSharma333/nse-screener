@@ -7,6 +7,7 @@ import App from './App'
 vi.mock('@/api/hooks', () => ({
   useHealth: () => ({ data: { ok: true, stale: false, data_date: '2026-12-08' } }),
   useMeta: () => ({ data: { default_series: ['EQ'], series: [], value_columns_max: 8 } }),
+  useCatalog: () => ({ data: undefined }),
   useCheckLines: () => ({ data: undefined, isPending: true, isError: false }),
   useScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: vi.fn() }),
 }))
@@ -28,9 +29,16 @@ describe('App routes', () => {
     ['/stock/TCS', 'Stock'],
     ['/watchlist', 'Watchlist'],
     ['/nowhere', 'Page not found'],
-  ])('%s shows one heading %s', async (path, heading) => {
-    at(path)
-    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-  })
+  ])(
+    '%s shows one heading %s',
+    async (path, heading) => {
+      at(path)
+      // a lazy page is transformed on first use, which is slow on a small box: allow it time
+      expect(
+        await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 15000 }),
+      ).toBeInTheDocument()
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    },
+    20000,
+  ) // the test's own limit must exceed the wait above (the default is 5 s)
 })

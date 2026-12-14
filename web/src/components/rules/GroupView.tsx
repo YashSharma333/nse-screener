@@ -1,5 +1,10 @@
-import { useMemo } from 'react'
+import { ClipboardPaste, Copy, CopyPlus, Trash2 } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AddMenu, type SavedChoice } from './AddMenu'
+import { DragHandle } from './DragHandle'
+import { NoteEditor } from './NoteEditor'
 import { PassBadge } from './PassBadge'
+import { RuleLine } from './RuleLine'
 import { RuleRow } from './RuleRow'
 import {
   Select,
@@ -8,19 +13,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import type { CatalogResponse } from '@/api/types'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
-import { setEnabled, setGroupMode } from '@/model/edit'
-import { childPath, effectiveOnMap, type Path } from '@/model/paths'
-import { GROUP_MODES, type GroupMode, type GroupNode, type Node } from '@/model/tree'
+import { copyNode, pasteNode } from '@/model/clipboard'
+import {
+  duplicateAt,
+  insertAt,
+  moveTo,
+  removeAt,
+  replaceAt,
+  setEnabled,
+  setGroupMode,
+  setNote,
+} from '@/model/edit'
+import { MODE_LABELS } from '@/model/groupModes'
+import { childPath, effectiveOnMap, getAt, parsePath, type Path } from '@/model/paths'
+import {
+  countParts,
+  GROUP_MODES,
+  MAX_PARTS,
+  type GroupMode,
+  type GroupNode,
+  type Node,
+} from '@/model/tree'
 
-/** What each group mode means, from the backend (src/conditions/nodes.py). */
-export const MODE_LABELS: Record<GroupMode, string> = {
-  all: 'All of these',
-  any: 'At least 1 of these',
-  any_1: 'Exactly 1 of these',
-  any_2: 'At least 2 of these',
-}
+export { MODE_LABELS }
 
 export interface GroupViewProps {
   tree: Node
@@ -32,10 +51,22 @@ export interface GroupViewProps {
   selectedSeries: string[]
   /** The tree was edited after the run the counts belong to. */
   outdated: boolean
+  /** Messages from the live check per rule path: the rule is outlined and the text shows under it. */
+  errorsByPath?: Record<string, string[]>
+  /** Messages about the whole condition, shown above the group. */
+  rootErrors?: string[]
+  /** Present when the scan can be edited: rules become clickable words, groups get + and paste. */
+  edit?: { catalog: CatalogResponse; saved: readonly SavedChoice[] }
 }
 
-interface Ctx extends Omit<GroupViewProps, 'tree'> {
+interface Ctx extends Omit<GroupViewProps, 'tree' | 'onChange' | 'rootErrors'> {
   root: Node
+  /** Applies a changed tree: refuses more than 300 parts (with a message), otherwise calls onChange. */
+  apply: (next: Node, adding?: boolean) => void
+  say: (text: string | null) => void
+  /** Reads the clipboard and inserts the rule at the end of the group at this path. */
+  paste: (path: Path) => void
+  pasting: boolean
   on: ReadonlyMap<Path, boolean>
   titles: ReadonlyMap<Path, string>
 }
@@ -67,7 +98,87 @@ function groupTitles(root: Node): Map<Path, string> {
   return titles
 }
 
-function RuleItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
+function RowButtons({ ctx, path, name }: { ctx: Ctx; path: Path; name: string }) {
+  const node = getAt(ctx.root, path)
+  const steps = parsePath(path) ?? []
+  const parentPath = steps.slice(0, -1).join('.')
+  const index = steps[steps.length - 1] ?? 0
+  const parent = path === '' ? undefined : getAt(ctx.root, parentPath)
+  const siblings = parent?.type === 'group' ? parent.children.length : 0
+  const note =
+    node !== undefined && node.type !== 'group' && node.type !== 'compare' ? undefined : node?.note
+  return (
+    <>
+      <NoteEditor
+        name={name}
+        note={note}
+        onSave={(text) => {
+          ctx.apply(setNote(ctx.root, path, text === '' ? null : text))
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="max-sm:size-9"
+        aria-label={`Copy ${name}`}
+        title={`Copy ${name}`}
+        onClick={() => {
+          if (node === undefined) return
+          void copyNode(node).then(() => {
+            ctx.say('Copied. Use Paste in any group.')
+          })
+        }}
+      >
+        <Copy aria-hidden />
+      </Button>
+      {path !== '' && (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="max-sm:size-9"
+            aria-label={`Duplicate ${name}`}
+            title={`Duplicate ${name}`}
+            onClick={() => {
+              ctx.apply(duplicateAt(ctx.root, path), true)
+            }}
+          >
+            <CopyPlus aria-hidden />
+          </Button>
+          <DragHandle
+            name={name}
+            canMoveUp={index > 0}
+            canMoveDown={index < siblings - 1}
+            onMove={(direction) => {
+              ctx.apply(
+                moveTo(ctx.root, path, parentPath, direction === 'up' ? index - 1 : index + 1),
+              )
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="max-sm:size-9"
+            aria-label={`Delete ${name}`}
+            title={`Delete ${name}`}
+            onClick={() => {
+              const next = removeAt(ctx.root, path)
+              if (next === ctx.root) ctx.say('A group needs at least one rule.')
+              else ctx.apply(next)
+            }}
+          >
+            <Trash2 aria-hidden />
+          </Button>
+        </>
+      )}
+    </>
+  )
+}
+
+const RuleItem = memo(function RuleItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
   const own = (node as { enabled?: boolean }).enabled !== false
   const label = path === '' ? 'Rule' : `Rule ${path}`
   return (
@@ -77,8 +188,25 @@ function RuleItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
       checked={own}
       effectivelyOn={ctx.on.get(path) ?? own}
       onCheckedChange={(checked) => {
-        ctx.onChange(setEnabled(ctx.root, path, checked))
+        ctx.apply(setEnabled(ctx.root, path, checked))
       }}
+      words={
+        ctx.edit !== undefined && node.type === 'compare' ? (
+          <RuleLine
+            catalog={ctx.edit.catalog}
+            path={path}
+            node={node}
+            onChange={(p, changed) => {
+              ctx.apply(replaceAt(ctx.root, p, changed))
+            }}
+          />
+        ) : undefined
+      }
+      actions={
+        ctx.edit !== undefined ? <RowButtons ctx={ctx} path={path} name={label} /> : undefined
+      }
+      problems={ctx.errorsByPath?.[path]}
+      note={(node as { note?: string }).note}
       badge={
         <PassBadge
           counts={ctx.partCounts?.[path]}
@@ -88,9 +216,17 @@ function RuleItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
       }
     />
   )
-}
+})
 
-function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode }) {
+const GroupItem = memo(function GroupItem({
+  ctx,
+  path,
+  node,
+}: {
+  ctx: Ctx
+  path: Path
+  node: GroupNode
+}) {
   const title = ctx.titles.get(path) ?? 'Group'
   const own = node.enabled !== false
   const effective = ctx.on.get(path) ?? own
@@ -109,7 +245,7 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
             checked={own}
             aria-label={`${title} on`}
             onCheckedChange={(checked) => {
-              ctx.onChange(setEnabled(ctx.root, path, checked))
+              ctx.apply(setEnabled(ctx.root, path, checked))
             }}
           />
         )}
@@ -125,7 +261,7 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
         <Select
           value={node.mode}
           onValueChange={(mode) => {
-            ctx.onChange(setGroupMode(ctx.root, path, mode as GroupMode))
+            ctx.apply(setGroupMode(ctx.root, path, mode as GroupMode))
           }}
         >
           <SelectTrigger size="sm" aria-label={`${title} mode`} className="w-auto min-w-44">
@@ -144,15 +280,54 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
           series={ctx.selectedSeries}
           outdated={ctx.outdated}
         />
+        {ctx.edit !== undefined && <RowButtons ctx={ctx} path={path} name={title} />}
       </div>
+      {ctx.errorsByPath?.[path]?.map((message, i) => (
+        <p
+          key={`${String(i)} ${message}`}
+          role="alert"
+          className="text-sm text-red-700 dark:text-red-300"
+        >
+          Problem: {message}
+        </p>
+      ))}
+      {node.note !== undefined && node.note !== '' && (
+        <p className="text-xs italic text-muted-foreground">Note: {node.note}</p>
+      )}
       <div className={cn('grid gap-1', path !== '' && 'pl-3')}>
         {node.children.map((child, i) => (
           <Part key={childPath(path, i)} ctx={ctx} path={childPath(path, i)} node={child} />
         ))}
+        {ctx.edit !== undefined && (
+          <div className="flex flex-wrap items-center gap-2 py-1">
+            <AddMenu
+              groupPath={path}
+              title={title}
+              catalog={ctx.edit.catalog}
+              saved={ctx.edit.saved}
+              onAdd={(added) => {
+                ctx.apply(insertAt(ctx.root, path, node.children.length, added), true)
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Paste into ${title}`}
+              disabled={ctx.pasting}
+              onClick={() => {
+                ctx.paste(path)
+              }}
+            >
+              <ClipboardPaste aria-hidden />
+              Paste
+            </Button>
+          </div>
+        )}
       </div>
     </section>
   )
-}
+})
 
 function Part({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
   if (node.type === 'group') return <GroupItem ctx={ctx} path={path} node={node} />
@@ -160,14 +335,135 @@ function Part({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
   return null
 }
 
+/** Keeps the first value while later ones are equal in content, so equal props do not look new. */
+function useSameContent<T>(value: T): T {
+  const [kept, setKept] = useState(value)
+  if (kept !== value && JSON.stringify(kept) !== JSON.stringify(value)) setKept(value)
+  return kept
+}
+
 /** The condition tree as numbered groups and rules, each with an on/off switch and a pass badge. */
-export function GroupView({ tree, ...rest }: GroupViewProps) {
+export function GroupView({
+  tree,
+  onChange,
+  rootErrors,
+  errorsByPath,
+  selectedSeries,
+  lines,
+  partCounts,
+  outdated,
+  edit,
+}: GroupViewProps) {
   const on = useMemo(() => effectiveOnMap(tree), [tree])
   const titles = useMemo(() => groupTitles(tree), [tree])
-  const ctx: Ctx = { ...rest, root: tree, on, titles }
+  const [notice, setNotice] = useState<string | null>(null)
+  const [pasting, setPasting] = useState(false)
+  // The page re-renders for unrelated reasons (results search, filters) and hands over new but equal
+  // objects and functions; the rows only re-render when something they show really changed.
+  const stableErrors = useSameContent(errorsByPath)
+  const stableSeries = useSameContent(selectedSeries)
+  const latest = useRef({ tree, onChange })
+  useEffect(() => {
+    latest.current = { tree, onChange }
+  })
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const busy = useRef(false)
+  const apply = useCallback(
+    (next: Node, adding = false) => {
+      if (next === tree) return
+      if (countParts(next) > MAX_PARTS) {
+        setNotice(
+          adding
+            ? `A scan can have at most ${String(MAX_PARTS)} parts, so that was not added.`
+            : `A scan can have at most ${String(MAX_PARTS)} parts.`,
+        )
+        return
+      }
+      setNotice(null)
+      latest.current.onChange(next)
+    },
+    [tree],
+  )
+  // The clipboard is read asynchronously: paste onto the tree as it is then, not as it was at the click.
+  const paste = useCallback((path: Path) => {
+    if (busy.current) return // a second click in the same tick, before the button is disabled
+    busy.current = true
+    setPasting(true)
+    void pasteNode().then((result) => {
+      busy.current = false
+      if (!mounted.current) return // the page moved on (another scan): nothing may be written
+      setPasting(false)
+      if (!result.ok) {
+        setNotice(result.message)
+        return
+      }
+      const now = latest.current.tree
+      const group = getAt(now, path)
+      if (group?.type !== 'group') {
+        setNotice('That group is no longer there.')
+        return
+      }
+      const next = insertAt(now, path, group.children.length, result.node)
+      if (countParts(next) > MAX_PARTS) {
+        setNotice(`A scan can have at most ${String(MAX_PARTS)} parts, so that was not added.`)
+        return
+      }
+      setNotice(null)
+      latest.current.onChange(next)
+    })
+  }, [])
+  const ctx: Ctx = useMemo(
+    () => ({
+      lines,
+      partCounts,
+      outdated,
+      edit,
+      errorsByPath: stableErrors,
+      selectedSeries: stableSeries,
+      root: tree,
+      on,
+      titles,
+      apply,
+      say: setNotice,
+      paste,
+      pasting,
+    }),
+    [
+      lines,
+      partCounts,
+      outdated,
+      edit,
+      stableErrors,
+      stableSeries,
+      tree,
+      on,
+      titles,
+      apply,
+      paste,
+      pasting,
+    ],
+  )
   return (
     <div className="grid gap-1">
+      {rootErrors?.map((message, i) => (
+        <p
+          key={`${String(i)} ${message}`}
+          role="alert"
+          className="text-sm font-medium text-red-700 dark:text-red-300"
+        >
+          Problem: {message}
+        </p>
+      ))}
       <Part ctx={ctx} path="" node={tree} />
+      <p role="status" className="text-sm text-muted-foreground">
+        {notice}
+      </p>
     </div>
   )
 }

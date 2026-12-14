@@ -48,6 +48,10 @@ export function ImportDialog({ open, onOpenChange }: Props) {
         return
       }
     }
+    if (source.length > MAX_FILE) {
+      setError('That file is too large for a scan')
+      return
+    }
     if (source.trim() === '') {
       setError('Choose a file or paste the JSON text first')
       return

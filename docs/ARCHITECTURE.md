@@ -274,6 +274,17 @@ answer; `model/universe.ts`, `csv.ts` and `urlState.ts` are pure. Filters and so
 the tree. A scan with no matches shows `explainZero` (the rule with the fewest passing stocks per series)
 instead of an empty table.
 
+Rule builder: `model/catalog.ts` turns the API catalog into labels, defaults and the picker entries (no
+indicator, field or operator name is typed in the app; a test greps for them). `RuleLine` shows a rule
+as clickable words; every change (words, "+" picker, paste, notes, move, duplicate, delete, JSON
+editor, undo and redo) is one pure tree edit that goes through the Screener's single edit path, which
+also makes the first-edit copy of a library scan. The part cap (300, params counted) is checked on
+every write path. `useCheck` sends the tree to `POST /api/conditions/check` 400 ms after the last edit
+and keys answers by tree and path, so an answer for an older tree never shows. The router is a data
+router (`createBrowserRouter`) because the leave guard uses `useBlocker`; `LeaveGuard` uses
+`UNSAFE_DataRouterContext` only to skip the blocker under a plain router (tests). Clipboard, JSON and
+import text are untrusted: parsed with `parseTree` (strict, unknown keys refused) and never shown.
+
 End-to-end test: `web/e2e/scan.spec.ts` (Playwright) answers every `/api` call from `web/e2e/fixtures/`,
 which `scripts/record_e2e_fixtures.py` writes from the real FastAPI app over the API tests' fake cache
 (deterministic: sorted keys, rounded floats, fixed `seconds` and "today"). `tests/test_e2e_fixtures.py`
