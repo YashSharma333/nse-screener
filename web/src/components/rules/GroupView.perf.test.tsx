@@ -6,6 +6,8 @@ import { sampleTree } from '@/model/fixtures'
 import { sampleCatalog } from '@/model/samples/catalog'
 
 const renders = vi.hoisted(() => ({ n: 0 }))
+// Note: RuleLine is replaced by a counter here, so these tests do not measure the cost of the real
+// rule words (the heaviest part of a row); they only prove WHICH rows re-render.
 vi.mock('./RuleLine', () => ({
   RuleLine: () => {
     renders.n += 1
