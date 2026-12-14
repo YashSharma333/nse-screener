@@ -2,7 +2,9 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { GroupView, type GroupViewProps } from './GroupView'
+import { __resetClipboardForTests } from '@/model/clipboard'
 import { cmp, sampleTree } from '@/model/fixtures'
+import { sampleCatalog } from '@/model/samples/catalog'
 import type { GroupNode } from '@/model/tree'
 
 beforeAll(() => {
@@ -138,5 +140,117 @@ describe('GroupView', () => {
     // 40 non-root groups + 1 rule
     expect(container.querySelectorAll('[role="switch"]')).toHaveLength(41)
     expect(container.textContent).toContain('Group 1.1.1.1')
-  }, 30000)
+  })
+})
+
+describe('GroupView editing', { timeout: 30000 }, () => {
+  const edit = { catalog: sampleCatalog(), saved: [] }
+  beforeEach(() => {
+    __resetClipboardForTests()
+  })
+  function editable(over: Partial<GroupViewProps> = {}) {
+    return setup({ edit, ...over })
+  }
+
+  it('shows plain words only, no + and no paste, when the scan is not editable', () => {
+    setup()
+    expect(screen.queryByRole('button', { name: /Add to/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Paste/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Operator/ })).not.toBeInTheDocument()
+  })
+  it('keeps the plain-English text and adds clickable words when editable', () => {
+    editable()
+    expect(screen.getByText('close is above 1')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Operator/ })).toHaveLength(3)
+  })
+  it('editing a number word replaces exactly that rule through onChange', async () => {
+    const { onChange } = editable()
+    await userEvent.click(
+      screen.getAllByRole('button', { name: /Right number: 3/ })[0] as HTMLElement,
+    )
+    const input = screen.getByRole('textbox')
+    await userEvent.clear(input)
+    await userEvent.type(input, '30{Enter}')
+    const next = onChange.mock.calls[0]?.[0] as GroupNode
+    expect(((next.children[1] as GroupNode).children[1] as ReturnType<typeof cmp>).right).toEqual({
+      type: 'number',
+      value: 30,
+    })
+    expect(next.children[0]).toEqual(cmp(1))
+  })
+  it('has a + and a paste button at the end of every group', () => {
+    editable()
+    for (const t of ['All rules', 'Group 1']) {
+      expect(screen.getByRole('button', { name: `Add to ${t}` })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: `Paste into ${t}` })).toBeInTheDocument()
+    }
+  })
+  it('adds a new rule at the end of the group whose + was used', async () => {
+    const { onChange } = editable()
+    await userEvent.click(screen.getByRole('button', { name: 'Add to Group 1' }))
+    await userEvent.type(screen.getByRole('combobox'), 'new rule')
+    await userEvent.keyboard('{Enter}')
+    const next = onChange.mock.calls[0]?.[0] as GroupNode
+    const inner = next.children[1] as GroupNode
+    expect(inner.children).toHaveLength(3)
+    expect(inner.children[2]).toMatchObject({ type: 'compare', op: '>' })
+    expect(next.children).toHaveLength(2)
+  })
+  it('copy then paste duplicates a rule at the end of a group', async () => {
+    const { onChange } = editable()
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Rule 0' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Paste into Group 1' }))
+    const next = onChange.mock.calls[0]?.[0] as GroupNode
+    const inner = next.children[1] as GroupNode
+    expect(inner.children).toHaveLength(3)
+    expect(inner.children[2]).toEqual(cmp(1))
+  })
+  it('copies a whole group too', async () => {
+    const { onChange } = editable()
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Group 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Paste into All rules' }))
+    const next = onChange.mock.calls[0]?.[0] as GroupNode
+    expect(next.children).toHaveLength(3)
+    expect(next.children[2]).toEqual(next.children[1])
+  })
+  it('a paste that is not a rule shows a fixed message and changes nothing', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn(), readText: () => Promise.resolve('{"type":"nope"} <script>') },
+    })
+    const { onChange } = editable()
+    await userEvent.click(screen.getByRole('button', { name: 'Paste into All rules' }))
+    expect(await screen.findByText('That is not a rule from this app.')).toBeInTheDocument()
+    expect(screen.queryByText(/nope/)).not.toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+  })
+  it('a pasted number shows "Only rules and groups can be pasted here."', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn(), readText: () => Promise.resolve('{"type":"number","value":3}') },
+    })
+    const { onChange } = editable()
+    await userEvent.click(screen.getByRole('button', { name: 'Paste into All rules' }))
+    expect(await screen.findByText('Only rules and groups can be pasted here.')).toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+  })
+  it('refuses a paste or an add that would pass 300 parts, and changes nothing', async () => {
+    // 99 rules x 3 parts + the group = 298 parts: one more rule (3) makes 301
+    const full: GroupNode = {
+      type: 'group',
+      mode: 'all',
+      children: Array.from({ length: 99 }, () => cmp(1)),
+    }
+    const { onChange } = editable({ tree: full })
+    await userEvent.click(screen.getAllByRole('button', { name: /^Copy Rule 0/ })[0] as HTMLElement)
+    await userEvent.click(screen.getByRole('button', { name: 'Paste into All rules' }))
+    expect(await screen.findByText(/at most 300 parts/)).toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Add to All rules' }))
+    await userEvent.type(screen.getByRole('combobox'), 'new rule')
+    await userEvent.keyboard('{Enter}')
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

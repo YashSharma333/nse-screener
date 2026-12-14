@@ -1,5 +1,8 @@
-import { useMemo } from 'react'
+import { Copy, ClipboardPaste } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { AddMenu, type SavedChoice } from './AddMenu'
 import { PassBadge } from './PassBadge'
+import { RuleLine } from './RuleLine'
 import { RuleRow } from './RuleRow'
 import {
   Select,
@@ -8,12 +11,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import type { CatalogResponse } from '@/api/types'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
-import { setEnabled, setGroupMode } from '@/model/edit'
+import { copyNode, pasteNode } from '@/model/clipboard'
+import { insertAt, replaceAt, setEnabled, setGroupMode } from '@/model/edit'
 import { MODE_LABELS } from '@/model/groupModes'
-import { childPath, effectiveOnMap, type Path } from '@/model/paths'
-import { GROUP_MODES, type GroupMode, type GroupNode, type Node } from '@/model/tree'
+import { childPath, effectiveOnMap, getAt, type Path } from '@/model/paths'
+import {
+  countParts,
+  GROUP_MODES,
+  MAX_PARTS,
+  type GroupMode,
+  type GroupNode,
+  type Node,
+} from '@/model/tree'
 
 export { MODE_LABELS }
 
@@ -27,10 +40,15 @@ export interface GroupViewProps {
   selectedSeries: string[]
   /** The tree was edited after the run the counts belong to. */
   outdated: boolean
+  /** Present when the scan can be edited: rules become clickable words, groups get + and paste. */
+  edit?: { catalog: CatalogResponse; saved: readonly SavedChoice[] }
 }
 
 interface Ctx extends Omit<GroupViewProps, 'tree'> {
   root: Node
+  /** Applies a changed tree: refuses more than 300 parts (with a message), otherwise calls onChange. */
+  apply: (next: Node) => void
+  say: (text: string | null) => void
   on: ReadonlyMap<Path, boolean>
   titles: ReadonlyMap<Path, string>
 }
@@ -62,6 +80,27 @@ function groupTitles(root: Node): Map<Path, string> {
   return titles
 }
 
+function CopyButton({ ctx, path, name }: { ctx: Ctx; path: Path; name: string }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`Copy ${name}`}
+      title={`Copy ${name}`}
+      onClick={() => {
+        const node = getAt(ctx.root, path)
+        if (node === undefined) return
+        void copyNode(node).then(() => {
+          ctx.say('Copied. Use Paste in any group.')
+        })
+      }}
+    >
+      <Copy aria-hidden />
+    </Button>
+  )
+}
+
 function RuleItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
   const own = (node as { enabled?: boolean }).enabled !== false
   const label = path === '' ? 'Rule' : `Rule ${path}`
@@ -72,8 +111,23 @@ function RuleItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
       checked={own}
       effectivelyOn={ctx.on.get(path) ?? own}
       onCheckedChange={(checked) => {
-        ctx.onChange(setEnabled(ctx.root, path, checked))
+        ctx.apply(setEnabled(ctx.root, path, checked))
       }}
+      words={
+        ctx.edit !== undefined && node.type === 'compare' ? (
+          <RuleLine
+            catalog={ctx.edit.catalog}
+            path={path}
+            node={node}
+            onChange={(p, changed) => {
+              ctx.apply(replaceAt(ctx.root, p, changed))
+            }}
+          />
+        ) : undefined
+      }
+      actions={
+        ctx.edit !== undefined ? <CopyButton ctx={ctx} path={path} name={label} /> : undefined
+      }
       badge={
         <PassBadge
           counts={ctx.partCounts?.[path]}
@@ -104,7 +158,7 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
             checked={own}
             aria-label={`${title} on`}
             onCheckedChange={(checked) => {
-              ctx.onChange(setEnabled(ctx.root, path, checked))
+              ctx.apply(setEnabled(ctx.root, path, checked))
             }}
           />
         )}
@@ -120,7 +174,7 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
         <Select
           value={node.mode}
           onValueChange={(mode) => {
-            ctx.onChange(setGroupMode(ctx.root, path, mode as GroupMode))
+            ctx.apply(setGroupMode(ctx.root, path, mode as GroupMode))
           }}
         >
           <SelectTrigger size="sm" aria-label={`${title} mode`} className="w-auto min-w-44">
@@ -139,11 +193,43 @@ function GroupItem({ ctx, path, node }: { ctx: Ctx; path: Path; node: GroupNode 
           series={ctx.selectedSeries}
           outdated={ctx.outdated}
         />
+        {ctx.edit !== undefined && <CopyButton ctx={ctx} path={path} name={title} />}
       </div>
       <div className={cn('grid gap-1', path !== '' && 'pl-3')}>
         {node.children.map((child, i) => (
           <Part key={childPath(path, i)} ctx={ctx} path={childPath(path, i)} node={child} />
         ))}
+        {ctx.edit !== undefined && (
+          <div className="flex flex-wrap items-center gap-2 py-1">
+            <AddMenu
+              groupPath={path}
+              title={title}
+              catalog={ctx.edit.catalog}
+              saved={ctx.edit.saved}
+              onAdd={(added) => {
+                ctx.apply(insertAt(ctx.root, path, node.children.length, added))
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Paste into ${title}`}
+              onClick={() => {
+                void pasteNode().then((result) => {
+                  if (!result.ok) {
+                    ctx.say(result.message)
+                    return
+                  }
+                  ctx.apply(insertAt(ctx.root, path, node.children.length, result.node))
+                })
+              }}
+            >
+              <ClipboardPaste aria-hidden />
+              Paste
+            </Button>
+          </div>
+        )}
       </div>
     </section>
   )
@@ -156,13 +242,28 @@ function Part({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
 }
 
 /** The condition tree as numbered groups and rules, each with an on/off switch and a pass badge. */
-export function GroupView({ tree, ...rest }: GroupViewProps) {
+export function GroupView({ tree, onChange, ...rest }: GroupViewProps) {
   const on = useMemo(() => effectiveOnMap(tree), [tree])
   const titles = useMemo(() => groupTitles(tree), [tree])
-  const ctx: Ctx = { ...rest, root: tree, on, titles }
+  const [notice, setNotice] = useState<string | null>(null)
+  const apply = (next: Node) => {
+    if (next === tree) return
+    if (countParts(next) > MAX_PARTS) {
+      setNotice(`A scan can have at most ${String(MAX_PARTS)} parts, so that was not added.`)
+      return
+    }
+    setNotice(null)
+    onChange(next)
+  }
+  const ctx: Ctx = { ...rest, onChange, root: tree, on, titles, apply, say: setNotice }
   return (
     <div className="grid gap-1">
       <Part ctx={ctx} path="" node={tree} />
+      {notice !== null && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {notice}
+        </p>
+      )}
     </div>
   )
 }
