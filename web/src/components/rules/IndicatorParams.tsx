@@ -3,10 +3,12 @@ import { WordMenu } from './WordMenu'
 import type { CatalogResponse } from '@/api/types'
 import {
   daysAgoText,
-  defaultIndicator,
+  defaultSourceName,
+  describeOperand,
   editableParams,
   hasSource,
   paramChoices,
+  renameIndicator,
   setDaysAgo,
   wordLabel,
 } from '@/model/catalog'
@@ -25,7 +27,19 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
   const setParam = (name: string, value: number | string) => {
     onChange({ ...node, params: { ...node.params, [name]: value } })
   }
-  const source = node.source?.type === 'field' ? node.source.name : (catalog.fields[0] ?? '')
+  // no source on the node means the engine default, which the catalog states
+  const source =
+    node.source === undefined
+      ? defaultSourceName(catalog, node.name)
+      : node.source.type === 'field'
+        ? node.source.name
+        : null
+  // a value the editors cannot take (null, text where a number belongs) stays visible, read-only
+  const odd = (name: string, raw: unknown) => (
+    <span key={name} className="px-1.5 text-sm">
+      {name}: {typeof raw === 'string' || typeof raw === 'number' ? String(raw) : 'not set'}
+    </span>
+  )
   return (
     <>
       <WordMenu
@@ -34,11 +48,13 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
         text={label}
         options={catalog.indicators.map((i) => ({ value: i.name, label: i.name.toUpperCase() }))}
         onSelect={(name) => {
-          const fresh = defaultIndicator(name, catalog)
-          onChange(node.days_ago === undefined ? fresh : { ...fresh, days_ago: node.days_ago })
+          onChange(renameIndicator(node, name, catalog))
         }}
       />
-      {hasSource(node.name, catalog) && (
+      {hasSource(node.name, catalog) && source === null && node.source !== undefined && (
+        <span className="px-1.5 text-sm">{describeOperand(node.source, catalog)}</span>
+      )}
+      {hasSource(node.name, catalog) && source !== null && (
         <WordMenu
           label={`${side} ${label} source`}
           value={source}
@@ -50,9 +66,10 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
         />
       )}
       {editableParams(node.name, catalog).map((p) => {
-        const raw = node.params?.[p.name] ?? p.default
+        const raw: unknown = node.params && p.name in node.params ? node.params[p.name] : p.default
         const choices = paramChoices(node.name, p, catalog)
         if (choices !== null) {
+          if (typeof raw !== 'string' && raw !== undefined && raw !== null) return odd(p.name, raw)
           const current = typeof raw === 'string' ? raw : (choices[0] ?? '')
           return (
             <WordMenu
@@ -67,7 +84,7 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
             />
           )
         }
-        if (typeof raw !== 'number') return null
+        if (typeof raw !== 'number') return odd(p.name, raw)
         return (
           <NumberEditor
             key={p.name}
