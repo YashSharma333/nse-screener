@@ -10,6 +10,11 @@ import {
 import type { Node } from '@/model/tree'
 import { StockBody } from './StockBody'
 
+// A symbol is checked text (letters, digits, & _ -), but quote it safely anyway; jsdom has no CSS.escape.
+function escapeAttr(text: string): string {
+  return typeof CSS === 'undefined' ? text.replace(/["\\]/g, '\\$&') : CSS.escape(text)
+}
+
 export interface StockDrawerProps {
   /** The symbol shown; null keeps the drawer closed. */
   symbol: string | null
@@ -22,7 +27,13 @@ export interface StockDrawerProps {
 }
 
 /** Side sheet for one stock: a dialog with a focus trap; Escape closes and focus goes back to the row. */
-export function StockDrawer({ symbol, condition, symbols, onSymbolChange, onClose }: StockDrawerProps) {
+export function StockDrawer({
+  symbol,
+  condition,
+  symbols,
+  onSymbolChange,
+  onClose,
+}: StockDrawerProps) {
   // The close handler runs after `symbol` is already null, so remember the last open one.
   const lastSymbol = useRef<string | null>(null)
   useEffect(() => {
@@ -32,8 +43,12 @@ export function StockDrawer({ symbol, condition, symbols, onSymbolChange, onClos
     if (symbol === null || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
     const at = symbols.indexOf(symbol)
     const next = symbols[at + (e.key === 'ArrowDown' ? 1 : -1)]
+    // Only a real move takes the key; otherwise the arrows scroll the sheet. Text fields keep theirs.
+    const target = e.target
+    if (target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return
+    if (at === -1 || next === undefined) return
     e.preventDefault()
-    if (at !== -1 && next !== undefined) onSymbolChange(next)
+    onSymbolChange(next)
   }
   return (
     <Sheet
@@ -43,13 +58,15 @@ export function StockDrawer({ symbol, condition, symbols, onSymbolChange, onClos
       }}
     >
       <SheetContent
-        className="w-full overflow-y-auto sm:max-w-xl data-[side=right]:w-full"
+        className="w-full overflow-y-auto motion-reduce:animate-none motion-reduce:transition-none sm:max-w-xl data-[side=right]:w-full"
         onKeyDown={onKeyDown}
         onCloseAutoFocus={(e) => {
           // Back to the row's symbol button, which may differ from the one that opened the drawer.
           const shown = lastSymbol.current
           if (shown === null) return
-          const row = document.querySelector<HTMLElement>(`button[data-symbol="${shown}"]`)
+          const row = document.querySelector<HTMLElement>(
+            `button[data-symbol="${escapeAttr(shown)}"]`,
+          )
           if (row !== null) {
             e.preventDefault()
             row.focus()
@@ -59,7 +76,9 @@ export function StockDrawer({ symbol, condition, symbols, onSymbolChange, onClos
         <SheetHeader>
           <SheetTitle>{symbol ?? 'Stock'}</SheetTitle>
           <SheetDescription>
-            {'Chart, rules and key facts. Use the up and down arrow keys to move through the results.'}
+            {
+              'Chart, rules and key facts. Use the up and down arrow keys to move through the results.'
+            }
           </SheetDescription>
           {symbol !== null && (
             <Link to={`/stock/${encodeURIComponent(symbol)}`} className="w-fit text-sm underline">

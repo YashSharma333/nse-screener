@@ -33,6 +33,8 @@ export interface ResultsTableProps {
   search: string
   /** Content of the hover popover for a symbol; default is the 63-day chart. */
   hoverSlot?: (symbol: string) => ReactNode
+  /** The symbol open in the stock drawer: its row is scrolled into view and kept mounted, so focus can return to it. */
+  activeSymbol?: string | null
 }
 
 /** Column ids: symbol, series, close, change_1d, market_cap; value columns are `v:<name>`. */
@@ -120,6 +122,7 @@ export function ResultsTable({
   onOpenStock,
   search,
   hoverSlot = (symbol) => <HoverChart symbol={symbol} />,
+  activeSymbol = null,
 }: ResultsTableProps) {
   // Sorted on (rows, sort) only; the search then filters the sorted array.
   const sorted = useMemo(() => sortRows(rows, sort), [rows, sort])
@@ -250,6 +253,19 @@ export function ResultsTable({
     overscan: OVERSCAN,
     initialRect: INITIAL_RECT,
   })
+  // Keep the drawer's row on screen (and so mounted) as it moves; rows have a fixed height.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (activeSymbol === null || el === null) return
+    const index = visible.findIndex((r) => r.symbol === activeSymbol)
+    if (index < 0) return
+    const top = index * ROW_HEIGHT
+    // The sticky header covers the first ROW_HEIGHT pixels of the viewport.
+    if (top < el.scrollTop) el.scrollTop = top
+    else if (top + 2 * ROW_HEIGHT > el.scrollTop + el.clientHeight) {
+      el.scrollTop = top + 2 * ROW_HEIGHT - el.clientHeight
+    }
+  }, [activeSymbol, visible])
   const items = virtualizer.getVirtualItems()
   const first = items[0]
   const last = items[items.length - 1]

@@ -595,6 +595,7 @@ function Workspace({
                   }}
                   onOpenStock={setOpenSymbol}
                   search={searchText}
+                  activeSymbol={openSymbol}
                 />
               )}
             </>
