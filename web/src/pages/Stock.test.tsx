@@ -51,7 +51,9 @@ afterEach(() => vi.unstubAllGlobals())
 
 function at(path: string) {
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/stock/:symbol" element={<Stock />} />
@@ -75,7 +77,9 @@ describe('Stock page', () => {
   })
   it('never requests an odd symbol and shows it as plain text', () => {
     at('/stock/' + encodeURIComponent('<img src=x onerror=alert(1)>'))
-    expect(screen.getByText('We have no data for <img src=x onerror=alert(1)>.')).toBeInTheDocument()
+    expect(
+      screen.getByText('We have no data for <img src=x onerror=alert(1)>.'),
+    ).toBeInTheDocument()
     expect(document.querySelector('img')).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })
