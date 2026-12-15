@@ -21,14 +21,14 @@ function noRetryOn404(count: number, error: unknown): boolean {
 }
 
 /** Bars, indicator lines and facts of one stock (GET /api/stocks/{symbol}); nothing is sent for an invalid symbol. */
-export function useStock(symbol: string, days: number) {
+export function useStock(symbol: string, days: number, enabled = true) {
   return useQuery({
     queryKey: ['stock', symbol, days],
     queryFn: ({ signal }) =>
       apiGet<StockResponse>(`/api/stocks/${encodeURIComponent(symbol)}?days=${String(days)}`, {
         signal,
       }),
-    enabled: isValidSymbol(symbol),
+    enabled: enabled && isValidSymbol(symbol),
     // Another range of the same stock keeps the old chart on screen while it loads.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === symbol ? previous : undefined,
