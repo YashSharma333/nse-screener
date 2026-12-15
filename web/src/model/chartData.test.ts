@@ -34,4 +34,16 @@ describe('chartData', () => {
       { time: '2026-01-05', value: 2 },
     ])
   })
+
+  it('drops a bar whose date is not after the previous one (the chart library throws on those)', () => {
+    const messy: Bars = [
+      { date: '2026-01-02', open: 1, high: 2, low: 1, close: 2, volume: 1 },
+      { date: '2026-01-02', open: 1, high: 2, low: 1, close: 2, volume: 1 },
+      { date: '2026-01-01', open: 1, high: 2, low: 1, close: 2, volume: 1 },
+      { date: '2026-01-05', open: 1, high: 2, low: 1, close: 2, volume: 1 },
+    ]
+    expect(toCandles(messy).map((c) => c.time)).toEqual(['2026-01-02', '2026-01-05'])
+    expect(toVolume(messy).map((c) => c.time)).toEqual(['2026-01-02', '2026-01-05'])
+    expect(toLine(messy, [1, 2, 3, 4]).map((c) => c.time)).toEqual(['2026-01-02', '2026-01-05'])
+  })
 })

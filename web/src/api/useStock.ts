@@ -16,8 +16,10 @@ export function isValidSymbol(text: string): boolean {
   return SYMBOL.test(text.trim().toUpperCase())
 }
 
+/** A 4xx answer (404 unknown symbol, 422 odd input) will not change: no retry. Network and 5xx errors retry once. */
 function noRetryOn404(count: number, error: unknown): boolean {
-  return !(error instanceof ApiError && error.status === 404) && count < 1
+  const clientError = error instanceof ApiError && error.status >= 400 && error.status < 500
+  return !clientError && count < 1
 }
 
 /** Bars, indicator lines and facts of one stock (GET /api/stocks/{symbol}); nothing is sent for an invalid symbol. */

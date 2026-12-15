@@ -64,13 +64,33 @@ describe('useStock', () => {
   })
 })
 
+describe('retry', () => {
+  it('does not retry a 422 or a 404', async () => {
+    for (const status of [422, 404]) {
+      fetchMock.mockReset()
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify({ detail: 'bad' }), { status })),
+      )
+      const { result, unmount } = renderHook(() => useStock('AAA', 63), { wrapper: wrapper() })
+      await waitFor(
+        () => {
+          expect(result.current.isError).toBe(true)
+        },
+        { timeout: 3000 },
+      )
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      unmount()
+    }
+  }, 15000)
+})
+
 describe('useExplain', () => {
   const condition = cmp(1)
   it('posts only when enabled', async () => {
-    const { rerender } = renderHook(
-      ({ on }: { on: boolean }) => useExplain('AAA', condition, on),
-      { wrapper: wrapper(), initialProps: { on: false } },
-    )
+    const { rerender } = renderHook(({ on }: { on: boolean }) => useExplain('AAA', condition, on), {
+      wrapper: wrapper(),
+      initialProps: { on: false },
+    })
     expect(fetchMock).not.toHaveBeenCalled()
     rerender({ on: true })
     await waitFor(() => {
