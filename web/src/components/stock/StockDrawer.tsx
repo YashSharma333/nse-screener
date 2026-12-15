@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Sheet,
   SheetContent,
@@ -7,13 +7,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { escapeAttr } from '@/lib/dom'
 import type { Node } from '@/model/tree'
 import { StockBody } from './StockBody'
-
-// A symbol is checked text (letters, digits, & _ -), but quote it safely anyway; jsdom has no CSS.escape.
-function escapeAttr(text: string): string {
-  return typeof CSS === 'undefined' ? text.replace(/["\\]/g, '\\$&') : CSS.escape(text)
-}
 
 export interface StockDrawerProps {
   /** The symbol shown; null keeps the drawer closed. */
@@ -24,7 +20,14 @@ export interface StockDrawerProps {
   symbols: string[]
   onSymbolChange: (symbol: string) => void
   onClose: () => void
+  /** What the arrow keys walk, in words: "results" (the table) or "list" (the watchlist). */
+  listName?: string
+  /** Another symbol to focus on close when the shown one has no row any more (e.g. it was unstarred). */
+  fallbackFocus?: (shown: string) => string | null
 }
+
+/** A symbol reached by arrow keys is fetched only after the keys rest this long. */
+const STEP_PAUSE_MS = 150
 
 /** Side sheet for one stock: a dialog with a focus trap; Escape closes and focus goes back to the row. */
 export function StockDrawer({
@@ -33,12 +36,27 @@ export function StockDrawer({
   symbols,
   onSymbolChange,
   onClose,
+  listName = 'results',
+  fallbackFocus,
 }: StockDrawerProps) {
   // The close handler runs after `symbol` is already null, so remember the last open one.
   const lastSymbol = useRef<string | null>(null)
   useEffect(() => {
     if (symbol !== null) lastSymbol.current = symbol
   }, [symbol])
+  // The title follows the keys at once; the body (and its requests) follows after a pause, so
+  // stepping quickly through ten stocks asks for one. Opening and closing are not delayed.
+  const [bodySymbol, setBodySymbol] = useState(symbol)
+  if ((symbol === null || bodySymbol === null) && bodySymbol !== symbol) setBodySymbol(symbol)
+  useEffect(() => {
+    if (symbol === null || bodySymbol === null || symbol === bodySymbol) return
+    const timer = setTimeout(() => {
+      setBodySymbol(symbol)
+    }, STEP_PAUSE_MS)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [symbol, bodySymbol])
   function onKeyDown(e: KeyboardEvent) {
     if (symbol === null || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
     const at = symbols.indexOf(symbol)
@@ -48,7 +66,8 @@ export function StockDrawer({
     if (target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return
     if (at === -1 || next === undefined) return
     e.preventDefault()
-    onSymbolChange(next)
+    // A held key repeats fast: take the first press only.
+    if (!e.repeat) onSymbolChange(next)
   }
   return (
     <Sheet
@@ -64,9 +83,10 @@ export function StockDrawer({
           // Back to the row's symbol button, which may differ from the one that opened the drawer.
           const shown = lastSymbol.current
           if (shown === null) return
-          const row = document.querySelector<HTMLElement>(
-            `button[data-symbol="${escapeAttr(shown)}"]`,
-          )
+          const find = (name: string) =>
+            document.querySelector<HTMLElement>(`button[data-symbol="${escapeAttr(name)}"]`)
+          const other = fallbackFocus?.(shown)
+          const row = find(shown) ?? (other == null ? null : find(other))
           if (row !== null) {
             e.preventDefault()
             row.focus()
@@ -76,9 +96,7 @@ export function StockDrawer({
         <SheetHeader>
           <SheetTitle>{symbol ?? 'Stock'}</SheetTitle>
           <SheetDescription>
-            {
-              'Chart, rules and key facts. Use the up and down arrow keys to move through the results.'
-            }
+            {`Chart, rules and key facts. Use the up and down arrow keys to step through the ${listName}.`}
           </SheetDescription>
           {symbol !== null && (
             <Link to={`/stock/${encodeURIComponent(symbol)}`} className="w-fit text-sm underline">
@@ -87,7 +105,11 @@ export function StockDrawer({
           )}
         </SheetHeader>
         <div className="px-4 pb-4">
-          {symbol !== null && <StockBody symbol={symbol} condition={condition} />}
+          {bodySymbol !== null && (
+            <div className={bodySymbol === symbol ? undefined : 'opacity-60'}>
+              <StockBody symbol={bodySymbol} condition={condition} />
+            </div>
+          )}
         </div>
       </SheetContent>
     </Sheet>

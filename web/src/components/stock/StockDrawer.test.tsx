@@ -366,4 +366,24 @@ describe('StockDrawer', () => {
     expect(facts).toHaveTextContent('₹500')
     expect(facts).toHaveTextContent('₹300')
   }, 15000)
+
+  it('ignores a held arrow key (repeat) but still keeps it from scrolling when it would move', async () => {
+    render(<Host />)
+    const dialog = await screen.findByRole('dialog', { name: 'AAA' })
+    await screen.findByText('₹412.50')
+    expect(fireEvent.keyDown(dialog, { key: 'ArrowDown', repeat: true })).toBe(false)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(screen.getByRole('dialog', { name: 'AAA' })).toBeInTheDocument()
+    expect(fireEvent.keyDown(dialog, { key: 'ArrowDown' })).toBe(false)
+    expect(await screen.findByRole('dialog', { name: 'BBB' })).toBeInTheDocument()
+  }, 15000)
+
+  it('does not fetch a symbol the user stepped past quickly', async () => {
+    render(<Host />)
+    await screen.findByText('₹412.50')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+    await screen.findByRole('dialog', { name: 'ZZZ' })
+    expect(await screen.findByText('We have no data for ZZZ.')).toBeInTheDocument()
+    expect(urls.some((u) => u.startsWith('/api/stocks/BBB'))).toBe(false)
+  }, 15000)
 })
