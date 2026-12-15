@@ -1,4 +1,8 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach } from 'vitest'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -7,11 +11,21 @@ import { checkBundle } from './checkBundle.mjs'
 const budget = { maxMainGzipKb: 250, lazyChunkPrefix: 'lightweight-charts' }
 
 /** A fake dist: index.html naming the main script and any preloads; `main` is the main chunk's text. */
-function dist({ main, preload = [], mainImports = '' }) {
+const made = []
+function temp() {
   const dir = mkdtempSync(join(tmpdir(), 'bundle-'))
+  made.push(dir)
+  return dir
+}
+afterEach(() => {
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+
+function dist({ main, preload = [], mainImports = '', noChart = false }) {
+  const dir = temp()
   mkdirSync(join(dir, 'assets'))
   writeFileSync(join(dir, 'assets', 'index-abc.js'), mainImports + main)
-  writeFileSync(join(dir, 'assets', 'lightweight-charts.production-xyz.js'), 'chart')
+  if (!noChart) writeFileSync(join(dir, 'assets', 'lightweight-charts.production-xyz.js'), 'chart')
   const links = preload.map((p) => `<link rel="modulepreload" href="/assets/${p}">`).join('')
   writeFileSync(
     join(dir, 'index.html'),
@@ -59,9 +73,22 @@ describe('checkBundle', () => {
   })
 
   it('fails when there is no built index.html', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'bundle-'))
+    const dir = temp()
     const r = checkBundle(dir, budget)
     expect(r.ok).toBe(false)
     expect(r.problems[0]).toMatch(/Run npm run build first/)
+  })
+
+  it('fails when no file in assets matches the lazy chunk prefix (a rename would hide the check)', () => {
+    const r = checkBundle(dist({ main: 'x', noChart: true }), budget)
+    expect(r.ok).toBe(false)
+    expect(r.problems.join(' ')).toMatch(/No file in assets starts with lightweight-charts/)
+  })
+
+  it('still runs when started through a symlink to the script', () => {
+    const link = join(temp(), 'check.mjs')
+    symlinkSync(join(dirname(fileURLToPath(import.meta.url)), 'checkBundle.mjs'), link)
+    const r = spawnSync(process.execPath, [link], { encoding: 'utf8' })
+    expect(r.stdout + r.stderr).toMatch(/Bundle/)
   })
 })

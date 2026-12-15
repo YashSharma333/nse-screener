@@ -1,5 +1,5 @@
 // Bundle budget check: run after `npm run build` (npm run check:bundle). Reads the real dist/.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -29,6 +29,12 @@ export function checkBundle(distDir, budget) {
     )
   }
   const prefix = budget.lazyChunkPrefix
+  // If the chunk was renamed, the checks below would pass for the wrong reason.
+  if (!readdirSync(join(distDir, 'assets')).some((f) => f.startsWith(prefix))) {
+    problems.push(
+      `No file in assets starts with ${prefix}. Was the chunk renamed? Update lazyChunkPrefix in bundle-budget.json.`,
+    )
+  }
   for (const a of assets) {
     if (a.startsWith(prefix)) {
       problems.push(
@@ -45,7 +51,8 @@ export function checkBundle(distDir, budget) {
   return { ok: problems.length === 0, problems, mainGzipKb }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Compare real paths: started through a symlink, argv[1] differs from the module's own path.
+if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const budget = JSON.parse(readFileSync(join(root, 'bundle-budget.json'), 'utf8'))
   const result = checkBundle(join(root, 'dist'), budget)
