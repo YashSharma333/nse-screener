@@ -5,13 +5,19 @@ import axe from 'axe-core'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, vi } from 'vitest'
+import { fireEvent } from '@testing-library/react'
 import { cmp } from '@/model/fixtures'
 import { __resetForTests } from '@/store/watchlist'
 import { StockDrawer } from './StockDrawer'
 
 const chart = vi.hoisted(() => {
   const series = () => ({ setData: vi.fn(), priceScale: () => ({ applyOptions: vi.fn() }) })
-  const state = { created: 0, removed: 0, series: [] as ReturnType<typeof series>[] }
+  const state = {
+    created: 0,
+    removed: 0,
+    series: [] as ReturnType<typeof series>[],
+    applied: [] as unknown[],
+  }
   const createChart = vi.fn(() => {
     state.created += 1
     return {
@@ -21,6 +27,9 @@ const chart = vi.hoisted(() => {
         return s
       }),
       timeScale: () => ({ fitContent: vi.fn() }),
+      applyOptions: vi.fn((o: unknown) => {
+        state.applied.push(o)
+      }),
       remove: vi.fn(() => {
         state.removed += 1
       }),
@@ -70,6 +79,8 @@ const explain = {
 }
 
 const urls: string[] = []
+const explainFails = { on: false }
+const gate: { release: (() => void) | null } = { release: null }
 function respond(status = 200, body: unknown = null) {
   return Promise.resolve(
     new Response(JSON.stringify(body ?? {}), {
@@ -84,12 +95,26 @@ beforeEach(() => {
   chart.state.created = 0
   chart.state.removed = 0
   chart.state.series = []
+  chart.state.applied = []
+  document.documentElement.classList.remove('dark')
+  gate.release = null
+  explainFails.on = false
   localStorage.clear()
   __resetForTests()
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) => {
       urls.push(url)
+      if (url === '/api/stocks/AAA?days=126') {
+        return new Promise<Response>((resolve) => {
+          gate.release = () => {
+            resolve(new Response(JSON.stringify(stock('AAA', 412.5, 2.45)), { status: 200 }))
+          }
+        })
+      }
+      if (url.startsWith('/api/stocks/BAD'))
+        return respond(422, { detail: 'Symbol must be 1 to 20 letters, digits, &, - or _' })
+      if (url.startsWith('/api/explain') && explainFails.on) return respond(500, { detail: 'boom' })
       if (url.startsWith('/api/stocks/AAA')) return respond(200, stock('AAA', 412.5, 2.45))
       if (url.startsWith('/api/stocks/BBB')) return respond(200, stock('BBB', 100, -1.2))
       if (url.startsWith('/api/stocks/')) return respond(404, { detail: 'Unknown symbol' })
@@ -102,7 +127,9 @@ afterEach(() => vi.unstubAllGlobals())
 function Host({ start = 'AAA' as string | null }) {
   const [symbol, setSymbol] = useState<string | null>(start)
   return (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
       <MemoryRouter>
         <button
           data-symbol="AAA"
@@ -169,7 +196,9 @@ describe('StockDrawer', () => {
     const off = within(why).getByText('switched off rule').closest('li')
     expect(off).toHaveClass('text-muted-foreground')
     expect(off).toHaveTextContent('off')
-    expect(within(why).getByText('EMA > SMA').closest('li')).toHaveTextContent('left 389.5, right 374.5')
+    expect(within(why).getByText('EMA > SMA').closest('li')).toHaveTextContent(
+      'left 389.5, right 374.5',
+    )
   }, 15000)
 
   it('shows the key facts', async () => {
@@ -201,7 +230,10 @@ describe('StockDrawer', () => {
     render(<Host />)
     const star = await screen.findByRole('button', { name: /Add to watchlist/ })
     await userEvent.click(star)
-    expect(screen.getByRole('button', { name: /On watchlist/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /On watchlist/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     expect(JSON.parse(localStorage.getItem('nse.watchlist.v1') ?? '{}')).toMatchObject({
       symbols: ['AAA'],
     })
@@ -236,13 +268,98 @@ describe('StockDrawer', () => {
   it('has a text alternative for the chart and no axe violations', async () => {
     render(<Host />)
     await screen.findByText('₹412.50')
-    const img = screen.getByRole('img', { name: /AAA, 3 days from 2026-02-01 to 2026-02-03/ })
+    const img = screen.getByRole('img', { name: 'Price chart of AAA' })
     expect(img).toBeInTheDocument()
     const result = await axe.run(document.body, {
       rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
     })
-    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join('|')}`)).toEqual(
-      [],
-    )
+    expect(
+      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join('|')}`),
+    ).toEqual([])
   }, 20000)
+
+  it('does not swallow arrow keys that move nothing, so the sheet can scroll', async () => {
+    render(<Host />)
+    const dialog = await screen.findByRole('dialog', { name: 'AAA' })
+    await screen.findByText('₹412.50')
+    expect(fireEvent.keyDown(dialog, { key: 'ArrowUp' })).toBe(true) // first symbol: nowhere to go
+    expect(fireEvent.keyDown(dialog, { key: 'ArrowDown' })).toBe(false) // moves to BBB
+    const field = document.createElement('input')
+    dialog.appendChild(field)
+    expect(fireEvent.keyDown(field, { key: 'ArrowDown' })).toBe(true) // a text field keeps its arrows
+  }, 15000)
+
+  it('feeds the chart the API numbers: 3 candles and an indicator line without its gap', async () => {
+    render(<Host />)
+    await screen.findByText('₹412.50')
+    await waitFor(() => {
+      expect(chart.state.series.every((s) => s.setData.mock.calls.length > 0)).toBe(true)
+    })
+    const [candles, , sma50] = chart.state.series
+    expect((candles?.setData.mock.calls[0]?.[0] as unknown[]).length).toBe(3)
+    expect(sma50?.setData.mock.calls[0]?.[0]).toEqual([
+      { time: '2026-02-02', value: 1.5 },
+      { time: '2026-02-03', value: 2.5 },
+    ])
+  }, 15000)
+
+  it('follows the light and dark theme without rebuilding the chart', async () => {
+    render(<Host />)
+    await screen.findByText('₹412.50')
+    await waitFor(() => {
+      expect(chart.createChart).toHaveBeenCalledTimes(1)
+    })
+    const text = (o: unknown) => JSON.stringify(o)
+    const before = chart.state.applied.map(text)
+    document.documentElement.classList.add('dark')
+    await waitFor(() => {
+      expect(chart.state.applied.length).toBeGreaterThan(before.length)
+    })
+    const dark = text(chart.state.applied[chart.state.applied.length - 1])
+    expect(before.at(-1)).not.toBe(dark)
+    expect(chart.createChart).toHaveBeenCalledTimes(1)
+  }, 15000)
+
+  it('shows a storage problem of the watchlist under the star', async () => {
+    localStorage.setItem('nse.watchlist.v1', 'not json')
+    __resetForTests()
+    render(<Host />)
+    expect(await screen.findByText(/watchlist could not be read/)).toBeInTheDocument()
+  }, 15000)
+
+  it('says a 422 with the server message, and offers Try again for a failed rule check', async () => {
+    const { unmount } = render(<Host start="BAD" />)
+    expect(await screen.findByText(/Symbol must be 1 to 20 letters/)).toBeInTheDocument()
+    unmount()
+    explainFails.on = true
+    render(<Host />)
+    const alert = await screen.findByText(
+      'We could not check the rules for this stock.',
+      undefined,
+      { timeout: 5000 },
+    )
+    expect(alert.closest('[role="alert"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  }, 15000)
+
+  it('marks the chart busy while another range loads', async () => {
+    render(<Host />)
+    await screen.findByText('₹412.50')
+    await userEvent.click(screen.getByRole('button', { name: '6M' }))
+    const img = screen.getByRole('img', { name: 'Price chart of AAA' })
+    await waitFor(() => {
+      expect(img).toHaveAttribute('aria-busy', 'true')
+    })
+    gate.release?.()
+    await waitFor(() => {
+      expect(img).toHaveAttribute('aria-busy', 'false')
+    })
+  }, 15000)
+
+  it('puts the rupee sign on the 52-week high and low', async () => {
+    render(<Host />)
+    const facts = await screen.findByRole('region', { name: 'Key facts' })
+    expect(facts).toHaveTextContent('₹500')
+    expect(facts).toHaveTextContent('₹300')
+  }, 15000)
 })

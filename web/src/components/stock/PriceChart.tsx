@@ -1,8 +1,28 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { StockResponse } from '@/api/types'
 import { toCandles, toLine, toVolume } from '@/model/chartData'
 
 export const CHART_HEIGHT = 320
+
+function subscribeTheme(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  return () => {
+    observer.disconnect()
+  }
+}
+const isDark = () => document.documentElement.classList.contains('dark')
+
+/** Text and grid colours for the page's current theme (the `dark` class on <html>). */
+export function themeOptions(dark: boolean) {
+  return {
+    layout: { textColor: dark ? '#d1d5db' : '#374151' },
+    grid: {
+      vertLines: { color: dark ? '#374151' : '#e5e7eb' },
+      horzLines: { color: dark ? '#374151' : '#e5e7eb' },
+    },
+  }
+}
 const TABLE_ROWS = 10
 
 type Chart = ReturnType<typeof import('lightweight-charts').createChart>
@@ -20,9 +40,10 @@ function num(n: number): string {
 }
 
 /** Candles, volume and the 50/200-day SMA and 20-day EMA lines, all drawn from the API's numbers. Lightweight Charts loads on demand. */
-export function PriceChart({ stock }: { stock: StockResponse }) {
+export function PriceChart({ stock, busy = false }: { stock: StockResponse; busy?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const [handles, setHandles] = useState<Handles | null>(null)
+  const dark = useSyncExternalStore(subscribeTheme, isDark)
 
   // One chart per mount; it resizes with its container (autoSize) and is removed on unmount.
   useEffect(() => {
@@ -74,6 +95,10 @@ export function PriceChart({ stock }: { stock: StockResponse }) {
   }, [])
 
   useEffect(() => {
+    handles?.chart.applyOptions(themeOptions(dark))
+  }, [handles, dark])
+
+  useEffect(() => {
     if (handles === null) return
     const { bars, indicators } = stock
     handles.candles.setData(toCandles(bars))
@@ -98,7 +123,8 @@ export function PriceChart({ stock }: { stock: StockResponse }) {
       <div
         ref={box}
         role="img"
-        aria-label={summary}
+        aria-label={`Price chart of ${stock.symbol}`}
+        aria-busy={busy}
         style={{ height: CHART_HEIGHT }}
         className="w-full"
       />

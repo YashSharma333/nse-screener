@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ApiError } from '@/api/errors'
 import { isValidSymbol, useExplain, useStock } from '@/api/useStock'
 import { Button } from '@/components/ui/button'
+import { formatPrice } from '@/format/money'
 import { formatChange } from '@/format/percent'
 import { useWatchlist } from '@/store/watchlist'
 import type { Node } from '@/model/tree'
@@ -42,11 +43,13 @@ export function StockBody({
     const notFound = stock.error instanceof ApiError && stock.error.status === 404
     return (
       <div className="grid gap-2 text-sm" role="alert">
-        <p>{notFound
+        <p>
+          {notFound
             ? `We have no data for ${symbol}.`
             : stock.error instanceof ApiError
               ? stock.error.message
-              : 'Something went wrong. Try again.'}</p>
+              : 'Something went wrong. Try again.'}
+        </p>
         {!notFound && (
           <Button
             variant="outline"
@@ -63,7 +66,13 @@ export function StockBody({
   }
   // Keep the last chart on screen while another range loads.
   const data = stock.data
-  if (data === undefined) return <p className="text-sm text-muted-foreground">Loading {symbol}…</p>
+  if (data === undefined) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        Loading {symbol}…
+      </p>
+    )
+  }
 
   const closeValue = data.bars[data.bars.length - 1]?.close ?? null
   const change = formatChange(data.facts.change_1d)
@@ -72,11 +81,7 @@ export function StockBody({
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-xs text-muted-foreground">{`Series ${data.series}`}</span>
-        <span className="text-lg font-semibold tabular-nums">
-          {closeValue === null
-            ? '—'
-            : `₹${closeValue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-        </span>
+        <span className="text-lg font-semibold tabular-nums">{formatPrice(closeValue)}</span>
         <span className={cn('text-sm tabular-nums', TONE[change.tone])}>{change.text}</span>
         <Button
           type="button"
@@ -91,13 +96,38 @@ export function StockBody({
           {starred ? 'On watchlist' : 'Add to watchlist'}
         </Button>
       </div>
+      {watchlist.problem !== null && (
+        <p role="status" className="text-sm">
+          {watchlist.problem}
+        </p>
+      )}
       <RangeButtons days={days} onChange={setDays} />
-      <PriceChart stock={data} />
+      <PriceChart stock={data} busy={stock.isPlaceholderData} />
       {condition !== null && explainEnabled && (
         <>
-          {explain.isPending && <p className="text-sm text-muted-foreground">Checking the rules…</p>}
+          {explain.isPending && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Checking the rules…
+            </p>
+          )}
           {explain.isError && (
-            <p className="text-sm">We could not check the rules for this stock.</p>
+            <div role="alert" className="grid gap-2 text-sm">
+              <p>
+                {explain.error instanceof ApiError && explain.error.status === 422
+                  ? explain.error.message
+                  : 'We could not check the rules for this stock.'}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-fit"
+                onClick={() => {
+                  void explain.refetch()
+                }}
+              >
+                Try again
+              </Button>
+            </div>
           )}
           {explain.data && <WhyItMatched lines={explain.data.lines} />}
         </>

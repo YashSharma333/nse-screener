@@ -9,6 +9,7 @@ vi.mock('lightweight-charts', () => ({
   createChart: () => ({
     addSeries: () => ({ setData: vi.fn(), priceScale: () => ({ applyOptions: vi.fn() }) }),
     timeScale: () => ({ fitContent: vi.fn() }),
+    applyOptions: vi.fn(),
     remove: vi.fn(),
   }),
   CandlestickSeries: 'c',
@@ -34,7 +35,7 @@ beforeEach(() => {
               facts: {
                 avg_volume_20: 1,
                 change_1d: 1,
-                high_52w: 2,
+                high_52w: 3,
                 low_52w: 1,
                 market_cap_crore: 5,
                 rsi_14: 50,

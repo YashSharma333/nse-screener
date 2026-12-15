@@ -4,6 +4,7 @@ import { useStock } from '@/api/useStock'
 import { HoverChart } from '@/components/results/HoverChart'
 import { StockDrawer } from '@/components/stock/StockDrawer'
 import { Button } from '@/components/ui/button'
+import { formatPrice } from '@/format/money'
 import { formatChange } from '@/format/percent'
 import { useInView } from '@/hooks/useInView'
 import { cn } from '@/lib/utils'
@@ -76,7 +77,7 @@ function Row({
         ) : close === null ? (
           <span className="text-muted-foreground">{stock.data === undefined ? '…' : '—'}</span>
         ) : (
-          `₹${close.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          formatPrice(close)
         )}
       </span>
       {close !== null && (
