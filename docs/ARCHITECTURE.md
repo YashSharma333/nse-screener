@@ -294,6 +294,8 @@ dates; `lightweight-charts` is a separate lazy chunk and re-themes with `applyOp
 creates a `useStock(symbol, 63)` per row only once the row is in view (`useInView`; without
 IntersectionObserver every row counts as in view).
 
+The drawer follows its title after 150 ms when stepping between symbols (held arrow keys do not step), so fast stepping does not send a request per row; a failed chart import shows a short alert.
+
 Bundle budget: `web/bundle-budget.json` holds the limit (main chunk 250 kB gzipped, about 154 kB now) and the
 name of the lazy charts chunk; `scripts/checkBundle.mjs` reads the real `web/dist` and fails when the main
 chunk is over the limit or the charts code has moved into it. CI runs it after Build.
