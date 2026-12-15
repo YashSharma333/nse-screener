@@ -1,13 +1,8 @@
 import type { ExplainResponse } from '@/api/types'
+import { formatPlainNumber } from '@/format/money'
 import { cn } from '@/lib/utils'
 
 type Line = ExplainResponse['lines'][number]
-
-function num(n: number | null): string {
-  return n === null || !Number.isFinite(n)
-    ? '—'
-    : n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
-}
 
 function depth(path: string): number {
   return path === '' ? 0 : path.split('.').length
@@ -16,7 +11,9 @@ function depth(path: string): number {
 /** A line is a group when another line sits under its path. */
 function isGroup(line: Line, lines: Line[]): boolean {
   const prefix = line.path === '' ? '' : `${line.path}.`
-  return lines.some((o) => o !== line && o.path !== '' && (line.path === '' || o.path.startsWith(prefix)))
+  return lines.some(
+    (o) => o !== line && o.path !== '' && (line.path === '' || o.path.startsWith(prefix)),
+  )
 }
 
 /** The rule lines of the scan judged on this stock, grouped by the group paths; passed/failed/off are words and marks, never colour alone. */
@@ -34,10 +31,15 @@ export function WhyItMatched({ lines }: { lines: Line[] }) {
             <li
               key={line.path === '' ? 'root' : line.path}
               style={{ paddingLeft: `${String(depth(line.path) * 1)}rem` }}
-              className={cn('flex flex-wrap items-baseline gap-x-2', off && 'text-muted-foreground')}
+              className={cn(
+                'flex flex-wrap items-baseline gap-x-2',
+                off && 'text-muted-foreground',
+              )}
             >
               <span aria-hidden="true">{off ? '–' : line.passed ? '✓' : '✗'}</span>
-              <span className="sr-only">{off ? 'Off:' : line.passed ? 'Passed:' : 'Did not pass:'}</span>
+              <span className="sr-only">
+                {off ? 'Off:' : line.passed ? 'Passed:' : 'Did not pass:'}
+              </span>
               <span className={cn(group && 'font-medium')}>{line.text}</span>
               {off ? (
                 <span className="text-xs">off</span>
@@ -45,7 +47,7 @@ export function WhyItMatched({ lines }: { lines: Line[] }) {
                 !group &&
                 (line.left !== null || line.right !== null) && (
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    {`left ${num(line.left)}, right ${num(line.right)}`}
+                    {`left ${formatPlainNumber(line.left)}, right ${formatPlainNumber(line.right)}`}
                   </span>
                 )
               )}

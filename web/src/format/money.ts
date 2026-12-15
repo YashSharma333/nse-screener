@@ -16,6 +16,18 @@ export function formatRupees(n: number | null): string {
   return n < 0 && text !== '0' ? `${MINUS}${text}` : text
 }
 
+/** A share price: rupee sign, Indian grouping, two decimals (the day's close, 52-week high). */
+export function formatPrice(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return DASH
+  return `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/** A plain number with Indian grouping and at most two decimals (RSI, rule values). */
+export function formatPlainNumber(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return DASH
+  return n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+}
+
 /** Market cap is already stored in crore. */
 export function formatCrore(n: number | null): string {
   if (n === null || !Number.isFinite(n)) return DASH

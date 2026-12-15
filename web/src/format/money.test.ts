@@ -1,4 +1,4 @@
-import { formatCrore, formatRupees, formatVolume } from './money'
+import { formatCrore, formatPlainNumber, formatPrice, formatRupees, formatVolume } from './money'
 
 describe('money formats', () => {
   it('groups rupees the Indian way', () => {
@@ -20,5 +20,16 @@ describe('money formats', () => {
     expect(formatVolume(9_940_000)).toBe('99.4 L')
     expect(formatVolume(85000)).toBe('85,000')
     expect(formatVolume(null)).toBe('—')
+  })
+
+  it('formats a share price with the rupee sign and two decimals', () => {
+    expect(formatPrice(412.5)).toBe('₹412.50')
+    expect(formatPrice(250000)).toBe('₹2,50,000.00')
+    expect(formatPrice(null)).toBe('—')
+  })
+  it('formats a plain number with at most two decimals', () => {
+    expect(formatPlainNumber(389.5)).toBe('389.5')
+    expect(formatPlainNumber(61.456)).toBe('61.46')
+    expect(formatPlainNumber(null)).toBe('—')
   })
 })

@@ -1,20 +1,14 @@
 import type { StockResponse } from '@/api/types'
-import { formatCrore, formatVolume } from '@/format/money'
-
-function num(n: number | null): string {
-  return n === null || !Number.isFinite(n)
-    ? '—'
-    : n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
-}
+import { formatCrore, formatPlainNumber, formatPrice, formatVolume } from '@/format/money'
 
 /** Key facts as the API computed them. */
 export function Facts({ facts }: { facts: StockResponse['facts'] }) {
   const rows: Array<[string, string]> = [
-    ['52-week high', num(facts.high_52w)],
-    ['52-week low', num(facts.low_52w)],
+    ['52-week high', formatPrice(facts.high_52w)],
+    ['52-week low', formatPrice(facts.low_52w)],
     ['Market cap', formatCrore(facts.market_cap_crore)],
     ['20-day average volume', formatVolume(facts.avg_volume_20)],
-    ['RSI 14', num(facts.rsi_14)],
+    ['RSI 14', formatPlainNumber(facts.rsi_14)],
   ]
   return (
     <section aria-labelledby="key-facts" className="grid gap-2">
