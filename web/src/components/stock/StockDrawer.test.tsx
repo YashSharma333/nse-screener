@@ -307,16 +307,20 @@ describe('StockDrawer', () => {
     render(<Host />)
     await screen.findByText('₹412.50')
     await waitFor(() => {
-      expect(chart.createChart).toHaveBeenCalledTimes(1)
+      expect(chart.state.applied.length).toBeGreaterThan(0)
     })
-    const text = (o: unknown) => JSON.stringify(o)
-    const before = chart.state.applied.map(text)
+    const lastText = () =>
+      (chart.state.applied[chart.state.applied.length - 1] as { layout: { textColor: string } })
+        .layout.textColor
+    expect(lastText()).toBe('#374151') // light
     document.documentElement.classList.add('dark')
     await waitFor(() => {
-      expect(chart.state.applied.length).toBeGreaterThan(before.length)
+      expect(lastText()).toBe('#d1d5db') // dark
     })
-    const dark = text(chart.state.applied[chart.state.applied.length - 1])
-    expect(before.at(-1)).not.toBe(dark)
+    document.documentElement.classList.remove('dark')
+    await waitFor(() => {
+      expect(lastText()).toBe('#374151')
+    })
     expect(chart.createChart).toHaveBeenCalledTimes(1)
   }, 15000)
 
