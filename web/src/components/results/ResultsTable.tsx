@@ -253,12 +253,19 @@ export function ResultsTable({
     overscan: OVERSCAN,
     initialRect: INITIAL_RECT,
   })
-  // Keep the drawer's row on screen (and so mounted) as it moves; rows have a fixed height.
+  // Bring the drawer's row into view when the open symbol changes (not on a re-sort or a new
+  // filter: the user may have scrolled). Rows have a fixed height, so the position is arithmetic.
+  const scrolledFor = useRef<string | null>(null)
   useEffect(() => {
     const el = scrollRef.current
-    if (activeSymbol === null || el === null) return
+    if (activeSymbol === null) {
+      scrolledFor.current = null
+      return
+    }
+    if (el === null || scrolledFor.current === activeSymbol) return
     const index = visible.findIndex((r) => r.symbol === activeSymbol)
     if (index < 0) return
+    scrolledFor.current = activeSymbol
     const top = index * ROW_HEIGHT
     // The sticky header covers the first ROW_HEIGHT pixels of the viewport.
     if (top < el.scrollTop) el.scrollTop = top
