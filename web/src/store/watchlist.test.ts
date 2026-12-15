@@ -155,4 +155,15 @@ describe('copy of unreadable data', () => {
     })
     expect(localStorage.getItem('nse.watchlist.v1.broken')).toBe('{broken')
   })
+
+  it('remove takes a symbol out and never adds one', () => {
+    const { result } = renderHook(() => useWatchlist())
+    act(() => {
+      result.current.toggle('TCS')
+      result.current.toggle('INFY')
+      result.current.remove(' tcs ')
+      result.current.remove('NOPE')
+    })
+    expect(result.current.symbols).toEqual(['INFY'])
+  })
 })

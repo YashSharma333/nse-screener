@@ -118,6 +118,8 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Bundle budget
+        run: npm run check:bundle
       - name: Install Chromium for the end-to-end test
         run: npx playwright install --with-deps chromium
       - name: End-to-end test

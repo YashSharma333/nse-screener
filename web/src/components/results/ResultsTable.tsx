@@ -33,12 +33,16 @@ export interface ResultsTableProps {
   search: string
   /** Content of the hover popover for a symbol; default is the 63-day chart. */
   hoverSlot?: (symbol: string) => ReactNode
+  /** The symbol open in the stock drawer: its row is scrolled into view when it changes (that also keeps it mounted), and focus returned to a row after the drawer closes does not open its hover chart. */
+  activeSymbol?: string | null
 }
 
 /** Column ids: symbol, series, close, change_1d, market_cap; value columns are `v:<name>`. */
 const ROW_HEIGHT = 40
 const OVERSCAN = 6
 const HOVER_DELAY_MS = 300
+/** After the drawer closes, a row focus within this time is the focus coming back, not a hover request. */
+const QUIET_FOCUS_MS = 1000
 /** Chart width plus the popover's padding and border; used to keep it inside the viewport. */
 const POPOVER_WIDTH = CHART_WIDTH + 20
 const POPOVER_MARGIN = 10
@@ -120,6 +124,7 @@ export function ResultsTable({
   onOpenStock,
   search,
   hoverSlot = (symbol) => <HoverChart symbol={symbol} />,
+  activeSymbol = null,
 }: ResultsTableProps) {
   // Sorted on (rows, sort) only; the search then filters the sorted array.
   const sorted = useMemo(() => sortRows(rows, sort), [rows, sort])
@@ -180,6 +185,23 @@ export function ResultsTable({
     }
   }, [open, tipId, endHover])
 
+  // Focus that comes back to a row when the drawer closes is not a request for its chart.
+  const quietFocus = useRef(false)
+  const previousActive = useRef(activeSymbol)
+  useEffect(() => {
+    if (previousActive.current !== null && activeSymbol === null) {
+      quietFocus.current = true
+      const timer = setTimeout(() => {
+        quietFocus.current = false
+      }, QUIET_FOCUS_MS)
+      previousActive.current = activeSymbol
+      return () => {
+        clearTimeout(timer)
+      }
+    }
+    previousActive.current = activeSymbol
+  }, [activeSymbol])
+
   const columns = useMemo(() => {
     const value = valueColumns.map((id) =>
       helper.accessor((r) => r.values[id] ?? null, {
@@ -196,13 +218,14 @@ export function ResultsTable({
           <button
             type="button"
             tabIndex={0}
+            data-symbol={c.getValue()}
             className="rounded font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             onMouseEnter={(e) => {
               startHover(c.getValue(), e.currentTarget)
             }}
             onMouseLeave={endHover}
             onFocus={(e) => {
-              startHover(c.getValue(), e.currentTarget)
+              if (!quietFocus.current) startHover(c.getValue(), e.currentTarget)
             }}
             onBlur={endHover}
             onKeyDown={(e) => {
@@ -249,6 +272,26 @@ export function ResultsTable({
     overscan: OVERSCAN,
     initialRect: INITIAL_RECT,
   })
+  // Bring the drawer's row into view when the open symbol changes (not on a re-sort or a new
+  // filter: the user may have scrolled). Rows have a fixed height, so the position is arithmetic.
+  const scrolledFor = useRef<string | null>(null)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (activeSymbol === null) {
+      scrolledFor.current = null
+      return
+    }
+    if (el === null || scrolledFor.current === activeSymbol) return
+    const index = visible.findIndex((r) => r.symbol === activeSymbol)
+    if (index < 0) return
+    scrolledFor.current = activeSymbol
+    const top = index * ROW_HEIGHT
+    // The sticky header covers the first ROW_HEIGHT pixels of the viewport.
+    if (top < el.scrollTop) el.scrollTop = top
+    else if (top + 2 * ROW_HEIGHT > el.scrollTop + el.clientHeight) {
+      el.scrollTop = top + 2 * ROW_HEIGHT - el.clientHeight
+    }
+  }, [activeSymbol, visible])
   const items = virtualizer.getVirtualItems()
   const first = items[0]
   const last = items[items.length - 1]

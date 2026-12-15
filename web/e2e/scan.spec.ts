@@ -49,6 +49,7 @@ async function serveApi(
         case 'GET /api/catalog':
           return json('catalog')
         case 'GET /api/stocks/AAA':
+        case 'GET /api/stocks/AAA?days=250':
           return json('stock_AAA')
         case 'GET /api/stocks/AAA?days=63':
           return json('stock_AAA_days63')
@@ -94,8 +95,19 @@ test('run a scan, filter by series without a new request, open a stock', async (
   await symbol.hover()
   await expect(page.getByRole('tooltip').locator('canvas').first()).toBeVisible()
 
-  // Clicking the row opens the stock page.
+  // Close the hover tooltip left by hover() so it cannot sit over the row, then open the drawer.
+  await page.keyboard.press('Escape')
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole('tooltip')).toBeHidden()
   await bodyRows(page).first().click()
+  const drawer = page.getByRole('dialog', { name: 'AAA' })
+  // The chart library loads on demand, so give the drawer's first paint more time.
+  await expect(drawer).toBeVisible({ timeout: 15_000 })
+  await expect(drawer.locator('canvas').first()).toBeVisible({ timeout: 15_000 })
+  await expect(drawer.getByRole('region', { name: 'Why it matched' })).toBeVisible({
+    timeout: 15_000,
+  })
+  await drawer.getByRole('link', { name: 'Open full page' }).click()
   await expect(page).toHaveURL(/\/stock\/AAA$/)
 
   expect(api.unrouted).toEqual([])
