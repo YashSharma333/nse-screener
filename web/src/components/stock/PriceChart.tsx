@@ -43,6 +43,7 @@ function num(n: number): string {
 export function PriceChart({ stock, busy = false }: { stock: StockResponse; busy?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const [handles, setHandles] = useState<Handles | null>(null)
+  const [failed, setFailed] = useState(false)
   const dark = useSyncExternalStore(subscribeTheme, isDark)
 
   // One chart per mount; it resizes with its container (autoSize) and is removed on unmount.
@@ -51,8 +52,8 @@ export function PriceChart({ stock, busy = false }: { stock: StockResponse; busy
     if (el === null) return
     let disposed = false
     let chart: Chart | null = null
-    void import('lightweight-charts').then(
-      ({ createChart, CandlestickSeries, HistogramSeries, LineSeries }) => {
+    void import('lightweight-charts')
+      .then(({ createChart, CandlestickSeries, HistogramSeries, LineSeries }) => {
         if (disposed) return
         const made = createChart(el, {
           autoSize: true,
@@ -84,8 +85,11 @@ export function PriceChart({ stock, busy = false }: { stock: StockResponse; busy
           sma200: line('#9333ea'),
           ema20: line('#d97706'),
         })
-      },
-    )
+      })
+      .catch(() => {
+        // A blocked or failed download of the chart code: say so instead of an unhandled rejection.
+        if (!disposed) setFailed(true)
+      })
     return () => {
       disposed = true
       chart?.remove()
@@ -128,6 +132,11 @@ export function PriceChart({ stock, busy = false }: { stock: StockResponse; busy
         style={{ height: CHART_HEIGHT }}
         className="w-full"
       />
+      {failed && (
+        <p role="alert" className="text-sm">
+          Chart could not load. Reload the page.
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">{summary}</p>
       <details className="text-xs">
         <summary className="cursor-pointer">{`Show the last ${String(TABLE_ROWS)} days as a table`}</summary>
