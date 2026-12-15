@@ -84,6 +84,23 @@ describe('retry', () => {
   }, 15000)
 })
 
+describe('retry on a server error', () => {
+  it('retries a 500 once, then reports the error', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ detail: 'boom' }), { status: 500 })),
+    )
+    const { result } = renderHook(() => useStock('AAA', 63), { wrapper: wrapper() })
+    await waitFor(
+      () => {
+        expect(result.current.isError).toBe(true)
+      },
+      { timeout: 5000 },
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  }, 15000)
+})
+
 describe('useExplain', () => {
   const condition = cmp(1)
   it('posts only when enabled', async () => {
