@@ -208,4 +208,29 @@ describe('Watchlist page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove BBB' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Watchlist' })).toHaveFocus()
   })
+
+  it('finds the next row to focus even when a stored symbol contains a quote', async () => {
+    seed(['A"B', 'BBB'])
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove BBB' }))
+    expect(screen.getByRole('button', { name: 'A"B' })).toHaveFocus()
+  })
+
+  it('Escape closes a hover chart that the mouse opened', async () => {
+    seed(['AAA'])
+    page()
+    await userEvent.hover(await screen.findByRole('button', { name: 'AAA' }))
+    expect(await screen.findByTestId('hover', undefined, { timeout: 2000 })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByTestId('hover')).not.toBeInTheDocument()
+  })
+
+  it('the confirm is described by its question', async () => {
+    seed(['AAA', 'BBB'])
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
+      'Remove all 2 symbols from the watchlist?',
+    )
+  })
 })

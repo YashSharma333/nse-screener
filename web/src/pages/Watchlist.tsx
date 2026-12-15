@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { ApiError } from '@/api/errors'
 import { isValidSymbol, useStock } from '@/api/useStock'
 import { HoverChart } from '@/components/results/HoverChart'
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { formatPrice } from '@/format/money'
 import { formatChange } from '@/format/percent'
 import { useInView } from '@/hooks/useInView'
+import { escapeAttr } from '@/lib/dom'
 import { cn } from '@/lib/utils'
 import { useWatchlist } from '@/store/watchlist'
 
@@ -52,6 +53,17 @@ function Row({
     },
     [],
   )
+  // Escape closes the chart however it was opened (a mouse leaves focus elsewhere).
+  useEffect(() => {
+    if (!hovering) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHovering(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [hovering])
 
   const valid = isValidSymbol(symbol)
   const noData = stock.isError && stock.error instanceof ApiError && stock.error.status === 404
@@ -161,7 +173,9 @@ export default function Watchlist() {
     focusAfter.current = null
     const row =
       target.kind === 'symbol'
-        ? list.current?.querySelector<HTMLElement>(`button[data-symbol="${target.symbol}"]`)
+        ? list.current?.querySelector<HTMLElement>(
+            `button[data-symbol="${escapeAttr(target.symbol)}"]`,
+          )
         : null
     const button = target.kind === 'clear' ? clearButton.current : row
     ;(button ?? heading.current)?.focus()
@@ -179,6 +193,17 @@ export default function Watchlist() {
     watchlist.remove(symbol)
   }
   const count = symbols.length
+  const questionId = useId()
+  // The list the drawer walks: kept as it was when opened, so unstarring the open symbol inside the
+  // drawer does not strand it.
+  const [drawerList, setDrawerList] = useState<string[]>([])
+  function neighbourStillListed(shown: string): string | null {
+    if (symbols.includes(shown)) return null
+    const at = drawerList.indexOf(shown)
+    const after = drawerList.slice(at + 1)
+    const before = drawerList.slice(0, Math.max(at, 0)).reverse()
+    return [...after, ...before].find((s) => symbols.includes(s)) ?? null
+  }
 
   return (
     <div className="grid gap-4">
@@ -205,12 +230,15 @@ export default function Watchlist() {
         <div
           role="alertdialog"
           aria-label="Clear the watchlist"
+          aria-describedby={questionId}
           className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"
           onKeyDown={(e) => {
             if (e.key === 'Escape') closeConfirm(false)
           }}
         >
-          <p>{`Remove all ${String(count)} ${count === 1 ? 'symbol' : 'symbols'} from the watchlist?`}</p>
+          <p
+            id={questionId}
+          >{`Remove all ${String(count)} ${count === 1 ? 'symbol' : 'symbols'} from the watchlist?`}</p>
           <Button
             size="sm"
             onClick={() => {
@@ -246,6 +274,7 @@ export default function Watchlist() {
               symbol={symbol}
               quietFocus={quietFocus}
               onOpen={() => {
+                setDrawerList([...symbols])
                 setOpen(symbol)
               }}
               onRemove={() => {
@@ -258,7 +287,9 @@ export default function Watchlist() {
       <StockDrawer
         symbol={open}
         condition={null}
-        symbols={[...symbols]}
+        symbols={drawerList}
+        listName="list"
+        fallbackFocus={neighbourStillListed}
         onSymbolChange={setOpen}
         onClose={() => {
           quietFocus.current = true

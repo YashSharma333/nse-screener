@@ -18,10 +18,23 @@ vi.mock('lightweight-charts', () => ({
   LineSeries: 'l',
 }))
 
+function renderPage() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Watchlist />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
 beforeEach(() => {
   localStorage.clear()
   __resetForTests()
-  localStorage.setItem('nse.watchlist.v1', JSON.stringify({ version: 1, symbols: ['AAA', 'BBB'] }))
+  localStorage.setItem(
+    'nse.watchlist.v1',
+    JSON.stringify({ version: 1, symbols: ['AAA', 'BBB', 'CCC'] }),
+  )
   vi.stubGlobal(
     'fetch',
     vi.fn(() =>
@@ -73,5 +86,29 @@ describe('Watchlist with the real drawer', () => {
     await new Promise((r) => setTimeout(r, 600))
     expect(screen.queryByRole('img', { name: /Last 63 days close/ })).not.toBeInTheDocument()
     expect(screen.queryByText('Loading chart…')).not.toBeInTheDocument()
+  }, 20000)
+
+  it('unstarring the open symbol does not strand the drawer; Escape lands on a neighbour row', async () => {
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'BBB' }))
+    await screen.findByRole('dialog', { name: 'BBB' })
+    await userEvent.click(await screen.findByRole('button', { name: /On watchlist/ }))
+    await userEvent.keyboard('{ArrowDown}')
+    await screen.findByRole('dialog', { name: 'CCC' })
+    await userEvent.keyboard('{ArrowUp}')
+    await screen.findByRole('dialog', { name: 'BBB' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: 'BBB' })).not.toBeInTheDocument()
+    expect(document.activeElement).toHaveAttribute('data-symbol', 'CCC')
+  }, 20000)
+
+  it('describes the arrow keys as stepping through the list, not the results', async () => {
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'AAA' }))
+    const dialog = await screen.findByRole('dialog', { name: 'AAA' })
+    expect(dialog).toHaveAccessibleDescription(/step through the list/)
   }, 20000)
 })
