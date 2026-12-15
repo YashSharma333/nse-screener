@@ -38,6 +38,12 @@ function toggle(symbol: string): void {
   })
 }
 
+/** Takes a symbol out (does nothing when it is not there; unlike toggle, never adds). */
+function remove(symbol: string): void {
+  const s = normalize(symbol)
+  store.mutate((items) => (items.includes(s) ? { items: items.filter((x) => x !== s) } : null))
+}
+
 /** Empties the watchlist. */
 function clear(): void {
   store.mutate((items) => (items.length === 0 ? null : { items: [] }))
@@ -56,6 +62,7 @@ export function useWatchlist() {
     problem: snap.problem,
     has: (symbol: string) => snap.items.includes(normalize(symbol)),
     toggle,
+    remove,
     clear,
   }
 }

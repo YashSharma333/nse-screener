@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ApiError } from '@/api/errors'
-import { useStock } from '@/api/useStock'
+import { isValidSymbol, useStock } from '@/api/useStock'
 import { HoverChart } from '@/components/results/HoverChart'
 import { StockDrawer } from '@/components/stock/StockDrawer'
 import { Button } from '@/components/ui/button'
@@ -22,10 +22,13 @@ function Row({
   symbol,
   onOpen,
   onRemove,
+  quietFocus,
 }: {
   symbol: string
   onOpen: () => void
   onRemove: () => void
+  /** True just after the drawer closed: focus that comes back to a row is not a request for its chart. */
+  quietFocus: RefObject<boolean>
 }) {
   const { ref, inView } = useInView<HTMLLIElement>()
   // Only rows that have been on screen ask the API (63 days: close and % change).
@@ -50,6 +53,7 @@ function Row({
     [],
   )
 
+  const valid = isValidSymbol(symbol)
   const noData = stock.isError && stock.error instanceof ApiError && stock.error.status === 404
   const close = stock.data?.bars[stock.data.bars.length - 1]?.close ?? null
   const change = formatChange(stock.data?.facts.change_1d ?? null)
@@ -58,10 +62,13 @@ function Row({
       <button
         type="button"
         className="rounded font-medium underline-offset-2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        data-symbol={symbol}
         onClick={onOpen}
         onMouseEnter={start}
         onMouseLeave={stop}
-        onFocus={start}
+        onFocus={() => {
+          if (!quietFocus.current) start()
+        }}
         onBlur={stop}
         onKeyDown={(e) => {
           if (e.key === 'Escape') stop()
@@ -70,10 +77,25 @@ function Row({
         {symbol}
       </button>
       <span className="ml-auto text-sm tabular-nums">
-        {noData ? (
+        {!valid ? (
+          <span className="text-muted-foreground">invalid symbol</span>
+        ) : noData ? (
           <span className="text-muted-foreground">no data</span>
         ) : stock.isError ? (
-          <span className="text-muted-foreground">could not load</span>
+          <>
+            <span className="text-muted-foreground">could not load</span>{' '}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Retry ${symbol}`}
+              onClick={() => {
+                void stock.refetch()
+              }}
+            >
+              Retry
+            </Button>
+          </>
         ) : close === null ? (
           <span className="text-muted-foreground">{stock.data === undefined ? '…' : '—'}</span>
         ) : (
@@ -94,7 +116,7 @@ function Row({
       >
         Remove
       </Button>
-      {hovering && !noData && (
+      {hovering && valid && !noData && (
         <div className="absolute top-full left-3 z-20 rounded-lg border bg-popover p-2 shadow-md">
           <HoverChart symbol={symbol} />
         </div>
@@ -103,17 +125,70 @@ function Row({
   )
 }
 
+type FocusTarget = { kind: 'clear' } | { kind: 'heading' } | { kind: 'symbol'; symbol: string }
+
+/** How long after the drawer closes a row focus counts as "returned", not "asked for". */
+const QUIET_FOCUS_MS = 1000
+
 export default function Watchlist() {
   const watchlist = useWatchlist()
   const [asking, setAsking] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const { symbols } = watchlist
+  const heading = useRef<HTMLHeadingElement>(null)
+  const clearButton = useRef<HTMLButtonElement>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const quietFocus = useRef(false)
+  const quietTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const focusAfter = useRef<FocusTarget | null>(null)
+  useEffect(
+    () => () => {
+      if (quietTimer.current !== null) clearTimeout(quietTimer.current)
+    },
+    [],
+  )
+  // An emptied list closes the confirm (adjusted while rendering, so it cannot come back later).
+  if (asking && symbols.length === 0) setAsking(false)
+
+  // Focus follows what the user just did: into the confirm, back out of it, past a removed row.
+  useEffect(() => {
+    if (asking) cancelButton.current?.focus()
+  }, [asking])
+  useEffect(() => {
+    const target = focusAfter.current
+    if (target === null) return
+    focusAfter.current = null
+    const row =
+      target.kind === 'symbol'
+        ? list.current?.querySelector<HTMLElement>(`button[data-symbol="${target.symbol}"]`)
+        : null
+    const button = target.kind === 'clear' ? clearButton.current : row
+    ;(button ?? heading.current)?.focus()
+  }, [asking, symbols])
+
+  function closeConfirm(clear: boolean) {
+    if (clear) watchlist.clear()
+    focusAfter.current = { kind: clear ? 'heading' : 'clear' }
+    setAsking(false)
+  }
+  function removeRow(symbol: string) {
+    const at = symbols.indexOf(symbol)
+    const next = symbols[at + 1] ?? symbols[at - 1]
+    focusAfter.current = next === undefined ? { kind: 'heading' } : { kind: 'symbol', symbol: next }
+    watchlist.remove(symbol)
+  }
+  const count = symbols.length
+
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Watchlist</h1>
-        {symbols.length > 0 && !asking && (
+        <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
+          Watchlist
+        </h1>
+        {count > 0 && !asking && (
           <Button
+            ref={clearButton}
             variant="outline"
             size="sm"
             onClick={() => {
@@ -124,27 +199,32 @@ export default function Watchlist() {
           </Button>
         )}
       </div>
-      {asking && symbols.length > 0 && (
+      {asking && count > 0 && (
+        // An alertdialog is interactive by its role; the lint rule does not know that.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
         <div
           role="alertdialog"
           aria-label="Clear the watchlist"
           className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') closeConfirm(false)
+          }}
         >
-          <p>{`Remove all ${String(symbols.length)} symbols from the watchlist?`}</p>
+          <p>{`Remove all ${String(count)} ${count === 1 ? 'symbol' : 'symbols'} from the watchlist?`}</p>
           <Button
             size="sm"
             onClick={() => {
-              watchlist.clear()
-              setAsking(false)
+              closeConfirm(true)
             }}
           >
             Yes, clear all
           </Button>
           <Button
+            ref={cancelButton}
             size="sm"
             variant="outline"
             onClick={() => {
-              setAsking(false)
+              closeConfirm(false)
             }}
           >
             Cancel
@@ -156,19 +236,20 @@ export default function Watchlist() {
           {watchlist.problem}
         </p>
       )}
-      {symbols.length === 0 ? (
+      {count === 0 ? (
         <p className="text-sm">Star a stock in its drawer to keep it here.</p>
       ) : (
-        <ul className="rounded-lg border">
+        <ul ref={list} className="rounded-lg border">
           {symbols.map((symbol) => (
             <Row
               key={symbol}
               symbol={symbol}
+              quietFocus={quietFocus}
               onOpen={() => {
                 setOpen(symbol)
               }}
               onRemove={() => {
-                watchlist.toggle(symbol)
+                removeRow(symbol)
               }}
             />
           ))}
@@ -180,6 +261,11 @@ export default function Watchlist() {
         symbols={[...symbols]}
         onSymbolChange={setOpen}
         onClose={() => {
+          quietFocus.current = true
+          if (quietTimer.current !== null) clearTimeout(quietTimer.current)
+          quietTimer.current = setTimeout(() => {
+            quietFocus.current = false
+          }, QUIET_FOCUS_MS)
           setOpen(null)
         }}
       />

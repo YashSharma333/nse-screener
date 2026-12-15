@@ -43,6 +43,8 @@ beforeEach(() => {
     'fetch',
     vi.fn((url: string) => {
       urls.push(url)
+      if (url.includes('/api/stocks/BOOM'))
+        return Promise.resolve(new Response(JSON.stringify({ detail: 'boom' }), { status: 500 }))
       if (url.includes('/api/stocks/GONE'))
         return Promise.resolve(
           new Response(JSON.stringify({ detail: 'Unknown symbol' }), { status: 404 }),
@@ -144,5 +146,66 @@ describe('Watchlist page', () => {
     page()
     expect(await screen.findByRole('button', { name: 'AAA' })).toBeInTheDocument()
     expect(urls).toEqual([])
+  })
+
+  it('moves focus into the Clear all confirm, Escape cancels and focus returns to Clear all', async () => {
+    seed(['AAA', 'BBB'])
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear all' })).toHaveFocus()
+    expect(stored()).toEqual(['AAA', 'BBB'])
+  })
+
+  it('after Yes the list is empty and focus goes to the heading', async () => {
+    seed(['AAA'])
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, clear all' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Watchlist' })).toHaveFocus()
+  })
+
+  it('keeps the confirm count current when the list changes while it is open, and closes it when empty', async () => {
+    seed(['AAA', 'BBB'])
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove AAA' }))
+    expect(screen.getByText('Remove all 1 symbol from the watchlist?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove BBB' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByText('Star a stock in its drawer to keep it here.')).toBeInTheDocument()
+  })
+
+  it('shows "invalid symbol" with Remove and sends no request for it', async () => {
+    seed(['A B'])
+    page()
+    const row = (await screen.findByText('invalid symbol')).closest('li') as HTMLElement
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove A B' }))
+    expect(urls).toEqual([])
+    expect(stored()).toEqual([])
+  })
+
+  it('a server error shows "could not load" with a Retry that asks again', async () => {
+    seed(['BOOM'])
+    page()
+    expect(
+      await screen.findByText('could not load', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument()
+    const before = urls.length
+    await userEvent.click(screen.getByRole('button', { name: 'Retry BOOM' }))
+    await vi.waitFor(() => {
+      expect(urls.length).toBeGreaterThan(before)
+    })
+  }, 20000)
+
+  it('removing a row moves focus to the next row, or to the heading when none is left', async () => {
+    seed(['AAA', 'BBB'])
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove AAA' }))
+    expect(screen.getByRole('button', { name: 'BBB' })).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove BBB' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Watchlist' })).toHaveFocus()
   })
 })
