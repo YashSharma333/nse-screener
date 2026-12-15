@@ -42,8 +42,10 @@ export function checkBundle(distDir, budget) {
       )
     }
   }
-  // A static import in the main chunk (`from"./lightweight-charts...js"`) loads it at start-up too.
-  if (new RegExp(`from\\s*["']\\./${prefix}[^"']*["']`).test(mainText.toString('utf8'))) {
+  // A static import in the main chunk (`from"./lightweight-charts...js"` or `import"./..."`) loads it at start-up too.
+  if (
+    new RegExp(`(?:from|import)\\s*["']\\./${prefix}[^"']*["']`).test(mainText.toString('utf8'))
+  ) {
     problems.push(
       `The main chunk imports ${prefix} statically, so it is loaded with the dashboard.`,
     )
@@ -55,7 +57,8 @@ export function checkBundle(distDir, budget) {
 if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const budget = JSON.parse(readFileSync(join(root, 'bundle-budget.json'), 'utf8'))
-  const result = checkBundle(join(root, 'dist'), budget)
+  // Optional first argument: another dist folder (used by the tests); default is web/dist.
+  const result = checkBundle(process.argv[2] ?? join(root, 'dist'), budget)
   if (result.ok) {
     console.log(
       `Bundle OK: main chunk ${result.mainGzipKb.toFixed(1)} kB gzipped (limit ${String(budget.maxMainGzipKb)} kB), ${budget.lazyChunkPrefix} loads on demand.`,

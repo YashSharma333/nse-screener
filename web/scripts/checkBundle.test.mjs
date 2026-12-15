@@ -85,10 +85,24 @@ describe('checkBundle', () => {
     expect(r.problems.join(' ')).toMatch(/No file in assets starts with lightweight-charts/)
   })
 
-  it('still runs when started through a symlink to the script', () => {
+  it('fails on a side-effect static import of the charts chunk too', () => {
+    const r = checkBundle(
+      dist({ main: 'x', mainImports: 'import"./lightweight-charts.production-xyz.js";' }),
+      budget,
+    )
+    expect(r.ok).toBe(false)
+    expect(r.problems.join(' ')).toMatch(/imports lightweight-charts statically/)
+  })
+
+  it('prints the OK line when started through a symlink, for the dist it is given', () => {
     const link = join(temp(), 'check.mjs')
     symlinkSync(join(dirname(fileURLToPath(import.meta.url)), 'checkBundle.mjs'), link)
-    const r = spawnSync(process.execPath, [link], { encoding: 'utf8' })
-    expect(r.stdout + r.stderr).toMatch(/Bundle/)
+    const r = spawnSync(process.execPath, [link, dist({ main: 'x'.repeat(1000) })], {
+      encoding: 'utf8',
+    })
+    expect(r.status).toBe(0)
+    expect(r.stdout).toMatch(
+      /^Bundle OK: main chunk 0\.\d kB gzipped \(limit 250 kB\), lightweight-charts loads on demand\.\n$/,
+    )
   })
 })
