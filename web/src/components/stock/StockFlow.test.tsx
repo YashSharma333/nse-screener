@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -137,4 +137,23 @@ describe('drawer with the real results table', () => {
     })
     expect(document.activeElement).toHaveAttribute('data-symbol', 'SYM2501')
   }, 30000)
+
+  it('focus returned to the row after Escape does not open its hover chart', async () => {
+    render(<Host start={null} />)
+    const button = screen.getByRole('button', { name: 'SYM1' })
+    // click without moving the pointer or focus, so nothing but the focus return can start a hover
+    fireEvent.click(button)
+    await screen.findByRole('dialog', { name: 'SYM1' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(document.activeElement).toHaveAttribute('data-symbol', 'SYM1')
+    await new Promise((r) => setTimeout(r, 600))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    const asked = (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) =>
+      String(c[0]),
+    )
+    expect(asked.filter((u) => u.includes('days=63'))).toEqual([])
+  }, 20000)
 })

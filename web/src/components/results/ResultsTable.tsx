@@ -33,7 +33,7 @@ export interface ResultsTableProps {
   search: string
   /** Content of the hover popover for a symbol; default is the 63-day chart. */
   hoverSlot?: (symbol: string) => ReactNode
-  /** The symbol open in the stock drawer: its row is scrolled into view and kept mounted, so focus can return to it. */
+  /** The symbol open in the stock drawer: its row is scrolled into view when it changes (that also keeps it mounted), and focus returned to a row after the drawer closes does not open its hover chart. */
   activeSymbol?: string | null
 }
 
@@ -41,6 +41,8 @@ export interface ResultsTableProps {
 const ROW_HEIGHT = 40
 const OVERSCAN = 6
 const HOVER_DELAY_MS = 300
+/** After the drawer closes, a row focus within this time is the focus coming back, not a hover request. */
+const QUIET_FOCUS_MS = 1000
 /** Chart width plus the popover's padding and border; used to keep it inside the viewport. */
 const POPOVER_WIDTH = CHART_WIDTH + 20
 const POPOVER_MARGIN = 10
@@ -183,6 +185,23 @@ export function ResultsTable({
     }
   }, [open, tipId, endHover])
 
+  // Focus that comes back to a row when the drawer closes is not a request for its chart.
+  const quietFocus = useRef(false)
+  const previousActive = useRef(activeSymbol)
+  useEffect(() => {
+    if (previousActive.current !== null && activeSymbol === null) {
+      quietFocus.current = true
+      const timer = setTimeout(() => {
+        quietFocus.current = false
+      }, QUIET_FOCUS_MS)
+      previousActive.current = activeSymbol
+      return () => {
+        clearTimeout(timer)
+      }
+    }
+    previousActive.current = activeSymbol
+  }, [activeSymbol])
+
   const columns = useMemo(() => {
     const value = valueColumns.map((id) =>
       helper.accessor((r) => r.values[id] ?? null, {
@@ -206,7 +225,7 @@ export function ResultsTable({
             }}
             onMouseLeave={endHover}
             onFocus={(e) => {
-              startHover(c.getValue(), e.currentTarget)
+              if (!quietFocus.current) startHover(c.getValue(), e.currentTarget)
             }}
             onBlur={endHover}
             onKeyDown={(e) => {
