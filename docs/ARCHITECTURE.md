@@ -285,6 +285,19 @@ router (`createBrowserRouter`) because the leave guard uses `useBlocker`; `Leave
 `UNSAFE_DataRouterContext` only to skip the blocker under a plain router (tests). Clipboard, JSON and
 import text are untrusted: parsed with `parseTree` (strict, unknown keys refused) and never shown.
 
+Stock drawer and watchlist: a results row opens `StockDrawer` (shadcn Sheet; the open symbol is Screener state, not in the URL);
+`/stock/:symbol` renders the same `StockBody` as a page (no "why it matched", which needs a scan). `useStock`
+asks `GET /api/stocks/{symbol}?days=N` (symbol sent as the API expects it, 4xx not retried, the chart of the
+previous range stays while another range loads); "All" is 2,600 bars, the API maximum. `useExplain` posts the
+tree and symbol to `POST /api/explain`. Chart data shapers (`chartData`) drop out-of-order and duplicate
+dates; `lightweight-charts` is a separate lazy chunk and re-themes with `applyOptions`. The Watchlist page
+creates a `useStock(symbol, 63)` per row only once the row is in view (`useInView`; without
+IntersectionObserver every row counts as in view).
+
+Bundle budget: `web/bundle-budget.json` holds the limit (main chunk 250 kB gzipped, about 154 kB now) and the
+name of the lazy charts chunk; `scripts/checkBundle.mjs` reads the real `web/dist` and fails when the main
+chunk is over the limit or the charts code has moved into it. CI runs it after Build.
+
 End-to-end test: `web/e2e/scan.spec.ts` (Playwright) answers every `/api` call from `web/e2e/fixtures/`,
 which `scripts/record_e2e_fixtures.py` writes from the real FastAPI app over the API tests' fake cache
 (deterministic: sorted keys, rounded floats, fixed `seconds` and "today"). `tests/test_e2e_fixtures.py`
