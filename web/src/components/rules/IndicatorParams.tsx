@@ -110,13 +110,14 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
   }
   return (
     <>
-      <DayEditor node={node} side={side} onChange={onChange} />{' '}
       {/* the call wraps only between units: [NAME(] [item,] [item,] [item)]; each unit never breaks inside itself */}
       <span
         data-testid="indicator-call"
         className="inline-flex max-w-full flex-wrap items-center gap-x-0.5"
       >
         <span data-testid="call-unit" className="inline-flex items-center whitespace-nowrap">
+          {/* the day word is part of the first unit, so it can never sit alone on a line */}
+          <DayEditor node={node} side={side} onChange={onChange} />{' '}
           <WordMenu
             label={`${side} indicator`}
             value={node.name}

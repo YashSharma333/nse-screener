@@ -214,16 +214,52 @@ describe('RuleLine', () => {
       })
       expect(text()).toMatch(/^Daily MACD\(Close, 12, 26, 9, Line\)/)
     })
-    it('wraps the call between unbreakable units, with the day word outside it', () => {
-      // jsdom cannot measure layout, so this only pins the classes
+    it('wraps the call between unbreakable units; the day word is inside the first one', () => {
+      // jsdom cannot measure layout, so this only pins the classes and structure
       setup()
       const [call] = screen.getAllByTestId('indicator-call')
       expect(call).toHaveClass('flex-wrap', 'max-w-full')
       expect(call).not.toHaveClass('overflow-x-auto')
       const units = within(call as HTMLElement).getAllByTestId('call-unit')
-      expect(units.map((u) => u.textContent)).toEqual(['EMA(', 'Close, ', '20)'])
+      expect(units.map((u) => u.textContent)).toEqual(['Daily EMA(', 'Close, ', '20)'])
       for (const u of units) expect(u).toHaveClass('whitespace-nowrap')
-      expect(call?.textContent).toBe('EMA(Close, 20)')
+      const day = within(call as HTMLElement).getByRole('button', { name: /^Left days ago/ })
+      expect(day.closest('[data-testid="call-unit"]')).toBe(units[0])
+      expect(
+        within(units[0] as HTMLElement).getByRole('button', { name: /^Left indicator/ }),
+      ).toBeInTheDocument()
+      expect(call?.textContent).toBe('Daily EMA(Close, 20)')
+    })
+    it('keeps the day word, the field and the switch in one nowrap unit for a price', () => {
+      setup({ type: 'compare', op: '>', left: { type: 'field', name: 'close' }, right: num })
+      const unit = screen.getByRole('button', { name: /^Left days ago/ }).parentElement
+      expect(unit).toHaveAttribute('data-testid', 'field-unit')
+      expect(unit).toHaveClass('whitespace-nowrap')
+      expect(
+        within(unit as HTMLElement).getByRole('button', { name: /^Left field/ }),
+      ).toBeInTheDocument()
+      expect(
+        within(unit as HTMLElement).getByRole('button', { name: /^Left: switch to/ }),
+      ).toBeInTheDocument()
+      expect(unit?.textContent).toMatch(/^Daily\s*Close$/)
+    })
+    it('keeps day + index together and the switch with the index field', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: { type: 'index', index: 'NIFTY 50', name: 'close' },
+        right: num,
+      })
+      const first = screen.getByRole('button', { name: /^Left days ago/ }).parentElement
+      expect(first).toHaveClass('whitespace-nowrap')
+      expect(
+        within(first as HTMLElement).getByRole('button', { name: /^Left index:/ }),
+      ).toBeInTheDocument()
+      const second = screen.getByRole('button', { name: /^Left index field/ }).parentElement
+      expect(second).toHaveClass('whitespace-nowrap')
+      expect(
+        within(second as HTMLElement).getByRole('button', { name: /^Left: switch to/ }),
+      ).toBeInTheDocument()
     })
     it('keeps the old accessible names', () => {
       setup({

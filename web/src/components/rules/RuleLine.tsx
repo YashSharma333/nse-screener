@@ -38,10 +38,13 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
     case 'field':
     case 'index':
       return (
-        <>
-          <FieldMenu catalog={catalog} node={node} side={side} onChange={onChange} />
-          <SourceSwitch catalog={catalog} node={node} side={side} onChange={onChange} />
-        </>
+        <FieldMenu
+          catalog={catalog}
+          node={node}
+          side={side}
+          onChange={onChange}
+          after={<SourceSwitch catalog={catalog} node={node} side={side} onChange={onChange} />}
+        />
       )
     case 'indicator':
       return <IndicatorParams catalog={catalog} node={node} side={side} onChange={onChange} />
