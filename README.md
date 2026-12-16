@@ -6,7 +6,7 @@
 An end-of-day stock scanner, strategy engine and (later) backtester for the **National Stock
 Exchange of India**. It downloads NSE's official daily files, keeps ten years of raw prices in
 MySQL, computes split- and bonus-adjusted prices from NSE's official corporate actions, caches
-indicators in a Parquet file and scans them on a read-only Streamlit page. Scans are your own
+indicators in a Parquet file and scans them through a read-only API and a web app. Scans are your own
 **conditions** (prices, indicators with any numbers, index prices, math, comparisons, groups);
 there are no prebuilt screeners. Long-only, delivery, no F&O.
 
@@ -24,7 +24,7 @@ NSE files -> src/ingestion -> MySQL -> adjusted prices (computed, never stored)
 | `src/db/` | Tables (`models.py`), sessions, the dialect-agnostic upsert, the indicator-cache build (`data_service.py`). |
 | `src/computation/` | Indicators (one plain function each, any numbers) and the cache reader. |
 | `src/conditions/`, `src/strategies/` | Condition trees (true or false per stock per day) and trading plans built on them. |
-| `ui/` | The Streamlit scanner page; the UI only reads the cache. |
+| `api/`, `web/` | The read-only JSON API and the React web app; they only read the cache. |
 | `scripts/` | Read-only checks (`data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`), the backup script and one-time tools. |
 | `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
 
@@ -58,7 +58,7 @@ password in the unattended nightly run cannot change or drop tables.
 | User | Rights on `nse_screener` | Used by | `.env` settings |
 |---|---|---|---|
 | `nse_admin` | ALL (tables, indexes, ALTER, DROP) | `alembic upgrade head` / `downgrade` | `MYSQL_ADMIN_USER`, `MYSQL_ADMIN_PASSWORD` |
-| `nse_app` | SELECT, INSERT, UPDATE, DELETE | `run_pipeline.py`, `scripts/run_app.sh`, `scripts/nightly_update.sh` | `MYSQL_USER`, `MYSQL_PASSWORD` |
+| `nse_app` | SELECT, INSERT, UPDATE, DELETE | `run_pipeline.py`, `scripts/nightly_update.sh` | `MYSQL_USER`, `MYSQL_PASSWORD` |
 | `nse_readonly` | SELECT | `scripts/backup_db.sh`, the `mysql` MCP server | `MYSQL_READONLY_USER`, `MYSQL_READONLY_PASSWORD` |
 | `nse_agent` | SELECT, INSERT, UPDATE, DELETE | the `mysql_write` MCP server | `MYSQL_AGENT_USER`, `MYSQL_AGENT_PASSWORD` |
 
@@ -92,18 +92,15 @@ python run_pipeline.py --update
 ## Daily use
 
 ```bash
-scripts/run_app.sh
+python run_pipeline.py --update
 ```
 
-It runs the daily update (`python run_pipeline.py --update`: 8 steps, stops at the first failure)
-and then opens the scanner page at http://localhost:8501. `streamlit run ui/Dashboard.py` opens the
-page without updating. Pick a saved condition (the entry condition of each strategy in
-`strategies/library/`) or paste a condition tree as JSON, tick the parts to use, choose the series
-and a minimum market cap, and press **Run scan**: the page lists the stocks that match on the newest
-day; select one for its latest values and which parts it passed. The page never writes data, never
-opens MySQL and reads nothing from the cache until a scan runs. A scan that takes longer than
-`SCAN_TIME_LIMIT_SECONDS` (120 s, in `config/settings.py`) is stopped with a message asking for a
-simpler condition.
+It runs the daily update (8 steps, stops at the first failure). Scans run in the web app, which
+talks to the read-only API (`uvicorn api.main:app --host 127.0.0.1 --port 8000`; the web app is
+in `web/`, `npm run dev` there). Pick a saved scan or build rules, and press **Run**: the app lists the stocks that
+match on the newest day. The API never writes data, never opens MySQL and reads nothing from the
+cache until a scan runs. A scan that takes longer than `SCAN_TIME_LIMIT_SECONDS` (120 s, in
+`config/settings.py`) is stopped with a message asking for a simpler condition.
 
 On a server, `scripts/nightly_update.sh` runs the update and then `--data-health`, and exits with the
 failed step's code. It pings `HEALTHCHECK_URL` (healthchecks.io) when all passed, and on a failure
@@ -127,7 +124,6 @@ mkdir -p data/processed
 for f in indicators.parquet indicators.meta.json benchmarks.parquet; do
   ssh <server> "sudo cat /home/nse/nse-screener/data/processed/$f" > "data/processed/$f"
 done
-streamlit run ui/Dashboard.py
 uvicorn api.main:app --host 127.0.0.1 --port 8000   # the read-only API; docs at http://localhost:8000/api/docs
 ```
 

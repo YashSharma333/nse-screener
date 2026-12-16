@@ -1,4 +1,4 @@
-"""The time limit of one scan, shared by the Streamlit page and the API (no UI imports)."""
+"""The time limit of one scan, used by the API (no UI imports)."""
 
 from __future__ import annotations
 

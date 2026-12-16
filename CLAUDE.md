@@ -17,8 +17,7 @@ pytest tests/test_adjust.py::test_name --no-cov              # one test (--no-co
 pytest -m mysql                                              # MySQL-only test; needs a live MySQL (CI runs it)
 ruff check . && ruff format --check .                        # ruff is pinned to 0.17.3 (CI and pre-commit)
 alembic upgrade head                                         # schema; heads must stay chained in migrations/versions/
-scripts/run_app.sh                                           # daily update, then the scanner page
-streamlit run ui/Dashboard.py                                # scanner page only, no update
+python run_pipeline.py --update                              # the daily update (8 steps, stops at the first failure)
 uvicorn api.main:app --host 127.0.0.1 --port 8000            # read-only API; docs at /api/docs
 python -m src.strategies.cli list|validate <json>|signals <json>
 bash scripts/backup_db.sh                                    # compressed mysqldump to ~/nse-backups (keeps 5)

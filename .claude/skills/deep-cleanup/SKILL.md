@@ -53,9 +53,9 @@ we keep.
            print("TEST-ONLY" if re.search(rf"\b{name}\b", tests) else "DEAD", name, where)
    ```
 
-3. **Grep before you delete:** `grep -rn "name" src ui scripts run_pipeline.py docs README.md`.
-   The scan misses names used through `getattr`, string keys, JSON files or Streamlit pages,
-   and it counts a name that appears only in a comment. Check the hits by hand.
+3. **Grep before you delete:** `grep -rn "name" src api scripts run_pipeline.py docs README.md`.
+   The scan misses names used through `getattr`, string keys, or JSON files.
+   Also it counts a name that appears only in a comment. Check the hits by hand.
 4. **Coverage:** lines that `pytest --cov-report=term-missing` says never run are
    candidates, not proof.
 5. **Pre-audit surprises happen:** a "dead" function can have one caller (for example a

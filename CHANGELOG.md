@@ -7,6 +7,9 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
 
+### Removed
+- Streamlit: the old scanner page (`ui/`, `scripts/run_app.sh`, `.streamlit/`, the `nse-dashboard` unit and the `/classic/` route in the nginx example) and the `streamlit` and `plotly` pins. The web app and the API replace it ([decision 37](docs/DECISIONS.md)). On the server: [deploy/README.md](deploy/README.md#streamlit-is-removed).
+
 ### Changed
 - web: rules read day first and indicators like calls: `Daily Close  Greater than  Daily SMA(Close, 50)` instead of `Close today Greater than SMA Close 50 today`. `days_ago` 0 or missing shows `Daily`, any other number shows `N day ago` (always "day ago", the owner's wording; the grey sentence and the read-only math/window text still say "N days ago"). The day word, the indicator name, its `(` and the first part stay together on a phone, a long call wraps between its parts (never scrolls), and the price/index switch stays with its field word. Nothing sent to the API or saved changes.
 - web: phone layout (below 640 px): word buttons, the switch and the row action buttons are 40 px tall; long read-only text wraps; the Screener results are cards (symbol, series, close, signed % change, market cap; first 100 with Show more; a Sort by select with Default order and a direction toggle; `Columns` hidden; Download CSV kept) instead of the wide table. Cards share the table's rows, sort and filters; tapping one opens the stock drawer. Not measured on a real phone.

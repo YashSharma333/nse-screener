@@ -1,5 +1,4 @@
-# nginx in front of the whole site: the React app (static files), the API and the old Streamlit
-# page. A template: replace example.com and the certificate paths, save as
+# nginx in front of the whole site: the React app (static files) and the API. A template: replace example.com and the certificate paths, save as
 # /etc/nginx/sites-available/<name>, link it into sites-enabled, then:
 #   sudo nginx -t && sudo systemctl reload nginx
 #
@@ -7,17 +6,16 @@
 # docs/superpowers/plans/2026-12-16-deploy.md):
 #   1. API running and checked on 127.0.0.1:8000 (phase 2), not public yet.
 #   2. Create the login file /etc/nginx/.htpasswd-nse (never in the repository).
-#   3. Install the built app with scripts/deploy_web.sh, move Streamlit to /classic/
-#      (nse-dashboard.service gets --server.baseUrlPath classic), then use this file.
-# A browser asks for the login once and sends it again by itself, including for the API calls
-# and Streamlit's WebSocket. Everything is behind it except /robots.txt.
+#   3. Install the built app with scripts/deploy_web.sh, then use this file.
+# A browser asks for the login once and sends it again by itself, including for the API calls.
+# Everything is behind it except /robots.txt.
 #
 # Compression lives in /etc/nginx/nginx.conf (http block). Ubuntu ships these lines commented out;
 # turn them on, or the page's main script travels as 443 KB instead of 136 KB:
 #
 #     gzip on;
 #     gzip_vary on;
-#     gzip_proxied any;          # Streamlit's files arrive through proxy_pass
+#     gzip_proxied any;
 #     gzip_comp_level 5;
 #     gzip_types text/plain text/css application/json application/javascript text/javascript image/svg+xml;
 
@@ -90,27 +88,6 @@ server {
                 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
                 proxy_set_header X-Forwarded-Proto $scheme;
                 proxy_read_timeout 150;
-        }
-
-        # "/classic" without the slash must not fall into the app's routes. This redirect runs
-        # before auth_basic on purpose: nginx answers `return` in the rewrite phase, before the
-        # login check, and the answer holds nothing but a path the visitor already typed.
-        location = /classic {
-                return 301 /classic/;
-        }
-
-        # The old Streamlit page (started with --server.baseUrlPath classic).
-        location /classic/ {
-                proxy_pass http://127.0.0.1:8501;
-                proxy_http_version 1.1;
-                proxy_set_header Host $host;
-                proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-                proxy_set_header X-Forwarded-Proto $scheme;
-                # WebSocket: Streamlit keeps one open per browser tab.
-                proxy_set_header Upgrade $http_upgrade;
-                proxy_set_header Connection "upgrade";
-                proxy_read_timeout 86400;
         }
 
         # The React app: the folder scripts/deploy_web.sh points "current" at.
