@@ -266,7 +266,7 @@ server features are off in static export; chosen first for marketability, droppe
 ## 27. Dashboard reachable through a public tunnel
 
 **Context.** The dashboard should open from any device without a VPN.
-**Decision.** A public HTTPS tunnel on the server in front of the web app, with no login; the SSH
+**Decision.** A public HTTPS tunnel on the server in front of the web app, with no login (superseded in part by [decision 35](#35-the-api-and-the-web-app-run-next-to-streamlit-behind-one-nginx-login): one nginx login); the SSH
 tunnel stays the fallback. Accepted risk: the data is market data and the app is read-only.
 **Consequences.** Anything that can be expensive (a scan) runs one at a time with a time limit. The
 web app no longer stops during the nightly job: both run together under memory limits
@@ -373,3 +373,9 @@ are read-only text, no UI to set a group label, a scan whose top part is a singl
 can build but the engine refuses (for example "at least two" with one rule) come back as check errors
 shown under the rule and block Run.
 
+
+## 35. The API and the web app run next to Streamlit behind one nginx login
+
+**Context.** Decision 27 accepted a public tunnel with no login. The API (decision 26) can run a scan of up to 120 s, so open access is no longer acceptable, and the owner asked for a login (16 Dec 2026). The server has 1 GB of RAM (decision 32).
+**Decision.** (1) One HTTP Basic login in nginx, over HTTPS, at `server` level: it covers the web app, `/api/` and Streamlit together, needs no change in Python or React, and works with `fetch` and Streamlit's WebSocket. The password file (`/etc/nginx/.htpasswd-nse`, bcrypt) is created by the owner on the server and never enters the repository, CI or an agent session. Only `/robots.txt` is open. An app-level login (sessions, a login page) is left for later, if one shared login stops being enough. (2) `nse-api.service` (uvicorn, one worker, `127.0.0.1:8000`, user `nse`) has exactly the memory limits of `nse-dashboard` (decision 32), checked by a test. (3) nginx serves `web/dist` from `/srv/nse-web/current` (a symlink to a release folder installed by `scripts/deploy_web.sh`; the last 3 releases are kept, rollback re-points the symlink), proxies `/api/` with a 150 s read timeout (above the 120 s scan limit), rate-limits `/api/scan` and `/api/explain` to 1 request/s, and keeps `index.html` uncached and hashed assets immutable. (4) Streamlit moves to `/classic/` (`--server.baseUrlPath classic`) on the same host until it is removed. (5) The built app reaches the server as the `web-dist` CI artifact (no Node on the server).
+**Consequences.** Decision 27's "no login" is superseded; the SSH tunnel stays the fallback. `deploy/` holds the unit, the nginx example, the scripts and the steps; nothing is deployed by this decision. Each server phase of `docs/superpowers/plans/2026-12-16-deploy.md` still needs the owner's go-ahead. The API's real memory on the production cache is not yet measured (Phase 2).
