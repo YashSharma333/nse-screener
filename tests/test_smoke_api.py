@@ -245,8 +245,19 @@ def good(path: str) -> bytes:
     return json.dumps({"/api/health": {"ok": True}}.get(path, {})).encode()
 
 
-def scripted(answers: dict[str, bytes]) -> smoke_api.Transport:
-    """A transport that answers 200 with the given bodies, or {} for a path that is not listed."""
+def scripted(**answers: bytes) -> smoke_api.Transport:
+    """A transport whose defaults are a healthy API; ``answers`` replaces one body by key.
+
+    Keys are the path with "/" and "-" written as "_": ``api_health``, ``api_scans``...
+    """
+    good = {
+        "/api/health": b'{"ok": true}',
+        "/api/meta": b"{}",
+        "/api/scans": b'[{"id": "x", "condition": {"type": "group"}}]',
+        "/api/catalog": b"{}",
+        "/api/conditions/check": b'{"ok": true}',
+    }
+    good.update({"/" + key.replace("_", "/"): value for key, value in answers.items()})
 
     def transport(
         method: str, url: str, headers: dict[str, str], body: bytes | None
@@ -254,24 +265,40 @@ def scripted(answers: dict[str, bytes]) -> smoke_api.Transport:
         path = "/" + url.split("/", 3)[3]
         if path.endswith("NOSUCHSTOCKZZ"):
             return 404, {}, b"{}"
-        return 200, {}, answers.get(path, b"{}")
+        return 200, {}, good.get(path, b"{}")
 
     return transport
 
 
-def test_odd_shapes_are_recorded_failures_not_tracebacks(capsys) -> None:
-    for answers in (
-        {"/api/scans": b'{"a": 1}'},  # not a list
-        {"/api/scans": b"[1]"},  # a scan that is not an object
-        {"/api/scans": b'[{"id": "x"}]'},  # no condition
-        {"/api/scans": b"[]"},  # empty library
-        {"/api/health": b"[]"},  # not an object
-        {"/api/meta": b"[]"},
-        {"/api/catalog": b'"text"'},
-        {"/api/health": b"not json"},
-    ):
-        assert run(["http://x.test"], {}, scripted(answers)) == 1, answers
-    assert "Traceback" not in capsys.readouterr().err
+def test_the_scripted_defaults_are_a_healthy_api(capsys) -> None:
+    assert run(["http://x.test"], {}, scripted()) == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ({"api_health": b"[]"}, "GET /api/health: expected a JSON dict, got list"),
+        ({"api_meta": b"[]"}, "GET /api/meta: expected a JSON dict, got list"),
+        ({"api_catalog": b'"text"'}, "GET /api/catalog: expected a JSON dict, got str"),
+        ({"api_scans": b'{"a": 1}'}, "GET /api/scans: expected a JSON list, got dict"),
+        ({"api_scans": b"[1]"}, "GET /api/scans: the first scan has no condition"),
+        ({"api_scans": b'[{"id": "x"}]'}, "GET /api/scans: the first scan has no condition"),
+        ({"api_scans": b"[]"}, "GET /api/scans: the strategy library is empty"),
+        ({"api_health": b"not json"}, "GET /api/health: the body is not JSON"),
+        (
+            {"api_conditions_check": b'{"ok": false}'},
+            "POST /api/conditions/check: the library condition is not ok",
+        ),
+    ],
+)
+def test_odd_shapes_are_recorded_failures_not_tracebacks(
+    capsys, answers: dict[str, bytes], message: str
+) -> None:
+    assert run(["http://x.test"], {}, scripted(**answers)) == 1
+    err = capsys.readouterr().err
+    assert "Traceback" not in err
+    assert "1 problem(s)" in err  # exactly this one, nothing else broke
+    assert f"  {message}" in err
 
 
 def test_a_call_that_raises_is_a_recorded_failure(capsys) -> None:
@@ -289,6 +316,22 @@ def test_a_call_that_raises_is_a_recorded_failure(capsys) -> None:
 class Recorder:
     def __init__(self) -> None:
         self.requests: list[tuple[str, str | None]] = []  # (path, Authorization header)
+
+
+@pytest.fixture(autouse=True)
+def no_proxy_for_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A proxy set in the developer's shell must not stand between the tests and 127.0.0.1."""
+    for name in (
+        "http_proxy",
+        "https_proxy",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
 
 
 @pytest.fixture
@@ -383,3 +426,28 @@ def test_real_transport_timeout_is_a_failure_line(serve, monkeypatch: pytest.Mon
     smoke.call(smoke_api.Call("health", "GET", "/api/health"))
     assert len(smoke.failures) == 1 and "got 0, wanted 200" in smoke.failures[0]
     assert "timed out" in smoke.failures[0].lower() or "Timeout" in smoke.failures[0]
+
+
+def test_real_transport_ignores_a_proxy_for_loopback(
+    serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("no_proxy")
+    monkeypatch.delenv("NO_PROXY")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")  # nothing listens there
+    base, recorder = serve(lambda h, _: reply(h, 200, b"{}"))
+    smoke = smoke_api.Smoke(base, None, out=lambda _: None)
+    smoke.call(smoke_api.Call("health", "GET", "/api/health"))
+    assert smoke.failures == []
+    assert len(recorder.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "base", ["http://host:abc", "http://127.0.0.1:99999", "http://", "https://:80"]
+)
+def test_a_bad_address_exits_2_before_any_call(client, base: str, capsys) -> None:
+    gateway = Gateway(client)
+    with pytest.raises(SystemExit) as stop:
+        run([base], {}, gateway)
+    assert stop.value.code == 2
+    assert gateway.log == []
+    assert "Traceback" not in capsys.readouterr().err

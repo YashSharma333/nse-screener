@@ -54,7 +54,10 @@ def urllib_transport(
     method: str, url: str, headers: dict[str, str], body: bytes | None
 ) -> tuple[int, dict[str, str], bytes]:
     """One HTTP call with urllib; an error status is a normal answer here, not an exception."""
-    opener = urllib.request.build_opener(_NoRedirect)
+    handlers: list[Any] = [_NoRedirect]
+    if is_loopback_host(urllib.parse.urlsplit(url).hostname):
+        handlers.append(urllib.request.ProxyHandler({}))  # a proxy must not see local calls
+    opener = urllib.request.build_opener(*handlers)
     request = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
         with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
@@ -242,13 +245,18 @@ def main(
     args = parser.parse_args(argv)
     if not args.base_url.startswith(("http://", "https://")):
         parser.error("BASE_URL must start with http:// or https://")
+    try:
+        parts = urllib.parse.urlsplit(args.base_url)
+        parts.port  # noqa: B018  (reading it raises ValueError for a bad or out-of-range port)
+    except (ValueError, OverflowError):
+        parser.error("BASE_URL is not a valid address (check the host and port)")
+    if not parts.hostname:
+        parser.error("BASE_URL has no host name")
     credentials = (env if env is not None else os.environ).get("NSE_BASIC_AUTH") or None
     if credentials is not None and ":" not in credentials:
         parser.error("NSE_BASIC_AUTH must look like user:password (the value is not shown)")
-    if credentials is not None:
-        parts = urllib.parse.urlsplit(args.base_url)
-        if parts.scheme != "https" and not is_loopback_host(parts.hostname):
-            parser.error("with NSE_BASIC_AUTH set, BASE_URL must be https:// or on this machine")
+    if credentials is not None and parts.scheme != "https" and not is_loopback_host(parts.hostname):
+        parser.error("with NSE_BASIC_AUTH set, BASE_URL must be https:// or on this machine")
 
     smoke = Smoke(args.base_url, credentials, transport, sleep)
     run_smoke(smoke, args.symbol.strip().upper())

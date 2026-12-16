@@ -92,7 +92,9 @@ server {
                 proxy_read_timeout 150;
         }
 
-        # "/classic" without the slash must not fall into the app's routes.
+        # "/classic" without the slash must not fall into the app's routes. This redirect runs
+        # before auth_basic on purpose: nginx answers `return` in the rewrite phase, before the
+        # login check, and the answer holds nothing but a path the visitor already typed.
         location = /classic {
                 return 301 /classic/;
         }

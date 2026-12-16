@@ -67,8 +67,10 @@ trap cleanup EXIT
 # Find the folder that holds index.html: the input itself, or the unpacked zip.
 DEFAULT_NAME=""
 if [[ -d "$SRC" ]]; then
-    DEFAULT_NAME="$(basename "$(cd "$SRC" && pwd)")"
-    DIST="$SRC"
+    # Follow a symlinked input folder (for example "latest") to the real one, and name the
+    # release after the real folder. Links inside it are refused below.
+    DIST="$(realpath "$SRC")"
+    DEFAULT_NAME="$(basename "$DIST")"
 elif [[ "${SRC,,}" == *.zip ]]; then
     DEFAULT_NAME="$(basename "$SRC")"
     DEFAULT_NAME="${DEFAULT_NAME%.[zZ][iI][pP]}"
@@ -118,6 +120,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     exit 0
 fi
 
+command -v flock > /dev/null 2>&1 || die "flock is required (package util-linux)"
 mkdir -p "$ROOT/releases"
 # One deploy at a time (the lock goes away with the process).
 exec 9> "$ROOT/.lock"

@@ -119,9 +119,13 @@ sudo bash scripts/deploy_web.sh /tmp/web-dist
 
 The script refuses a folder without `index.html` or `assets/`, installs it as a new release,
 switches `current` in one atomic step (no nginx reload) and keeps the newest 3 releases. It prints
-the previous release and the one-line rollback command: paste that line to go back. It refuses a
-symlink anywhere in the input and a second deploy at the same time, and it never prunes the live or
-the previous release. Name a release with `--name` (for example a short commit id you read from the
+the previous release and the one-line rollback command: paste that line to go back.
+
+It refuses a symlink inside the input (a symlinked input folder itself is followed to the real one)
+and a second deploy at the same time, and it never prunes the live or the previous release. It
+needs `flock` (package `util-linux`).
+
+Name a release with `--name` (for example a short commit id you read from the
 workflow run: `sudo bash scripts/deploy_web.sh --name 1a2b3c4 /tmp/web-dist`); the default is the
 folder or zip name. Set `NSE_WEB_ROOT` to use another folder than `/srv/nse-web`.
 

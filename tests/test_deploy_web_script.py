@@ -314,3 +314,63 @@ def test_a_failed_copy_leaves_no_staging_folder(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert not (web / "current").exists()
     assert [p.name for p in (web / "releases").iterdir()] == []
+
+
+def test_a_symlinked_input_folder_is_followed_to_the_real_one(tmp_path: Path) -> None:
+    dist = make_dist(tmp_path)
+    link = tmp_path / "latest"
+    link.symlink_to(dist)
+    web = tmp_path / "web"
+    result = run(web, str(link))
+    assert result.returncode == 0, result.stderr
+    release = (web / "current").resolve()
+    assert (release / "index.html").exists()
+    assert not any(p.is_symlink() for p in release.rglob("*"))
+    assert release.name.endswith("-dist")  # named after the real folder
+
+
+def test_flock_is_required(tmp_path: Path) -> None:
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    needed = (
+        "basename",
+        "dirname",
+        "mktemp",
+        "realpath",
+        "find",
+        "grep",
+        "sort",
+        "date",
+        "cp",
+        "chmod",
+        "mv",
+        "ln",
+        "id",
+        "readlink",
+        "rm",
+        "tr",
+        "unzip",
+        "cat",
+        "mkdir",
+        "head",
+        "python3",
+        "bash",
+        "env",
+    )
+    for name in needed:
+        found = shutil.which(name)
+        if found:
+            (tools / name).symlink_to(found)
+    assert not (tools / "flock").exists()
+    dist = make_dist(tmp_path)
+    web = tmp_path / "web"
+    result = subprocess.run(
+        ["/bin/bash", str(SCRIPT), str(dist)],
+        capture_output=True,
+        text=True,
+        env={"PATH": str(tools), "NSE_WEB_ROOT": str(web)},
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "flock is required" in result.stderr
+    assert not web.exists()
