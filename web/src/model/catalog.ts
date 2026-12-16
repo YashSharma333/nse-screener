@@ -43,9 +43,9 @@ export function opLabel(op: string): string {
   return OP_WORDS[op] ?? wordLabel(op)
 }
 
-/** "today", "1 day ago", "5 days ago". */
+/** The day word of a rule operand: "Daily" for today (0 or missing), else "10 day ago" (always singular, the owner's wording). */
 export function daysAgoText(days: number | undefined): string {
-  return days === undefined || days === 0 ? 'today' : ago(days).trim()
+  return days === undefined || days === 0 ? 'Daily' : `${String(days)} day ago`
 }
 
 /** The parameter name that holds the source part (it lives in the node's `source`, not in `params`). */

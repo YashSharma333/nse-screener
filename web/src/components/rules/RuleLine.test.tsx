@@ -89,7 +89,7 @@ describe('RuleLine', () => {
       ...node,
       left: { type: 'field', name: 'volume' },
     })
-    await user.click(screen.getByRole('button', { name: /Left days ago: today/ }))
+    await user.click(screen.getByRole('button', { name: /Left days ago: Daily/ }))
     await user.clear(screen.getByRole('textbox'))
     await user.type(screen.getByRole('textbox'), '3{Enter}')
     expect(onChange).toHaveBeenLastCalledWith('1.0', {
@@ -127,5 +127,88 @@ describe('RuleLine', () => {
     expect(buttons[0]).toHaveFocus()
     await user.tab()
     expect(buttons[1]).toHaveFocus()
+  })
+  describe('day first, indicators like calls', () => {
+    const text = () => screen.getByRole('group').textContent
+    const num = { type: 'number', value: 1 } as const
+    it('writes Daily before a price field', () => {
+      setup({ type: 'compare', op: '>', left: { type: 'field', name: 'close' }, right: num })
+      expect(text()).toMatch(/^Daily Close/)
+    })
+    it('writes an indicator as Daily SMA(Close, 200)', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: { type: 'indicator', name: 'sma', params: { length: 200 } },
+        right: num,
+      })
+      expect(text()).toMatch(/^Daily SMA\(Close, 200\)/)
+    })
+    it('writes an index operand as Daily <index> <field>', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: { type: 'index', index: 'NIFTY 50', name: 'close' },
+        right: num,
+      })
+      expect(text()).toMatch(/^Daily NIFTY 50 Close/)
+    })
+    it('shows an indicator with no source and no parameters as just its name', () => {
+      const bare = sampleCatalog()
+      bare.indicators = [{ name: 'obv', summary: '', outputs: [], parameters: [] }]
+      render(
+        <RuleLine
+          catalog={bare}
+          path="1"
+          node={{ type: 'compare', op: '>', left: { type: 'indicator', name: 'obv' }, right: num }}
+          onChange={vi.fn()}
+        />,
+      )
+      expect(screen.getByRole('group').textContent).toMatch(/^Daily OBV(?!\()/)
+    })
+    it('shows "10 day ago" after setting 10 and Daily again after 0, without a days_ago key', async () => {
+      const node: CompareNode = {
+        type: 'compare',
+        op: '>',
+        left: { type: 'field', name: 'close' },
+        right: num,
+      }
+      const onChange = vi.fn()
+      const user = userEvent.setup()
+      const { rerender } = render(
+        <RuleLine catalog={catalog} path="1" node={node} onChange={onChange} />,
+      )
+      await user.click(screen.getByRole('button', { name: /Left days ago/ }))
+      await user.clear(screen.getByRole('textbox'))
+      await user.type(screen.getByRole('textbox'), '10{Enter}')
+      const set = onChange.mock.calls[0]?.[1] as CompareNode
+      rerender(<RuleLine catalog={catalog} path="1" node={set} onChange={onChange} />)
+      expect(text()).toMatch(/^10 day ago Close/)
+      await user.click(screen.getByRole('button', { name: /Left days ago: 10 day ago/ }))
+      await user.clear(screen.getByRole('textbox'))
+      await user.type(screen.getByRole('textbox'), '0{Enter}')
+      const back = onChange.mock.calls[1]?.[1] as CompareNode
+      expect('days_ago' in back.left).toBe(false)
+      rerender(<RuleLine catalog={catalog} path="1" node={back} onChange={onChange} />)
+      expect(text()).toMatch(/^Daily Close/)
+    })
+    it('keeps the old accessible names', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: { type: 'indicator', name: 'sma', params: { length: 200 } },
+        right: { type: 'field', name: 'close' },
+      })
+      for (const name of [
+        /^Left days ago/,
+        'Left indicator: SMA',
+        /^Left SMA source/,
+        /^Left SMA length/,
+        /^Right days ago/,
+        'Right field: Close',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+    })
   })
 })

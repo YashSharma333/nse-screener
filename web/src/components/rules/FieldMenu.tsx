@@ -1,7 +1,7 @@
-import { NumberEditor } from './NumberEditor'
+import { DayEditor } from './DayEditor'
 import { WordMenu } from './WordMenu'
 import type { CatalogResponse } from '@/api/types'
-import { daysAgoText, setDaysAgo, wordLabel } from '@/model/catalog'
+import { wordLabel } from '@/model/catalog'
 import type { FieldName, FieldNode, IndexFieldName, IndexNode } from '@/model/tree'
 
 export interface FieldMenuProps {
@@ -12,21 +12,24 @@ export interface FieldMenuProps {
   side: string
 }
 
-/** A price or an index value as words: the field (or index and field) and "n days ago". */
+/** A price or an index value as words: "Daily" or "n day ago" first, then the index (if any) and the field. */
 export function FieldMenu({ catalog, node, onChange, side }: FieldMenuProps) {
   const toOptions = (names: string[]) => names.map((n) => ({ value: n, label: wordLabel(n) }))
   return (
     <>
+      <DayEditor node={node} side={side} onChange={onChange} />{' '}
       {node.type === 'index' && (
-        <WordMenu
-          label={`${side} index`}
-          value={node.index}
-          text={node.index}
-          options={catalog.indexes.map((i) => ({ value: i, label: i }))}
-          onSelect={(index) => {
-            onChange({ ...node, index })
-          }}
-        />
+        <>
+          <WordMenu
+            label={`${side} index`}
+            value={node.index}
+            text={node.index}
+            options={catalog.indexes.map((i) => ({ value: i, label: i }))}
+            onSelect={(index) => {
+              onChange({ ...node, index })
+            }}
+          />{' '}
+        </>
       )}
       {node.type === 'field' ? (
         <WordMenu
@@ -49,16 +52,6 @@ export function FieldMenu({ catalog, node, onChange, side }: FieldMenuProps) {
           }}
         />
       )}
-      <NumberEditor
-        value={node.days_ago ?? 0}
-        label={`${side} days ago`}
-        display={daysAgoText(node.days_ago)}
-        integer
-        min={0}
-        onApply={(days) => {
-          onChange(setDaysAgo(node, days))
-        }}
-      />
     </>
   )
 }
