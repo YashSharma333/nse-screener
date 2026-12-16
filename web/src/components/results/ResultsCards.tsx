@@ -1,0 +1,130 @@
+import { useState } from 'react'
+import type { ScanRow } from '@/api/types'
+import { formatCrore, formatPrice } from '@/format/money'
+import { formatChange } from '@/format/percent'
+import { cn } from '@/lib/utils'
+import type { SortState } from './ResultsTable'
+
+/** Cards drawn before "Show more"; keeps a 3,000-row result cheap on a phone. */
+export const CARD_PAGE = 100
+
+const SORT_OPTIONS = [
+  { id: 'symbol', label: 'Symbol' },
+  { id: 'close', label: 'Close' },
+  { id: 'change_1d', label: '% Change' },
+  { id: 'market_cap', label: 'Market cap' },
+] as const
+
+const TONE_CLASS = {
+  up: 'text-emerald-700 dark:text-emerald-400',
+  down: 'text-red-700 dark:text-red-400',
+  flat: 'text-muted-foreground',
+  none: 'text-muted-foreground',
+} as const
+
+interface Props {
+  /** Already filtered and sorted: the very rows the table would show. */
+  rows: ScanRow[]
+  sort: SortState | null
+  onSortChange: (next: SortState | null) => void
+  onOpenStock: (symbol: string) => void
+  activeSymbol?: string | null
+}
+
+const FOCUS = 'focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none'
+
+export function ResultsCards({
+  rows,
+  sort,
+  onSortChange,
+  onOpenStock,
+  activeSymbol = null,
+}: Props) {
+  const [limit, setLimit] = useState(CARD_PAGE)
+  // The drawer's symbol is always drawn, so stepping past the first page keeps its card mounted.
+  const activeIndex = activeSymbol === null ? -1 : rows.findIndex((r) => r.symbol === activeSymbol)
+  const count = Math.min(rows.length, Math.max(limit, activeIndex + 1))
+  const known = SORT_OPTIONS.some((o) => o.id === sort?.id)
+
+  return (
+    <div className="grid gap-3">
+      <div className="flex items-center gap-2">
+        <label htmlFor="cards-sort" className="text-sm font-medium">
+          Sort by
+        </label>
+        <select
+          id="cards-sort"
+          className={cn('h-11 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm', FOCUS)}
+          value={known ? (sort?.id ?? '') : ''}
+          onChange={(e) => {
+            const id = e.target.value
+            onSortChange(id === '' ? null : { id, desc: sort?.desc ?? false })
+          }}
+        >
+          <option value="">{sort !== null && !known ? 'Another column' : 'Default order'}</option>
+          {SORT_OPTIONS.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          disabled={sort === null}
+          aria-label={
+            sort?.desc ? 'Descending, switch to ascending' : 'Ascending, switch to descending'
+          }
+          className={cn('h-11 min-w-11 rounded-md border px-3 text-sm disabled:opacity-50', FOCUS)}
+          onClick={() => {
+            if (sort !== null) onSortChange({ id: sort.id, desc: !sort.desc })
+          }}
+        >
+          {sort?.desc ? '▼ Desc' : '▲ Asc'}
+        </button>
+      </div>
+      <ul className="grid gap-2">
+        {rows.slice(0, count).map((r) => {
+          const { text, tone } = formatChange(r.change_1d)
+          const price = formatPrice(r.close)
+          return (
+            <li key={r.symbol}>
+              <button
+                type="button"
+                aria-label={`${r.symbol}, close ${price}, ${text}`}
+                data-symbol={r.symbol}
+                className={cn(
+                  'grid min-h-11 w-full grid-cols-[1fr_auto] gap-x-3 rounded-lg border px-3 py-2 text-left text-sm hover:bg-muted/50',
+                  FOCUS,
+                  activeSymbol === r.symbol && 'bg-muted',
+                )}
+                onClick={() => {
+                  onOpenStock(r.symbol)
+                }}
+              >
+                <span className="font-medium">
+                  {r.symbol} <span className="font-normal text-muted-foreground">{r.series}</span>
+                </span>
+                <span className="text-right tabular-nums">{price}</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {formatCrore(r.market_cap_crore)}
+                </span>
+                <span className={cn('text-right tabular-nums', TONE_CLASS[tone])}>{text}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      {count < rows.length && (
+        <button
+          type="button"
+          className={cn('h-11 rounded-md border text-sm', FOCUS)}
+          onClick={() => {
+            setLimit(count + CARD_PAGE)
+          }}
+        >
+          {`Show more (${String(rows.length - count)} left)`}
+        </button>
+      )}
+    </div>
+  )
+}
