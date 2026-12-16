@@ -1,4 +1,4 @@
-"""Checks on the files in deploy/ that no server is needed for (nothing here runs nginx or systemd)."""
+"""Checks on the files in deploy/ that need no server (nothing here runs nginx or systemd)."""
 
 from __future__ import annotations
 
