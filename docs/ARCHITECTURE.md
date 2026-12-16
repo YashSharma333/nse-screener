@@ -193,6 +193,10 @@ listed in `.env.example`, never the values.
 | **Laptop** | Development: code, offline tests, pull requests, scans against a copy of the server's cache (README, "Developing on a laptop"). Its MySQL copy is retired once the server has proven itself. |
 | **GitHub Actions** | ruff, pytest on Python 3.11 and 3.12 (coverage at least 70%), a MySQL job running Alembic upgrade, downgrade, upgrade and `pytest -m mysql`. |
 
+### Serving the API and the web app (prepared, not deployed)
+
+`deploy/` holds `nse-api.service` (uvicorn, one worker, `127.0.0.1:8000`, the dashboard's memory limits), the nginx example (login, `/api/`, static `web/dist` from `/srv/nse-web/current`, Streamlit at `/classic/`), `scripts/deploy_web.sh` (release folders, atomic switch, keeps 3, prints the rollback command) and `scripts/smoke_api.py` (checks every route, and that a call without the login gets 401). The `web` CI job uploads `web/dist` as the `web-dist` artifact (14 days). The steps and their order are in `docs/superpowers/plans/2026-12-16-deploy.md`.
+
 ### The nightly job
 
 A systemd timer (`nse-nightly.timer`, once a day at 23:59 IST) starts `nse-nightly.service`, which
@@ -315,6 +319,7 @@ stays in memory only; a full store reports once).
 
 ## 10. Security model
 
+- The web app, the API and the old Streamlit page sit behind one HTTP Basic login in nginx (HTTPS only; the password file lives only on the server; `/robots.txt` is open). The API and Streamlit listen on `127.0.0.1` only, so nginx is the only way in ([decision 35](DECISIONS.md#35-the-api-and-the-web-app-run-next-to-streamlit-behind-one-nginx-login)). `/api/scan` and `/api/explain` are rate-limited in nginx.
 - The repository is public: no secrets, `.env`, data exports or personal data are committed.
 - Each job has its own database user with only the rights it needs; readers never write data.
 - The server accepts SSH keys only; MySQL listens on the server itself only.

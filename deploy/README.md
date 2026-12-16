@@ -9,12 +9,16 @@ be rebuilt from the repository. Why it is set up this way:
 |---|---|---|
 | `systemd/nse-dashboard.service` | `/etc/systemd/system/` | The scanner page (Streamlit on 127.0.0.1:8501, user `nse`). |
 | `systemd/nse-dashboard.service.d/override.conf` | `/etc/systemd/system/nse-dashboard.service.d/` | 10 s stop limit (shorter restarts); memory: protected up to 150 MB, slowed above 400 MB, restarted at 650 MB. |
+| `systemd/nse-api.service` | `/etc/systemd/system/` | The read-only API (uvicorn on 127.0.0.1:8000, user `nse`, one worker). No MySQL needed. |
+| `systemd/nse-api.service.d/override.conf` | `/etc/systemd/system/nse-api.service.d/` | The same stop limit and memory limits as the dashboard (decision 32). |
 | `systemd/nse-nightly.service`, `nse-nightly.timer` | `/etc/systemd/system/` | `scripts/nightly_update.sh` at 23:59 IST. |
 | `systemd/nse-nightly.service.d/override.conf` | `/etc/systemd/system/nse-nightly.service.d/` | Lower CPU and disk priority than the page; no memory cap (it peaks near 700 MB). |
 | `system/zram-generator.conf` | `/etc/systemd/zram-generator.conf` | 475 MB of compressed swap in RAM (lz4, about 4:1), used before the swapfile. |
 | `system/99-nse-memory.conf` | `/etc/sysctl.d/` | Swap settings that suit zram. |
 | `mysql/zz-nse.cnf` | `/etc/mysql/mysql.conf.d/` | 64 MB buffer pool, no binary log, 20 connections, 10-minute `net_write_timeout`. |
-| `nginx/site.conf.example` | `/etc/nginx/sites-available/` (edit first) | HTTPS proxy to the page; the gzip lines for `nginx.conf`. |
+| `nginx/site.conf.example` | `/etc/nginx/sites-available/` (edit first) | HTTPS, the login (HTTP Basic auth, everything except `/robots.txt`), rate limits, the routes (`/api/` to the API, `/classic/` to Streamlit, the built app from `/srv/nse-web/current`) and the gzip lines for `nginx.conf`. |
+| `../scripts/deploy_web.sh` | run from the repository | Installs a built `web/dist` as a release under `/srv/nse-web/releases/` and switches `current`. |
+| `../scripts/smoke_api.py` | run from the repository | Calls every kind of API endpoint once and prints status, size and time. |
 
 No secrets are kept here: passwords and alert tokens live only in the server's `.env`.
 
@@ -30,7 +34,7 @@ No secrets are kept here: passwords and alert tokens live only in the server's `
 
    ```bash
    sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
-   sudo cp -r deploy/systemd/nse-dashboard.service.d deploy/systemd/nse-nightly.service.d /etc/systemd/system/
+   sudo cp -r deploy/systemd/nse-dashboard.service.d deploy/systemd/nse-api.service.d deploy/systemd/nse-nightly.service.d /etc/systemd/system/
    sudo cp deploy/system/zram-generator.conf /etc/systemd/
    sudo cp deploy/system/99-nse-memory.conf /etc/sysctl.d/
    sudo cp deploy/mysql/zz-nse.cnf /etc/mysql/mysql.conf.d/
@@ -40,13 +44,43 @@ No secrets are kept here: passwords and alert tokens live only in the server's `
    sudo systemctl enable --now nse-dashboard nse-nightly.timer
    ```
 
-4. nginx: adapt `nginx/site.conf.example`, turn on the gzip lines in `/etc/nginx/nginx.conf`, then
-   `sudo nginx -t && sudo systemctl reload nginx`.
+4. The API: start it first without enabling it, look at it, then enable it.
+
+   ```bash
+   sudo systemctl start nse-api
+   curl -s 127.0.0.1:8000/api/health
+   python scripts/smoke_api.py http://127.0.0.1:8000
+   systemctl show nse-api -p MemoryCurrent -p MemoryPeak
+   sudo systemctl enable nse-api
+   ```
+
+5. The login (the password is typed at the prompt, never on the command line, in the repository or
+   in a chat). Install `apache2-utils` first if `which htpasswd` finds nothing.
+
+   ```bash
+   sudo htpasswd -B -c /etc/nginx/.htpasswd-nse <user>
+   sudo chgrp www-data /etc/nginx/.htpasswd-nse
+   sudo chmod 640 /etc/nginx/.htpasswd-nse
+   ```
+
+6. The built app, then nginx (see "Deploy the web app" below for the first command): adapt
+   `nginx/site.conf.example`, turn on the gzip lines in `/etc/nginx/nginx.conf`. First keep a copy
+   of the old site file (use its real name for `<name>`), then edit, test and reload:
+
+   ```bash
+   sudo cp /etc/nginx/sites-available/<name> /etc/nginx/sites-available/<name>.bak
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+   To go back to the old site file: `sudo cp /etc/nginx/sites-available/<name>.bak
+   /etc/nginx/sites-available/<name> && sudo nginx -t && sudo systemctl reload nginx`.
 
 ## Deploy a merged pull request
 
 Run as `ubuntu` when the nightly job is not running (`systemctl list-units 'nse*'` shows
-`nse-nightly.service` only while it runs):
+`nse-nightly.service` only while it runs). Not between 17:55 and 19:00 UTC.
+
+The scanner page (Streamlit):
 
 ```bash
 sudo -u nse git -C /home/nse/nse-screener pull --ff-only origin main
@@ -55,20 +89,107 @@ sudo systemctl restart nse-dashboard
 
 The page is down for about 15 s while Streamlit restarts. Run `pip install -r requirements.txt` in
 the venv first when `requirements.txt` changed. To roll back: `git checkout <previous commit>` in the
-same folder and restart. Paste only commands into the terminal, never a copied terminal session: bash
-runs every pasted line.
+same folder and restart. The API shares this code, so a rollback restarts both:
+`sudo systemctl restart nse-dashboard nse-api`.
+
+The API, after the same `git pull` (the code is shared with the page):
+
+```bash
+free -m
+sudo -u nse /home/nse/nse-screener/.venv/bin/pip install -r /home/nse/nse-screener/requirements.txt   # only if it changed
+sudo systemctl restart nse-api
+python scripts/smoke_api.py http://127.0.0.1:8000
+```
+
+The API is down for about 3 s. A scan that was running is lost (the page shows an error and the
+user runs it again).
+
+### Deploy the web app
+
+The built app (`web/dist`) comes from CI: the `web` job uploads it as the artifact `web-dist`
+(kept 14 days). Node is not installed on the server by design. Find the run of the merged commit
+and download its artifact (as `ubuntu`, with `gh` logged in, or on a laptop and copy the folder):
+
+```bash
+gh run list --branch main --workflow "Python application" --limit 5
+gh run download <run-id> -n web-dist -D /tmp/web-dist
+bash scripts/deploy_web.sh --dry-run /tmp/web-dist
+sudo bash scripts/deploy_web.sh /tmp/web-dist
+```
+
+The script refuses a folder without `index.html` or `assets/`, installs it as a new release,
+switches `current` in one atomic step (no nginx reload) and keeps the newest 3 releases. It prints
+the previous release and the one-line rollback command: paste that line to go back.
+
+It refuses a symlink inside the input (a symlinked input folder itself is followed to the real one)
+and a second deploy at the same time, and it never prunes the live or the previous release. It
+needs `flock` (package `util-linux`).
+
+Name a release with `--name` (for example a short commit id you read from the
+workflow run: `sudo bash scripts/deploy_web.sh --name 1a2b3c4 /tmp/web-dist`); the default is the
+folder or zip name. Set `NSE_WEB_ROOT` to use another folder than `/srv/nse-web`.
+
+A browser tab that stayed open across a web deploy can get a 404 for a lazy chunk (the old hashed
+file is gone once a release is pruned) until it is reloaded.
+
+Paste only commands into the terminal, never a copied terminal session: bash runs every pasted line.
+
+## Smoke test
+
+Calls `/api/health`, `/api/meta`, `/api/scans`, `/api/catalog`, `/api/conditions/check`, a library
+scan, a stock, an explain and a made-up symbol (404), and prints status, bytes and seconds. It exits
+1 on anything unexpected. A 429 (another scan is running) is retried after `Retry-After`, up to 6
+times.
+
+```bash
+python scripts/smoke_api.py http://127.0.0.1:8000 --symbol RELIANCE
+```
+
+On localhost there is no login: run `unset NSE_BASIC_AUTH` first if it is set in that shell, or the
+script will expect a 401 from `/api/health` without credentials and fail.
+
+Through nginx (with the login), put the credentials in the environment, never in the command. Type
+the password at the prompt:
+
+```bash
+read -r -p "user: " U && read -r -s -p "password: " W && echo && export NSE_BASIC_AUTH="$U:$W"
+python scripts/smoke_api.py https://scanner.example.com
+unset NSE_BASIC_AUTH U W
+```
+
+With the login set it also checks that `/api/health` without it answers 401. With a login set the address must be `https://` or on this machine, and a redirect is a failure (the login is never forwarded). A call that gets no answer is listed in the problems at the end instead of a traceback.
+
+## Rotate the password
+
+```bash
+sudo htpasswd -B /etc/nginx/.htpasswd-nse <user>
+```
+
+It asks twice; nginx reads the file on every request, so no reload is needed. To add a second
+person use another `<user>` (without `-c`: `-c` starts a new file and removes everyone else). If you
+are locked out, reset it over SSH with the same command.
+
+## Streamlit moves to /classic/
+
+`systemd/nse-dashboard.service` now starts Streamlit with `--server.baseUrlPath classic`, so the
+old page answers at `/classic/` and the new app owns `/`. The repository holds the new unit file,
+but the server keeps the old one until Phase 3 of
+[the deploy plan](../docs/superpowers/plans/2026-12-16-deploy.md): then copy the unit, run
+`sudo systemctl daemon-reload && sudo systemctl restart nse-dashboard` (about 15 s down) and switch
+nginx in the same sitting. Do not copy the unit alone: without the matching nginx file the old page
+would be at a path nothing routes to.
 
 ## Check the server
 
 ```bash
-systemctl is-active nse-dashboard mysql nginx nse-nightly.timer   # all "active"
+systemctl is-active nse-dashboard nse-api mysql nginx nse-nightly.timer   # all "active"
 swapon --show && zramctl                                          # zram0 (prio 100) and /swapfile
-systemctl show nse-dashboard -p MemoryCurrent -p MemoryPeak
+systemctl show nse-dashboard nse-api -p MemoryCurrent -p MemoryPeak
 journalctl -u nse-nightly --since yesterday | grep Consumed       # the last run's time and memory peak
 ```
 
 ## Undo a memory setting
 
 Each file says how in its first lines. In short: delete the file, `sudo systemctl daemon-reload`,
-and restart the service it belongs to (MySQL: put back the 128M line). zram and sysctl settings
+and restart the service it belongs to (`nse-api` and `nse-dashboard` share the same lines; MySQL: put back the 128M line). zram and sysctl settings
 are gone after a reboot once their files are deleted.
