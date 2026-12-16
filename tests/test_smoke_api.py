@@ -451,3 +451,12 @@ def test_a_bad_address_exits_2_before_any_call(client, base: str, capsys) -> Non
     assert stop.value.code == 2
     assert gateway.log == []
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_every_call_sends_its_own_user_agent(client) -> None:
+    # Cloudflare answers "error 1010" to urllib's default agent, so the smoke test names itself.
+    gateway = Gateway(client)
+    assert run(["http://127.0.0.1:8000", "--symbol", "AAA"], {}, gateway) == 0
+    agents = {headers.get("User-Agent") for _, _, headers in gateway.log}
+    assert agents == {smoke_api.USER_AGENT}
+    assert not smoke_api.USER_AGENT.startswith("Python-urllib")
