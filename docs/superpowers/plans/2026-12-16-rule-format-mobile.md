@@ -29,7 +29,7 @@
 - The ⇄ price/index switch stays right after the field or index words of its operand.
 - A phone is a viewport narrower than 640 px (Tailwind `sm`). The owner picked two phone fixes: rules wrap cleanly; results as cards. Not chosen (leave alone): row actions in a menu, bottom-bar spacing.
 
-## Task 1: Day first, indicators as `SMA(Close, 50)`
+### Task 1: Day first, indicators as `SMA(Close, 50)`
 
 **Files:** `web/src/model/catalog.ts` (`daysAgoText`), `web/src/components/rules/FieldMenu.tsx`, `IndicatorParams.tsx` (+ small shared piece if it removes duplication), tests `web/src/model/catalog.test.ts`, `web/src/components/rules/RuleLine.test.tsx`, and any other test that reads the old words (search for `today`, `days ago`).
 
@@ -39,7 +39,7 @@
 - [ ] Update every existing test that asserted the old order or text; add tests that pin: `Daily Close` order for a field, `Daily SMA(Close, 200)` text for an indicator (use the textContent of the rule group), `10 day ago` after setting 10, `Daily` again after setting 0 (and that the saved node has no `days_ago` key), an index operand `Daily <index> <field>`, an indicator with no source and no parameters, and that every control still has its old accessible name.
 - [ ] Commit (one or two commits), push.
 
-## Task 2: Rule lines wrap cleanly on a phone
+### Task 2: Rule lines wrap cleanly on a phone
 
 **Files:** `web/src/components/rules/RuleLine.tsx`, `RuleRow.tsx`, `GroupView.tsx` (layout classes only), `WordButton.tsx`, and their tests.
 
@@ -51,7 +51,7 @@ Today a rule is one flex-wrap line of loose words, so on a phone a break can fal
 - [ ] Add tests for what jsdom can check (the grouping elements exist and carry the classes; the group has an accessible name; keyboard order is day, subject, operator, day, subject). State plainly in the report that real layout at 375 px was not measured (jsdom has no layout, Playwright cannot run here).
 - [ ] Commit, push.
 
-## Task 3: Results as cards on a phone
+### Task 3: Results as cards on a phone
 
 **Files:** `web/src/components/results/ResultsTable.tsx` (and a new `ResultsCards.tsx` beside it), a small `useMediaQuery` hook in `web/src/hooks/`, `web/src/pages/Screener.tsx` only if it must change, tests.
 
