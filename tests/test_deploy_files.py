@@ -6,7 +6,6 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import pytest
 
@@ -25,16 +24,17 @@ MEMORY_KEYS = (
 )
 
 
-def _memory_lines(path: Path) -> list[str]:
-    lines = [ln.strip() for ln in path.read_text().splitlines()]
-    return sorted(ln for ln in lines if ln.startswith(MEMORY_KEYS))
-
-
-def test_api_override_has_the_same_memory_lines_as_the_dashboard() -> None:
-    dashboard = _memory_lines(SYSTEMD / "nse-dashboard.service.d" / "override.conf")
-    api = _memory_lines(SYSTEMD / "nse-api.service.d" / "override.conf")
-    assert len(dashboard) == len(MEMORY_KEYS)  # the check itself must not go quiet
-    assert api == dashboard
+def test_api_override_has_the_expected_memory_lines() -> None:
+    path = SYSTEMD / "nse-api.service.d" / "override.conf"
+    lines = sorted(ln.strip() for ln in path.read_text().splitlines() if ln.startswith(MEMORY_KEYS))
+    assert lines == [
+        "Environment=ARROW_DEFAULT_MEMORY_POOL=system",
+        "Environment=MALLOC_ARENA_MAX=2",
+        "MemoryHigh=400M",
+        "MemoryLow=150M",
+        "MemoryMax=650M",
+        "TimeoutStopSec=10",
+    ]
 
 
 def test_api_override_says_how_to_undo() -> None:
@@ -53,11 +53,6 @@ def test_api_unit_binds_only_to_localhost() -> None:
     assert "mysql" not in text.lower()  # the API never uses MySQL
     assert "Restart=always" in text
     assert "RestartSec=5" in text
-
-
-def test_dashboard_unit_serves_under_classic() -> None:
-    text = (SYSTEMD / "nse-dashboard.service").read_text()
-    assert "--server.baseUrlPath classic" in text
 
 
 # --- a small nginx reader: enough for the example file, not a full parser ---
@@ -227,16 +222,11 @@ def test_prefix_and_regex_api_locations_send_the_same_headers() -> None:
     assert prefix.value("proxy_http_version") == regex.value("proxy_http_version")
 
 
-def test_streamlit_keeps_its_websocket_under_classic() -> None:
-    classic = _location("location /classic/")
-    assert classic.value("proxy_pass") == "http://127.0.0.1:8501"
-    assert "proxy_set_header Upgrade $http_upgrade" in classic.directives
-    assert 'proxy_set_header Connection "upgrade"' in classic.directives
-
-
-def test_bare_classic_redirects_to_the_trailing_slash() -> None:
-    bare = _location("location = /classic")
-    assert bare.directives == ["return 301 /classic/"]
+def test_streamlit_dashboard_is_gone_from_the_deploy_files() -> None:
+    text = NGINX_EXAMPLE.read_text().lower()
+    assert "classic" not in text
+    assert "8501" not in text
+    assert not list(SYSTEMD.glob("nse-dashboard*"))
 
 
 def test_static_app_serving_rules() -> None:
