@@ -67,6 +67,9 @@ export function ResultsCards({
   }, [activeSymbol, rows])
   // The drawer's symbol is always drawn, so stepping past the first page keeps its card mounted.
   const activeIndex = activeSymbol === null ? -1 : rows.findIndex((r) => r.symbol === activeSymbol)
+  // Raise the limit itself (derived state, runs once: afterwards the guard is false), so the card
+  // the drawer stepped to is still drawn after the drawer closes and focus can return to it.
+  if (activeIndex + 1 > limit) setLimit(activeIndex + 1)
   const count = Math.min(rows.length, Math.max(limit, activeIndex + 1))
   const known = SORT_OPTIONS.some((o) => o.id === sort?.id)
 
@@ -102,7 +105,11 @@ export function ResultsCards({
           type="button"
           disabled={sort === null}
           aria-label={
-            sort?.desc ? 'Descending, switch to ascending' : 'Ascending, switch to descending'
+            sort === null
+              ? 'Sort direction (pick a column first)'
+              : sort.desc
+                ? 'Descending, switch to ascending'
+                : 'Ascending, switch to descending'
           }
           className={cn('h-11 min-w-11 rounded-md border px-3 text-sm disabled:opacity-50', FOCUS)}
           onClick={() => {

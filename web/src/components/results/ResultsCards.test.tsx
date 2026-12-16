@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ScanRow } from '@/api/types'
 import { ResultsTable, type ResultsTableProps } from './ResultsTable'
@@ -22,6 +22,8 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia
 })
 afterEach(() => {
+  // @ts-expect-error restore jsdom's lack of scrollIntoView
+  delete Element.prototype.scrollIntoView
   // @ts-expect-error restore jsdom's lack of matchMedia
   delete window.matchMedia
 })
@@ -111,15 +113,15 @@ describe('results as cards on a phone', () => {
     expect(onSortChange).toHaveBeenCalledWith({ id: 'close', desc: false })
   })
 
-  it('draws 100 cards, then more on request, and keeps the open symbol drawn', async () => {
+  it('draws 100 cards, then more on request, and keeps the open symbol drawn', () => {
     const rows = Array.from({ length: 250 }, (_, i) => row(i))
     const { rerender } = render(<ResultsTable {...props({ rows })} />)
     expect(screen.getAllByRole('listitem')).toHaveLength(100)
-    await userEvent.click(screen.getByRole('button', { name: /Show more/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Show more/ }))
     expect(screen.getAllByRole('listitem')).toHaveLength(200)
     rerender(<ResultsTable {...props({ rows, activeSymbol: 'SYM240' })} />)
     expect(screen.getAllByRole('listitem')).toHaveLength(241)
-  }, 30000)
+  })
 
   it('first choice of a column: symbol ascending, numbers biggest first', async () => {
     const onSortChange = vi.fn()
@@ -147,25 +149,26 @@ describe('results as cards on a phone', () => {
     expect(screen.queryByRole('option', { name: 'Another column' })).toBeNull()
   })
 
-  it('goes back to 100 cards when the search or the sort changes, not on a plain re-render', async () => {
+  it('goes back to 100 cards when the search or the sort changes, not on a plain re-render', () => {
     const rows = Array.from({ length: 250 }, (_, i) => row(i))
     const { rerender } = render(<ResultsTable {...props({ rows })} />)
-    await userEvent.click(screen.getByRole('button', { name: /Show more/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Show more/ }))
     expect(screen.getAllByRole('listitem')).toHaveLength(200)
     rerender(<ResultsTable {...props({ rows, hoverSlot: () => null })} />)
     expect(screen.getAllByRole('listitem')).toHaveLength(200)
     rerender(<ResultsTable {...props({ rows, sort: { id: 'close', desc: true } })} />)
     expect(screen.getAllByRole('listitem')).toHaveLength(100)
-    await userEvent.click(screen.getByRole('button', { name: /Show more/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Show more/ }))
     rerender(
       <ResultsTable {...props({ rows, sort: { id: 'close', desc: true }, search: 'SYM1' })} />,
     )
     expect(screen.getAllByRole('listitem')).toHaveLength(100)
     expect(screen.getByRole('button', { name: 'Show more (11 left)' })).toBeInTheDocument()
-  }, 30000)
+  })
 
   it('scrolls the open card into view once per symbol, not on a re-sort', () => {
     const scroll = vi.fn()
+    // restored in afterEach, so a failing assertion cannot leak the stub into later tests
     Element.prototype.scrollIntoView = scroll
     const rows = [row(1), row(2), row(3)]
     const { rerender } = render(<ResultsTable {...props({ rows })} />)
@@ -181,8 +184,23 @@ describe('results as cards on a phone', () => {
     expect(scroll).toHaveBeenCalledTimes(1)
     rerender(<ResultsTable {...props({ rows, activeSymbol: 'SYM3' })} />)
     expect(scroll).toHaveBeenCalledTimes(2)
-    // @ts-expect-error restore jsdom's lack of scrollIntoView
-    delete Element.prototype.scrollIntoView
+  })
+
+  it('keeps the card the drawer stepped to drawn after the drawer closes', () => {
+    const rows = Array.from({ length: 150 }, (_, i) => row(i))
+    const { rerender } = render(<ResultsTable {...props({ rows, activeSymbol: 'SYM50' })} />)
+    rerender(<ResultsTable {...props({ rows, activeSymbol: 'SYM130' })} />)
+    rerender(<ResultsTable {...props({ rows, activeSymbol: null })} />)
+    expect(screen.getByRole('button', { name: /^SYM130,/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(131)
+  })
+
+  it('disables the direction toggle with a neutral name while no sort is set', () => {
+    render(<ResultsTable {...props()} />)
+    expect(
+      screen.getByRole('button', { name: 'Sort direction (pick a column first)' }),
+    ).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /Ascending|Descending/ })).toBeNull()
   })
 
   it('keeps the last card clear of the fixed bottom bar', () => {
