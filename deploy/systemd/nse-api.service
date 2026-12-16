@@ -1,0 +1,15 @@
+[Unit]
+Description=NSE screener read-only API (FastAPI on 127.0.0.1:8000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nse
+WorkingDirectory=/home/nse/nse-screener
+ExecStart=/home/nse/nse-screener/.venv/bin/uvicorn api.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
