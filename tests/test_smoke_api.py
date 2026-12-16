@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
+import socket
+import threading
+import time
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -21,7 +28,7 @@ USER_PASSWORD = "tester:s3cret-pass"
 
 
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     rows = [
         {
             "symbol": "AAA",
@@ -47,7 +54,11 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     meta_routes.reset_meta_cache()
     scanning.reset_scan_cache()
     stocks.reset_stock_cache()
-    return TestClient(create_app())
+    yield TestClient(create_app())
+    # The module caches must not leak the fake cache into the next test.
+    meta_routes.reset_meta_cache()
+    scanning.reset_scan_cache()
+    stocks.reset_stock_cache()
 
 
 class Gateway:
@@ -56,13 +67,22 @@ class Gateway:
     With ``login`` set it answers 401 unless the Basic header matches (the nginx part).
     """
 
-    def __init__(self, client: TestClient, login: str | None = None, busy: int = 0) -> None:
+    def __init__(
+        self,
+        client: TestClient,
+        login: str | None = None,
+        busy: int | str = 0,
+        retry_after: str = "7",
+    ) -> None:
         self.client = client
         self.login = login
         self.busy = busy  # answer 429 this many times to POST /api/scan first
+        self.retry_after = retry_after
         self.log: list[tuple[str, str, dict[str, str]]] = []
 
-    def __call__(self, method, url, headers, body):
+    def __call__(
+        self, method: str, url: str, headers: dict[str, str], body: bytes | None
+    ) -> tuple[int, dict[str, str], bytes]:
         self.log.append((method, url, headers))
         path = "/" + url.split("/", 3)[3]
         if self.login is not None:
@@ -71,12 +91,17 @@ class Gateway:
                 return 401, {}, b"unauthorized"
         if self.busy and path == "/api/scan":
             self.busy -= 1
-            return 429, {"Retry-After": "7"}, b'{"detail":"busy"}'
+            return 429, {"Retry-After": self.retry_after}, b'{"detail":"busy"}'
         reply = self.client.request(method, path, content=body, headers=headers)
         return reply.status_code, dict(reply.headers), reply.content
 
 
-def run(argv, env, gateway, sleeps=None):
+def run(
+    argv: list[str],
+    env: dict[str, str],
+    gateway: smoke_api.Transport,
+    sleeps: list[float] | None = None,
+) -> int:
     waits = sleeps if sleeps is not None else []
     return smoke_api.main(argv, env=env, transport=gateway, sleep=waits.append)
 
@@ -106,7 +131,7 @@ def test_login_comes_from_the_environment_and_is_checked_against_a_call_without_
     client, capsys
 ) -> None:
     gateway = Gateway(client, login=USER_PASSWORD)
-    code = run(["http://x.test", "--symbol", "AAA"], {"NSE_BASIC_AUTH": USER_PASSWORD}, gateway)
+    code = run(["https://x.test", "--symbol", "AAA"], {"NSE_BASIC_AUTH": USER_PASSWORD}, gateway)
     captured = capsys.readouterr()
     assert code == 0, captured.out
     first = gateway.log[0]
@@ -117,14 +142,14 @@ def test_login_comes_from_the_environment_and_is_checked_against_a_call_without_
 
 def test_a_wrong_login_fails(client, capsys) -> None:
     gateway = Gateway(client, login=USER_PASSWORD)
-    code = run(["http://x.test", "--symbol", "AAA"], {"NSE_BASIC_AUTH": "tester:wrong"}, gateway)
+    code = run(["https://x.test", "--symbol", "AAA"], {"NSE_BASIC_AUTH": "tester:wrong"}, gateway)
     assert code == 1
     assert "login missing or wrong" in capsys.readouterr().out
 
 
-def test_a_server_that_does_not_ask_for_the_login_fails_the_401_check(client) -> None:
+def test_a_server_that_does_not_ask_for_the_login_fails_the_401_check(client, capsys) -> None:
     code = run(
-        ["http://x.test", "--symbol", "AAA"], {"NSE_BASIC_AUTH": USER_PASSWORD}, Gateway(client)
+        ["https://x.test", "--symbol", "AAA"], {"NSE_BASIC_AUTH": USER_PASSWORD}, Gateway(client)
     )
     assert code == 1
 
@@ -147,13 +172,20 @@ def test_429_gives_up_after_six_tries(client, capsys) -> None:
 
 
 def test_408_is_a_reported_failure_and_not_retried(client, capsys) -> None:
-    def transport(method, url, headers, body):
+    scan_calls: list[str] = []
+    inner = Gateway(client)
+
+    def transport(
+        method: str, url: str, headers: dict[str, str], body: bytes | None
+    ) -> tuple[int, dict[str, str], bytes]:
         if url.endswith("/api/scan"):
+            scan_calls.append(url)
             return 408, {}, b'{"detail":"time limit"}'
-        return Gateway(client)(method, url, headers, body)
+        return inner(method, url, headers, body)
 
     code = run(["http://x.test", "--symbol", "AAA"], {}, transport)
     assert code == 1
+    assert len(scan_calls) == 1
     assert "time limit" in capsys.readouterr().out
 
 
@@ -164,8 +196,190 @@ def test_an_unknown_symbol_is_a_failure_when_it_is_not_a_404(client) -> None:
 
 def test_bad_arguments_exit_before_any_call(client) -> None:
     gateway = Gateway(client)
-    with pytest.raises(SystemExit):
-        run(["ftp://x"], {}, gateway)
-    with pytest.raises(SystemExit):
-        run(["http://x.test"], {"NSE_BASIC_AUTH": "no-colon"}, gateway)
+    for argv, env in (
+        (["ftp://x"], {}),
+        (["http://x.test"], {"NSE_BASIC_AUTH": "no-colon"}),
+        (["http://example.com"], {"NSE_BASIC_AUTH": USER_PASSWORD}),  # a login in clear text
+    ):
+        with pytest.raises(SystemExit) as stop:
+            run(argv, env, gateway)
+        assert stop.value.code == 2
     assert gateway.log == []
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "https://scanner.example.com",
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://[::1]:8000",
+    ],
+)
+def test_a_login_is_allowed_over_https_or_on_this_machine(client, base: str) -> None:
+    assert (
+        run(
+            [base, "--symbol", "AAA"],
+            {"NSE_BASIC_AUTH": USER_PASSWORD},
+            Gateway(client, USER_PASSWORD),
+        )
+        == 0
+    )
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("9999", 60.0), ("inf", 5.0), ("nan", 5.0), ("soon", 5.0), ("-3", 0.0), ("2.5", 2.5)],
+)
+def test_retry_after_is_capped_and_bad_values_are_ignored(
+    client, header: str, expected: float
+) -> None:
+    waits: list[float] = []
+    run(
+        ["http://x.test", "--symbol", "AAA"], {}, Gateway(client, busy=1, retry_after=header), waits
+    )
+    assert waits == [expected]
+
+
+def good(path: str) -> bytes:
+    return json.dumps({"/api/health": {"ok": True}}.get(path, {})).encode()
+
+
+def scripted(answers: dict[str, bytes]) -> smoke_api.Transport:
+    """A transport that answers 200 with the given bodies, or {} for a path that is not listed."""
+
+    def transport(
+        method: str, url: str, headers: dict[str, str], body: bytes | None
+    ) -> tuple[int, dict[str, str], bytes]:
+        path = "/" + url.split("/", 3)[3]
+        if path.endswith("NOSUCHSTOCKZZ"):
+            return 404, {}, b"{}"
+        return 200, {}, answers.get(path, b"{}")
+
+    return transport
+
+
+def test_odd_shapes_are_recorded_failures_not_tracebacks(capsys) -> None:
+    for answers in (
+        {"/api/scans": b'{"a": 1}'},  # not a list
+        {"/api/scans": b"[1]"},  # a scan that is not an object
+        {"/api/scans": b'[{"id": "x"}]'},  # no condition
+        {"/api/scans": b"[]"},  # empty library
+        {"/api/health": b"[]"},  # not an object
+        {"/api/meta": b"[]"},
+        {"/api/catalog": b'"text"'},
+        {"/api/health": b"not json"},
+    ):
+        assert run(["http://x.test"], {}, scripted(answers)) == 1, answers
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_a_call_that_raises_is_a_recorded_failure(capsys) -> None:
+    def broken(*_: Any) -> Any:
+        raise ConnectionResetError("reset by peer")
+
+    assert run(["http://x.test"], {}, broken) == 1
+    err = capsys.readouterr().err
+    assert "got 0, wanted 200" in err and "reset by peer" in err
+
+
+# --- the real urllib transport against a real server on this machine ---
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str | None]] = []  # (path, Authorization header)
+
+
+@pytest.fixture
+def serve() -> Iterator[Callable[..., tuple[str, Recorder]]]:
+    """Start a throwaway server; ``serve(handler_fn)`` returns (base_url, recorder)."""
+    servers: list[ThreadingHTTPServer] = []
+
+    def start(respond: Callable[[BaseHTTPRequestHandler, Recorder], None]) -> tuple[str, Recorder]:
+        recorder = Recorder()
+
+        class Handler(BaseHTTPRequestHandler):
+            def _go(self) -> None:
+                recorder.requests.append((self.path, self.headers.get("Authorization")))
+                respond(self, recorder)
+
+            do_GET = do_POST = _go  # noqa: N815
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return f"http://127.0.0.1:{server.server_address[1]}", recorder
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def reply(
+    handler: BaseHTTPRequestHandler, status: int, body: bytes = b"{}", **headers: str
+) -> None:
+    handler.send_response(status)
+    handler.send_header("Content-Length", str(len(body)))
+    for key, value in headers.items():
+        handler.send_header(key.replace("_", "-"), value)
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def test_real_transport_sends_the_login_except_on_the_401_check(serve) -> None:
+    wanted = "Basic " + base64.b64encode(USER_PASSWORD.encode()).decode()
+
+    def respond(handler: BaseHTTPRequestHandler, _: Recorder) -> None:
+        if handler.headers.get("Authorization") != wanted:
+            reply(handler, 401)
+        else:
+            reply(handler, 200, b'{"ok": true}')
+
+    base, recorder = serve(respond)
+    smoke = smoke_api.Smoke(base, USER_PASSWORD, out=lambda _: None)
+    smoke.call(smoke_api.Call("no login", "GET", "/api/health", expect=401, auth=False))
+    smoke.call(smoke_api.Call("health", "GET", "/api/health", shape=dict))
+    assert smoke.failures == []
+    assert recorder.requests[0][1] is None
+    assert recorder.requests[1][1] == wanted
+
+
+def test_real_transport_does_not_follow_a_redirect_with_the_login(serve) -> None:
+    elsewhere, other = serve(lambda h, _: reply(h, 200))
+    base, _ = serve(lambda h, _: reply(h, 302, b"", Location=elsewhere + "/steal"))
+    smoke = smoke_api.Smoke(base, USER_PASSWORD, out=lambda _: None)
+    smoke.call(smoke_api.Call("health", "GET", "/api/health"))
+    assert other.requests == []  # nothing was sent to the other place
+    assert smoke.failures == ["GET /api/health: got 302, wanted 200"]
+
+
+def test_real_transport_refused_connection_is_a_failure_line() -> None:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]  # nobody listens here once the socket is closed
+    lines: list[str] = []
+    smoke = smoke_api.Smoke(f"http://127.0.0.1:{port}", None, out=lines.append)
+    smoke.call(smoke_api.Call("health", "GET", "/api/health"))
+    assert len(smoke.failures) == 1 and "got 0, wanted 200" in smoke.failures[0]
+    assert any("no answer" in line for line in lines)
+
+
+def test_real_transport_timeout_is_a_failure_line(serve, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(smoke_api, "TIMEOUT_SECONDS", 0.2)
+
+    def slow(handler: BaseHTTPRequestHandler, _: Recorder) -> None:
+        time.sleep(1.0)
+        with contextlib.suppress(OSError):  # the client has gone
+            reply(handler, 200)
+
+    base, _ = serve(slow)
+    smoke = smoke_api.Smoke(base, None, out=lambda _: None)
+    smoke.call(smoke_api.Call("health", "GET", "/api/health"))
+    assert len(smoke.failures) == 1 and "got 0, wanted 200" in smoke.failures[0]
+    assert "timed out" in smoke.failures[0].lower() or "Timeout" in smoke.failures[0]

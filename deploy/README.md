@@ -153,7 +153,7 @@ python scripts/smoke_api.py https://scanner.example.com
 unset NSE_BASIC_AUTH U W
 ```
 
-With the login set it also checks that `/api/health` without it answers 401.
+With the login set it also checks that `/api/health` without it answers 401. With a login set the address must be `https://` or on this machine, and a redirect is a failure (the login is never forwarded). A call that gets no answer is listed in the problems at the end instead of a traceback.
 
 ## Rotate the password
 
