@@ -36,7 +36,7 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
         : null
   // a value the editors cannot take (null, text where a number belongs) stays visible, read-only
   const odd = (name: string, raw: unknown) => (
-    <span className="px-1.5 text-sm">
+    <span className="min-w-0 whitespace-normal break-words px-1.5 text-sm">
       {name}: {typeof raw === 'string' || typeof raw === 'number' ? String(raw) : 'not set'}
     </span>
   )
@@ -107,10 +107,11 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
   return (
     <>
       <DayEditor node={node} side={side} onChange={onChange} />{' '}
-      {/* one nowrap run so the line never breaks inside SMA(Close, 200); scrolls only if wider than the screen */}
+      {/* one nowrap run so the line never breaks inside SMA(Close, 200); scrolls only if wider than the screen.
+          The -m-1 p-1 gives the 3px focus ring of the buttons room, because overflow-x-auto also clips vertically. */}
       <span
         data-testid="indicator-call"
-        className="inline-flex max-w-full flex-nowrap items-center gap-x-0.5 overflow-x-auto whitespace-nowrap"
+        className="inline-flex -m-1 max-w-full flex-nowrap items-center gap-x-0.5 overflow-x-auto whitespace-nowrap p-1"
       >
         <WordMenu
           label={`${side} indicator`}

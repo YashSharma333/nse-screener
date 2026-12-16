@@ -116,7 +116,7 @@ describe('RuleLine', () => {
   })
   it('every word is a named button reachable by Tab', async () => {
     const { user } = setup()
-    const group = screen.getByRole('group')
+    const group = screen.getByRole('group', { name: /^Rule/ })
     const buttons = within(group).getAllByRole('button')
     expect(buttons.length).toBeGreaterThanOrEqual(7)
     for (const b of buttons) {
@@ -129,7 +129,7 @@ describe('RuleLine', () => {
     expect(buttons[1]).toHaveFocus()
   })
   describe('day first, indicators like calls', () => {
-    const text = () => screen.getByRole('group').textContent
+    const text = () => screen.getByRole('group', { name: /^Rule/ }).textContent
     const num = { type: 'number', value: 1 } as const
     it('writes Daily before a price field', () => {
       setup({ type: 'compare', op: '>', left: { type: 'field', name: 'close' }, right: num })
@@ -164,7 +164,7 @@ describe('RuleLine', () => {
           onChange={vi.fn()}
         />,
       )
-      expect(screen.getByRole('group').textContent).toMatch(/^Daily OBV(?!\()/)
+      expect(screen.getByRole('group', { name: /^Rule/ }).textContent).toMatch(/^Daily OBV(?!\()/)
     })
     it('shows "10 day ago" after setting 10 and Daily again after 0, without a days_ago key', async () => {
       const node: CompareNode = {
@@ -237,6 +237,93 @@ describe('RuleLine', () => {
         'Right field: Close',
       ]) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+    })
+  })
+
+  describe('wrapping on a phone (classes only: jsdom has no layout, 375 px was not measured)', () => {
+    const mixed: CompareNode = {
+      type: 'compare',
+      op: '>',
+      left: { type: 'indicator', name: 'sma', params: { length: 50 }, days_ago: 1 },
+      right: { type: 'field', name: 'close' },
+    }
+    it('wraps each operand in a named group that does not break inside itself', () => {
+      setup(mixed)
+      const operands = screen.getAllByTestId('operand')
+      expect(operands).toHaveLength(2)
+      for (const o of operands) {
+        expect(o).toHaveClass('whitespace-nowrap', 'max-w-full', 'flex-wrap')
+        expect(o).toHaveAttribute('role', 'group')
+      }
+      expect(screen.getByRole('group', { name: 'Left operand' })).toBe(operands[0])
+      expect(screen.getByRole('group', { name: 'Right operand' })).toBe(operands[1])
+      expect(operands[0]?.textContent).toMatch(/^1 day ago\s*SMA\(Close, 50\)$/)
+      expect(operands[1]?.textContent).toMatch(/^Daily\s*Close/)
+    })
+    it('lets the three parts of the rule wrap between each other', () => {
+      setup(mixed)
+      const rule = screen.getByRole('group', { name: /^Rule/ })
+      expect(rule).toHaveClass('flex-wrap', 'max-w-full')
+      expect(rule.children).toHaveLength(3)
+      expect(rule.children[0]).toBe(screen.getByRole('group', { name: 'Left operand' }))
+      expect(rule.children[2]).toBe(screen.getByRole('group', { name: 'Right operand' }))
+    })
+    it('gives the scrolling indicator call room for the focus ring', () => {
+      setup(mixed)
+      const call = screen.getByTestId('indicator-call')
+      expect(call).toHaveClass('overflow-x-auto', 'max-w-full', 'p-1', '-m-1')
+    })
+    it('lets text-only parts wrap and break long words inside their operand', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: {
+          type: 'math',
+          op: '*',
+          left: { type: 'number', value: 1.5 },
+          right: {
+            type: 'indicator',
+            name: 'sma',
+            source: { type: 'field', name: 'volume' },
+            params: { length: 20 },
+          },
+        } as never,
+        right: { type: 'field', name: 'close' },
+      })
+      const left = screen.getByRole('group', { name: 'Left operand' })
+      const text = left.firstElementChild
+      expect(text).toHaveClass('min-w-0', 'break-words', 'whitespace-normal')
+      expect(text?.textContent).toMatch(/SMA/)
+    })
+    it('makes word buttons at least 40 px tall on phones and keeps 32 px on desktop', () => {
+      setup(mixed)
+      for (const b of within(screen.getByRole('group', { name: /^Rule/ })).getAllByRole('button')) {
+        // the ⇄ switch is a square icon button: it grows in both directions
+        if (/switch to/.test(b.getAttribute('aria-label') ?? ''))
+          expect(b).toHaveClass('max-sm:size-10')
+        else expect(b).toHaveClass('min-h-8', 'max-sm:min-h-10')
+      }
+    })
+    it('keeps keyboard order: day, subject, operator, day, subject', async () => {
+      const { user } = setup(mixed)
+      const buttons = within(screen.getByRole('group', { name: /^Rule/ })).getAllByRole('button')
+      const names = buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)
+      const at = (re: RegExp) => names.findIndex((n) => re.test(n))
+      const order = [
+        /^Left days ago/,
+        /^Left indicator/,
+        /^Left SMA length/,
+        /^Operator|Greater/i,
+        /^Right days ago/,
+        /^Right field/,
+      ].map(at)
+      expect(order.every((n) => n >= 0)).toBe(true)
+      expect([...order].sort((a, b) => a - b)).toEqual(order)
+      // Tab walks the buttons in that same order
+      for (const b of buttons) {
+        await user.tab()
+        expect(b).toHaveFocus()
       }
     })
   })

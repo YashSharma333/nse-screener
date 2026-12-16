@@ -51,10 +51,12 @@ export function RuleRow({
         onCheckedChange={onCheckedChange}
         aria-label={switchName}
       />
-      {words !== undefined && <span className={cn(!effectivelyOn && 'opacity-60')}>{words}</span>}
+      {words !== undefined && (
+        <span className={cn('min-w-0 max-w-full', !effectivelyOn && 'opacity-60')}>{words}</span>
+      )}
       <span
         className={cn(
-          'text-sm',
+          'min-w-0 break-words text-sm',
           words !== undefined && 'basis-full pl-9 text-xs text-muted-foreground',
           !effectivelyOn && 'text-muted-foreground line-through opacity-60',
         )}

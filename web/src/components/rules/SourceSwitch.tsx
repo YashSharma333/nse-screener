@@ -43,6 +43,7 @@ export function SourceSwitch({ catalog, node, onChange, side }: SourceSwitchProp
       type="button"
       variant="ghost"
       size="icon-sm"
+      className="max-sm:size-10"
       aria-label={`${side}: switch to ${to}`}
       title={`Switch to ${to}`}
       onClick={() => {
