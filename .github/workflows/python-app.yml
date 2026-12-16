@@ -120,6 +120,14 @@ jobs:
         run: npm run build
       - name: Bundle budget
         run: npm run check:bundle
+      # Small artifact, so it is kept on every run; scripts/deploy_web.sh installs it on the server.
+      - name: Upload the built app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 14
+          if-no-files-found: error
       - name: Install Chromium for the end-to-end test
         run: npx playwright install --with-deps chromium
       - name: End-to-end test
