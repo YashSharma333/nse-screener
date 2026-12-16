@@ -7,16 +7,14 @@ be rebuilt from the repository. Why it is set up this way:
 
 | File in `deploy/` | Goes to | What it does |
 |---|---|---|
-| `systemd/nse-dashboard.service` | `/etc/systemd/system/` | The scanner page (Streamlit on 127.0.0.1:8501, user `nse`). |
-| `systemd/nse-dashboard.service.d/override.conf` | `/etc/systemd/system/nse-dashboard.service.d/` | 10 s stop limit (shorter restarts); memory: protected up to 150 MB, slowed above 400 MB, restarted at 650 MB. |
 | `systemd/nse-api.service` | `/etc/systemd/system/` | The read-only API (uvicorn on 127.0.0.1:8000, user `nse`, one worker). No MySQL needed. |
-| `systemd/nse-api.service.d/override.conf` | `/etc/systemd/system/nse-api.service.d/` | The same stop limit and memory limits as the dashboard (decision 32). |
+| `systemd/nse-api.service.d/override.conf` | `/etc/systemd/system/nse-api.service.d/` | 10 s stop limit; memory: protected up to 150 MB, slowed above 400 MB, restarted at 650 MB (decision 32). |
 | `systemd/nse-nightly.service`, `nse-nightly.timer` | `/etc/systemd/system/` | `scripts/nightly_update.sh` at 23:59 IST. |
-| `systemd/nse-nightly.service.d/override.conf` | `/etc/systemd/system/nse-nightly.service.d/` | Lower CPU and disk priority than the page; no memory cap (it peaks near 700 MB). |
+| `systemd/nse-nightly.service.d/override.conf` | `/etc/systemd/system/nse-nightly.service.d/` | Lower CPU and disk priority than the live site; no memory cap (it peaks near 700 MB). |
 | `system/zram-generator.conf` | `/etc/systemd/zram-generator.conf` | 475 MB of compressed swap in RAM (lz4, about 4:1), used before the swapfile. |
 | `system/99-nse-memory.conf` | `/etc/sysctl.d/` | Swap settings that suit zram. |
 | `mysql/zz-nse.cnf` | `/etc/mysql/mysql.conf.d/` | 64 MB buffer pool, no binary log, 20 connections, 10-minute `net_write_timeout`. |
-| `nginx/site.conf.example` | `/etc/nginx/sites-available/` (edit first) | HTTPS, the login (HTTP Basic auth, everything except `/robots.txt`), rate limits, the routes (`/api/` to the API, `/classic/` to Streamlit, the built app from `/srv/nse-web/current`) and the gzip lines for `nginx.conf`. |
+| `nginx/site.conf.example` | `/etc/nginx/sites-available/` (edit first) | HTTPS, the login (HTTP Basic auth, everything except `/robots.txt`), rate limits, the routes (`/api/` to the API, the built app from `/srv/nse-web/current`) and the gzip lines for `nginx.conf`. |
 | `../scripts/deploy_web.sh` | run from the repository | Installs a built `web/dist` as a release under `/srv/nse-web/releases/` and switches `current`. |
 | `../scripts/smoke_api.py` | run from the repository | Calls every kind of API endpoint once and prints status, size and time. |
 
@@ -34,14 +32,14 @@ No secrets are kept here: passwords and alert tokens live only in the server's `
 
    ```bash
    sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
-   sudo cp -r deploy/systemd/nse-dashboard.service.d deploy/systemd/nse-api.service.d deploy/systemd/nse-nightly.service.d /etc/systemd/system/
+   sudo cp -r deploy/systemd/nse-api.service.d deploy/systemd/nse-nightly.service.d /etc/systemd/system/
    sudo cp deploy/system/zram-generator.conf /etc/systemd/
    sudo cp deploy/system/99-nse-memory.conf /etc/sysctl.d/
    sudo cp deploy/mysql/zz-nse.cnf /etc/mysql/mysql.conf.d/
    sudo systemctl daemon-reload && sudo sysctl --system
    sudo systemctl start systemd-zram-setup@zram0
    sudo systemctl restart mysql
-   sudo systemctl enable --now nse-dashboard nse-nightly.timer
+   sudo systemctl enable --now nse-nightly.timer
    ```
 
 4. The API: start it first without enabling it, look at it, then enable it.
@@ -82,19 +80,15 @@ No secrets are kept here: passwords and alert tokens live only in the server's `
 Run as `ubuntu` when the nightly job is not running (`systemctl list-units 'nse*'` shows
 `nse-nightly.service` only while it runs). Not between 17:55 and 19:00 UTC.
 
-The scanner page (Streamlit):
+Pull the code, then install requirements when `requirements.txt` changed:
 
 ```bash
 sudo -u nse git -C /home/nse/nse-screener pull --ff-only origin main
-sudo systemctl restart nse-dashboard
 ```
 
-The page is down for about 15 s while Streamlit restarts. Run `pip install -r requirements.txt` in
-the venv first when `requirements.txt` changed. To roll back: `git checkout <previous commit>` in the
-same folder and restart. The API shares this code, so a rollback restarts both:
-`sudo systemctl restart nse-dashboard nse-api`.
+To roll back: `git checkout <previous commit>` in the same folder and restart the API.
 
-The API, after the same `git pull` (the code is shared with the page):
+The API, after that `git pull`:
 
 ```bash
 free -m
@@ -171,27 +165,34 @@ It asks twice; nginx reads the file on every request, so no reload is needed. To
 person use another `<user>` (without `-c`: `-c` starts a new file and removes everyone else). If you
 are locked out, reset it over SSH with the same command.
 
-## Streamlit moves to /classic/
+## Streamlit is removed
 
-`systemd/nse-dashboard.service` now starts Streamlit with `--server.baseUrlPath classic`, so the
-old page answers at `/classic/` and the new app owns `/`. The repository holds the new unit file,
-but the server keeps the old one until Phase 3 of
-[the deploy plan](../docs/superpowers/plans/2026-12-16-deploy.md): then copy the unit, run
-`sudo systemctl daemon-reload && sudo systemctl restart nse-dashboard` (about 15 s down) and switch
-nginx in the same sitting. Do not copy the unit alone: without the matching nginx file the old page
-would be at a path nothing routes to.
+The Streamlit page (`nse-dashboard`, `/classic/`) was removed from the repository and the server
+([decision 37](../docs/DECISIONS.md)). On a server that still has it, as `ubuntu`, not between 17:55
+and 19:00 UTC:
+
+```bash
+sudo systemctl disable --now nse-dashboard
+sudo rm -rf /etc/systemd/system/nse-dashboard.service /etc/systemd/system/nse-dashboard.service.d
+sudo systemctl daemon-reload
+```
+
+Then edit `/etc/nginx/sites-available/rush`: delete the `location = /classic` and `location /classic/`
+blocks (the new `nginx/site.conf.example` has none), run `sudo nginx -t`, then
+`sudo systemctl reload nginx`. Finally, in the project folder, `sudo -u nse git pull --ff-only origin main`
+and `sudo -u nse .venv/bin/pip uninstall -y streamlit plotly`.
 
 ## Check the server
 
 ```bash
-systemctl is-active nse-dashboard nse-api mysql nginx nse-nightly.timer   # all "active"
+systemctl is-active nse-api mysql nginx nse-nightly.timer   # all "active"
 swapon --show && zramctl                                          # zram0 (prio 100) and /swapfile
-systemctl show nse-dashboard nse-api -p MemoryCurrent -p MemoryPeak
+systemctl show nse-api -p MemoryCurrent -p MemoryPeak
 journalctl -u nse-nightly --since yesterday | grep Consumed       # the last run's time and memory peak
 ```
 
 ## Undo a memory setting
 
 Each file says how in its first lines. In short: delete the file, `sudo systemctl daemon-reload`,
-and restart the service it belongs to (`nse-api` and `nse-dashboard` share the same lines; MySQL: put back the 128M line). zram and sysctl settings
+and restart the service it belongs to (MySQL: put back the 128M line). zram and sysctl settings
 are gone after a reboot once their files are deleted.

@@ -65,7 +65,7 @@ dict per `true_false_paths` entry, in that order, switched-off parts included:
 `{path, text, on, passed, left, right}`. `on` is True when the part and all its parents are on and
 (for a group) something is left after pruning. `passed` judges the part on its own (parents are not
 applied) and is None when it is off or the history is empty. `left`/`right` are a compare's two
-sides as plain floats (None for groups, off parts and NaN). `explain` stays for the Streamlit page.
+sides as plain floats (None for groups, off parts and NaN). `explain` is used by the API's `/api/explain`.
 
 ### The parts
 

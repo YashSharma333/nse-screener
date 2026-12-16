@@ -13,8 +13,8 @@ indices, corporate actions, NSE's 52-week file; `nse_files.py` is the one polite
 -> MySQL (`src/db/models.py`) -> `src/etl/adjusted_prices.py` (adjusted prices are computed from raw
 prices and the applied events in `adj_factors`, never stored) -> `src/db/data_service.py` and
 `src/computation/indicators/` (the indicator cache `data/processed/indicators.parquet`; renamed
-stocks are joined into one series there) -> `src/conditions/` -> `src/strategies/` -> `ui/`
-(Streamlit, read-only: it reads only the Parquet cache). `src/etl/daily_update.py` runs the daily
+stocks are joined into one series there) -> `src/conditions/` -> `src/strategies/` -> `api/`
+(the read-only API: it reads only the Parquet cache). `src/etl/daily_update.py` runs the daily
 chain (`python run_pipeline.py --update`).
 
 ## 2. Tables and migrations
