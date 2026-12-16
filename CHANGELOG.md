@@ -7,6 +7,9 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
 
+### Fixed
+- deploy: `scripts/smoke_api.py` sends its own `User-Agent`; Cloudflare in front of the site blocked urllib's default one with error 1010 (403) while `curl` worked.
+
 ### Added
 - docs: Phase 0 and Phase 2 results of the deploy plan and the API's measured memory (decision 32); the API ran on the server for the first time, not enabled and not public.
 - deploy: files to run the API and the web app on the server, not yet deployed: `nse-api.service` and its memory override (same limits as the dashboard, a test checks they match), an nginx example with one HTTP Basic login for everything except `/robots.txt`, the API and static routes, rate limits and Streamlit at `/classic/` (`nse-dashboard.service` gets `--server.baseUrlPath classic`, applied on the server later), `scripts/deploy_web.sh` (release folders, atomic switch, keeps 3, rollback line), `scripts/smoke_api.py` (every route, 401 without the login, credentials only from `NSE_BASIC_AUTH`), tests for all of them and the README steps in `deploy/README.md`. The CI `web` job uploads `web/dist` as the `web-dist` artifact (14 days; workflow change). Decision 35.

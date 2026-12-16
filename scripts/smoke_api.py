@@ -35,6 +35,8 @@ from typing import Any
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, dict[str, str], bytes]]
 
 MAX_TRIES = 6
+# Cloudflare in front of the site answers "error 1010" to the default Python-urllib agent.
+USER_AGENT = "nse-smoke/1.0"
 DEFAULT_RETRY_SECONDS = 5.0
 MAX_RETRY_SECONDS = 60.0
 TIMEOUT_SECONDS = 200.0  # above the proxy's 150 s, so the proxy's answer is what we see
@@ -108,7 +110,7 @@ class Smoke:
         self.failures: list[str] = []
 
     def _headers(self, auth: bool, has_body: bool) -> dict[str, str]:
-        headers = {"Accept": "application/json"}
+        headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
         if has_body:
             headers["Content-Type"] = "application/json"
         if auth and self.credentials:
