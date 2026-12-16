@@ -64,8 +64,16 @@ No secrets are kept here: passwords and alert tokens live only in the server's `
    ```
 
 6. The built app, then nginx (see "Deploy the web app" below for the first command): adapt
-   `nginx/site.conf.example`, turn on the gzip lines in `/etc/nginx/nginx.conf`, keep a copy of the
-   old site file, then `sudo nginx -t && sudo systemctl reload nginx`.
+   `nginx/site.conf.example`, turn on the gzip lines in `/etc/nginx/nginx.conf`. First keep a copy
+   of the old site file (use its real name for `<name>`), then edit, test and reload:
+
+   ```bash
+   sudo cp /etc/nginx/sites-available/<name> /etc/nginx/sites-available/<name>.bak
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+   To go back to the old site file: `sudo cp /etc/nginx/sites-available/<name>.bak
+   /etc/nginx/sites-available/<name> && sudo nginx -t && sudo systemctl reload nginx`.
 
 ## Deploy a merged pull request
 
@@ -81,7 +89,8 @@ sudo systemctl restart nse-dashboard
 
 The page is down for about 15 s while Streamlit restarts. Run `pip install -r requirements.txt` in
 the venv first when `requirements.txt` changed. To roll back: `git checkout <previous commit>` in the
-same folder and restart.
+same folder and restart. The API shares this code, so a rollback restarts both:
+`sudo systemctl restart nse-dashboard nse-api`.
 
 The API, after the same `git pull` (the code is shared with the page):
 
@@ -113,6 +122,9 @@ switches `current` in one atomic step (no nginx reload) and keeps the newest 3 r
 the previous release and the one-line rollback command: paste that line to go back. Set
 `NSE_WEB_ROOT` to use another folder than `/srv/nse-web`.
 
+A browser tab that stayed open across a web deploy can get a 404 for a lazy chunk (the old hashed
+file is gone once a release is pruned) until it is reloaded.
+
 Paste only commands into the terminal, never a copied terminal session: bash runs every pasted line.
 
 ## Smoke test
@@ -125,6 +137,9 @@ times.
 ```bash
 python scripts/smoke_api.py http://127.0.0.1:8000 --symbol RELIANCE
 ```
+
+On localhost there is no login: run `unset NSE_BASIC_AUTH` first if it is set in that shell, or the
+script will expect a 401 from `/api/health` without credentials and fail.
 
 Through nginx (with the login), put the credentials in the environment, never in the command. Type
 the password at the prompt:

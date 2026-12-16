@@ -51,6 +51,9 @@ server {
         auth_basic           "NSE screener";
         auth_basic_user_file /etc/nginx/.htpasswd-nse;
 
+        # A request over a rate limit gets 429 (nginx's default is 503, which looks like an outage).
+        limit_req_status 429;
+
         add_header X-Robots-Tag $site_noindex always;
         add_header X-Content-Type-Options nosniff always;
         add_header Referrer-Policy same-origin always;
@@ -87,6 +90,11 @@ server {
                 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
                 proxy_set_header X-Forwarded-Proto $scheme;
                 proxy_read_timeout 150;
+        }
+
+        # "/classic" without the slash must not fall into the app's routes.
+        location = /classic {
+                return 301 /classic/;
         }
 
         # The old Streamlit page (started with --server.baseUrlPath classic).

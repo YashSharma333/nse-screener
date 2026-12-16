@@ -84,13 +84,32 @@ class Block:
             yield from child.walk()
 
 
+def _strip_comments(text: str) -> str:
+    """Remove # comments, but not a # inside a quoted string."""
+    out: list[str] = []
+    in_quote = False
+    in_comment = False
+    for ch in text:
+        if in_comment:
+            if ch == "\n":
+                in_comment = False
+                out.append(ch)
+            continue
+        if ch == '"':
+            in_quote = not in_quote
+        if ch == "#" and not in_quote:
+            in_comment = True
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
 def parse_nginx(text: str) -> Block:
-    text = re.sub(r"#[^\n]*", "", text)
     root = Block("root")
     stack = [root]
     buf = ""
     in_quote = False
-    for ch in text:
+    for ch in _strip_comments(text):
         if ch == '"':
             in_quote = not in_quote
         if not in_quote and ch in "{};":
@@ -110,13 +129,31 @@ def parse_nginx(text: str) -> Block:
     return root
 
 
+def _root() -> Block:
+    return parse_nginx(NGINX_EXAMPLE.read_text())
+
+
 def _servers() -> list[Block]:
-    root = parse_nginx(NGINX_EXAMPLE.read_text())
-    return [b for b in root.children if b.name == "server"]
+    return [b for b in _root().children if b.name == "server"]
 
 
 def _locations(server: Block) -> list[Block]:
-    return [b for b in server.children if b.name.startswith("location")]
+    """Every location of the server, including ones nested inside another location."""
+    return [b for b in server.walk() if b.name.startswith("location")]
+
+
+def _all_locations() -> list[tuple[Block, Block]]:
+    return [(s, loc) for s in _servers() for loc in _locations(s)]
+
+
+def _location(name: str) -> Block:
+    found = [loc for _, loc in _all_locations() if loc.name == name]
+    assert len(found) == 1, f"expected exactly one {name!r}"
+    return found[0]
+
+
+def _serving_server() -> Block:
+    return next(s for s in _servers() if any(b.has("root") for b in s.walk()))
 
 
 def test_nginx_reader_handles_quotes_and_comments() -> None:
@@ -124,6 +161,18 @@ def test_nginx_reader_handles_quotes_and_comments() -> None:
     server = root.children[0]
     assert server.directives == ['return 200 "a;b{c"']
     assert server.children[0].directives == ["root /x"]
+
+
+def test_nginx_reader_keeps_a_hash_inside_quotes() -> None:
+    root = parse_nginx('server { add_header X "a # b"; # a comment\n return 200 "#1"; }')
+    assert root.children[0].directives == ['add_header X "a # b"', 'return 200 "#1"']
+
+
+def test_nginx_reader_finds_nested_locations() -> None:
+    root = parse_nginx("server { location /a/ { location /a/b/ { return 204; } } }")
+    names = [b.name for b in root.children[0].walk() if b.name.startswith("location")]
+    assert names == ["location /a/", "location /a/b/"]
+    assert [b.name for b in _locations(root.children[0])] == names
 
 
 def test_every_serving_server_block_has_a_login() -> None:
@@ -138,14 +187,15 @@ def test_every_serving_server_block_has_a_login() -> None:
 
 def test_only_robots_txt_is_open() -> None:
     for server in _servers():
-        for loc in _locations(server):
-            off = loc.value("auth_basic") == "off"
-            if loc.name == "location = /robots.txt":
-                assert off, "robots.txt must be reachable without a login"
-            else:
-                assert not off, f"{loc.name} must not turn the login off"
-    names = [loc.name for s in _servers() for loc in _locations(s)]
-    assert "location = /robots.txt" in names
+        if any(b.has("proxy_pass") or b.has("root") for b in server.walk()):
+            assert server.value("auth_basic") != "off", "the login must not be off server-wide"
+    for _, loc in _all_locations():
+        off = loc.value("auth_basic") == "off"
+        if loc.name == "location = /robots.txt":
+            assert off, "robots.txt must be reachable without a login"
+        else:
+            assert not off, f"{loc.name} must not turn the login off"
+    assert "location = /robots.txt" in [loc.name for _, loc in _all_locations()]
 
 
 def test_nginx_example_has_no_password_or_hash() -> None:
@@ -156,46 +206,93 @@ def test_nginx_example_has_no_password_or_hash() -> None:
     assert not re.search(r"password\s*[:=]", text, re.IGNORECASE)
 
 
-def test_api_proxy_waits_longer_than_a_scan_may_run() -> None:
-    locations = [loc for s in _servers() for loc in _locations(s) if loc.name == "location /api/"]
-    assert len(locations) == 1
-    api = locations[0]
-    assert api.value("proxy_pass") == "http://127.0.0.1:8000"
-    timeout = api.value("proxy_read_timeout")
-    assert timeout is not None and timeout.isdigit()
-    assert int(timeout) > SCAN_TIME_LIMIT_SECONDS
-    assert not api.has("proxy_set_header Upgrade $http_upgrade")  # no WebSocket on the API
+def test_every_proxy_to_the_api_waits_longer_than_a_scan_may_run() -> None:
+    api = [loc for _, loc in _all_locations() if loc.value("proxy_pass") == "http://127.0.0.1:8000"]
+    assert len(api) >= 2, "the prefix and the regex location both proxy to the API"
+    for loc in api:
+        timeout = loc.value("proxy_read_timeout")
+        assert timeout is not None and timeout.isdigit(), loc.name
+        assert int(timeout) > SCAN_TIME_LIMIT_SECONDS, loc.name
+        assert not loc.has("proxy_set_header Upgrade $http_upgrade")  # no WebSocket on the API
+
+
+def test_prefix_and_regex_api_locations_send_the_same_headers() -> None:
+    prefix = _location("location /api/")
+    regex = next(loc for _, loc in _all_locations() if loc.name.startswith("location ~ ^/api/"))
+
+    def headers(loc: Block) -> list[str]:
+        return sorted(d for d in loc.directives if d.startswith("proxy_set_header"))
+
+    assert headers(prefix) == headers(regex)
+    assert prefix.value("proxy_http_version") == regex.value("proxy_http_version")
 
 
 def test_streamlit_keeps_its_websocket_under_classic() -> None:
-    classic = [loc for s in _servers() for loc in _locations(s) if loc.name == "location /classic/"]
-    assert len(classic) == 1
-    assert classic[0].value("proxy_pass") == "http://127.0.0.1:8501"
-    assert "proxy_set_header Upgrade $http_upgrade" in classic[0].directives
+    classic = _location("location /classic/")
+    assert classic.value("proxy_pass") == "http://127.0.0.1:8501"
+    assert "proxy_set_header Upgrade $http_upgrade" in classic.directives
+    assert 'proxy_set_header Connection "upgrade"' in classic.directives
 
 
-def test_static_app_caching_and_headers() -> None:
-    server = next(s for s in _servers() if any(b.has("root") for b in s.walk()))
+def test_bare_classic_redirects_to_the_trailing_slash() -> None:
+    bare = _location("location = /classic")
+    assert bare.directives == ["return 301 /classic/"]
+
+
+def test_static_app_serving_rules() -> None:
+    server = _serving_server()
     assert server.value("root") == "/srv/nse-web/current"
-    text = NGINX_EXAMPLE.read_text()
-    assert "try_files $uri /index.html" in text
-    assets = next(loc for loc in _locations(server) if loc.name == "location /assets/")
-    assert any("public, max-age=31536000, immutable" in d for d in assets.directives)
-    assert "X-Content-Type-Options" in text and "nosniff" in text
-    assert "Referrer-Policy" in text and "same-origin" in text
-    assert "no-cache" in text
+    assert "try_files $uri /index.html" in _location("location /").directives
+    assets = _location("location /assets/")
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable" always' in (
+        assets.directives
+    )
+    for name in ("location = /index.html", "location /"):
+        assert 'add_header Cache-Control "no-cache" always' in _location(name).directives, name
 
 
-def test_rate_limits_are_declared() -> None:
-    text = NGINX_EXAMPLE.read_text()
-    assert len(re.findall(r"^limit_req_zone ", text, re.MULTILINE)) >= 2
-    server = next(s for s in _servers() if any(b.has("root") for b in s.walk()))
-    scan = next(loc for loc in _locations(server) if loc.name.startswith("location ~ ^/api/(scan"))
+def test_a_location_with_its_own_add_header_repeats_the_security_headers() -> None:
+    """nginx drops the server-level add_header lines in a location that has its own."""
+    server = _serving_server()
+    wanted = ["X-Content-Type-Options", "Referrer-Policy"]
+    if any(d.startswith("add_header X-Robots-Tag") for d in server.directives):
+        wanted.append("X-Robots-Tag")
+    checked = 0
+    for loc in _locations(server):
+        added = [d for d in loc.directives if d.startswith("add_header ")]
+        if not added:
+            continue
+        checked += 1
+        for header in wanted:
+            assert any(f"add_header {header} " in d for d in added), (loc.name, header)
+    assert checked >= 3
+    for header in wanted:
+        assert any(d.startswith(f"add_header {header} ") for d in server.directives), header
+
+
+def test_rate_limits_are_declared_and_used() -> None:
+    root = _root()
+    declared = {
+        m.group(1) for d in root.directives if (m := re.match(r"limit_req_zone \S+ zone=(\w+):", d))
+    }
+    assert len(declared) >= 2
+    used = set()
+    for block in root.walk():
+        for d in block.directives:
+            if m := re.match(r"limit_req zone=(\w+)", d):
+                used.add(m.group(1))
+    assert used, "no location uses a rate limit"
+    assert used <= declared, f"undeclared zones: {used - declared}"
+    scan = next(loc for _, loc in _all_locations() if loc.name.startswith("location ~ ^/api/(scan"))
     assert scan.has("limit_req")
 
 
+def test_rate_limited_requests_answer_429() -> None:
+    assert _serving_server().value("limit_req_status") == "429"
+
+
 def test_hsts_is_only_a_comment() -> None:
-    code = re.sub(r"#[^\n]*", "", NGINX_EXAMPLE.read_text())
+    code = _strip_comments(NGINX_EXAMPLE.read_text())
     assert "Strict-Transport-Security" not in code
 
 
