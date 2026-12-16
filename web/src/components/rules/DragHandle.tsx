@@ -26,7 +26,7 @@ export function DragHandle({ name, canMoveUp, canMoveDown, onMove }: DragHandleP
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="max-sm:size-9"
+          className="max-sm:size-10"
           aria-label={`Move ${name}`}
         >
           <GripVertical aria-hidden />

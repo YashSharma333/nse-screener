@@ -78,7 +78,7 @@ function Operand(props: OperandProps) {
 export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
   return (
     <span
-      className="inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-1"
+      className="inline-flex max-w-full flex-wrap items-center gap-x-0.5 gap-y-1 max-sm:gap-x-1"
       role="group"
       aria-label={`Rule ${path === '' ? '' : path}`.trim()}
     >

@@ -214,11 +214,15 @@ describe('RuleLine', () => {
       })
       expect(text()).toMatch(/^Daily MACD\(Close, 12, 26, 9, Line\)/)
     })
-    it('keeps the call in one nowrap group, with the day word outside it', () => {
+    it('wraps the call between unbreakable units, with the day word outside it', () => {
       // jsdom cannot measure layout, so this only pins the classes
       setup()
       const [call] = screen.getAllByTestId('indicator-call')
-      expect(call).toHaveClass('flex-nowrap', 'whitespace-nowrap')
+      expect(call).toHaveClass('flex-wrap', 'max-w-full')
+      expect(call).not.toHaveClass('overflow-x-auto')
+      const units = within(call as HTMLElement).getAllByTestId('call-unit')
+      expect(units.map((u) => u.textContent)).toEqual(['EMA(', 'Close, ', '20)'])
+      for (const u of units) expect(u).toHaveClass('whitespace-nowrap')
       expect(call?.textContent).toBe('EMA(Close, 20)')
     })
     it('keeps the old accessible names', () => {
@@ -269,10 +273,19 @@ describe('RuleLine', () => {
       expect(rule.children[0]).toBe(screen.getByRole('group', { name: 'Left operand' }))
       expect(rule.children[2]).toBe(screen.getByRole('group', { name: 'Right operand' }))
     })
-    it('gives the scrolling indicator call room for the focus ring', () => {
+    it('never scrolls or clips the indicator call, so the focus ring is always visible', () => {
       setup(mixed)
       const call = screen.getByTestId('indicator-call')
-      expect(call).toHaveClass('overflow-x-auto', 'max-w-full', 'p-1', '-m-1')
+      expect(call.className).not.toMatch(/overflow|-m-|\bp-1\b/)
+    })
+    it('lets an odd read-only value break words', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: { type: 'indicator', name: 'sma', params: { length: null } } as never,
+        right: { type: 'field', name: 'close' },
+      })
+      expect(screen.getByText('length: not set')).toHaveClass('break-words', 'min-w-0')
     })
     it('lets text-only parts wrap and break long words inside their operand', () => {
       setup({

@@ -120,7 +120,7 @@ function RowButtons({ ctx, path, name }: { ctx: Ctx; path: Path; name: string })
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="max-sm:size-9"
+        className="max-sm:size-10"
         aria-label={`Copy ${name}`}
         title={`Copy ${name}`}
         onClick={() => {
@@ -138,7 +138,7 @@ function RowButtons({ ctx, path, name }: { ctx: Ctx; path: Path; name: string })
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="max-sm:size-9"
+            className="max-sm:size-10"
             aria-label={`Duplicate ${name}`}
             title={`Duplicate ${name}`}
             onClick={() => {
@@ -161,7 +161,7 @@ function RowButtons({ ctx, path, name }: { ctx: Ctx; path: Path; name: string })
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="max-sm:size-9"
+            className="max-sm:size-10"
             aria-label={`Delete ${name}`}
             title={`Delete ${name}`}
             onClick={() => {

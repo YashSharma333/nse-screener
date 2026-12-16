@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { DayEditor } from './DayEditor'
 import { NumberEditor } from './NumberEditor'
 import { WordMenu } from './WordMenu'
@@ -45,7 +45,11 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
   if (hasSource(node.name, catalog) && source === null && node.source !== undefined) {
     inside.push({
       key: 'source',
-      el: <span className="px-1.5 text-sm">{describeOperand(node.source, catalog)}</span>,
+      el: (
+        <span className="min-w-0 whitespace-normal break-words px-1.5 text-sm">
+          {describeOperand(node.source, catalog)}
+        </span>
+      ),
     })
   }
   if (hasSource(node.name, catalog) && source !== null) {
@@ -107,33 +111,36 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
   return (
     <>
       <DayEditor node={node} side={side} onChange={onChange} />{' '}
-      {/* one nowrap run so the line never breaks inside SMA(Close, 200); scrolls only if wider than the screen.
-          The -m-1 p-1 gives the 3px focus ring of the buttons room, because overflow-x-auto also clips vertically. */}
+      {/* the call wraps only between units: [NAME(] [item,] [item,] [item)]; each unit never breaks inside itself */}
       <span
         data-testid="indicator-call"
-        className="inline-flex -m-1 max-w-full flex-nowrap items-center gap-x-0.5 overflow-x-auto whitespace-nowrap p-1"
+        className="inline-flex max-w-full flex-wrap items-center gap-x-0.5"
       >
-        <WordMenu
-          label={`${side} indicator`}
-          value={node.name}
-          text={label}
-          options={catalog.indicators.map((i) => ({ value: i.name, label: i.name.toUpperCase() }))}
-          onSelect={(name) => {
-            onChange(renameIndicator(node, name, catalog))
-          }}
-        />
-        {inside.length > 0 && (
-          <>
-            <span>(</span>
-            {inside.map((item, i) => (
-              <Fragment key={item.key}>
-                {item.el}
-                {i < inside.length - 1 && <span className="mr-1">, </span>}
-              </Fragment>
-            ))}
-            <span>)</span>
-          </>
-        )}
+        <span data-testid="call-unit" className="inline-flex items-center whitespace-nowrap">
+          <WordMenu
+            label={`${side} indicator`}
+            value={node.name}
+            text={label}
+            options={catalog.indicators.map((i) => ({
+              value: i.name,
+              label: i.name.toUpperCase(),
+            }))}
+            onSelect={(name) => {
+              onChange(renameIndicator(node, name, catalog))
+            }}
+          />
+          {inside.length > 0 && <span>(</span>}
+        </span>
+        {inside.map((item, i) => (
+          <span
+            key={item.key}
+            data-testid="call-unit"
+            className="inline-flex items-center whitespace-nowrap"
+          >
+            {item.el}
+            {i < inside.length - 1 ? <span className="mr-1">, </span> : <span>)</span>}
+          </span>
+        ))}
       </span>
     </>
   )
