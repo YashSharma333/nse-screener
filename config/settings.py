@@ -61,9 +61,9 @@ SCAN_HISTORY_TOLERANCE: float = 1e-10
 CONDITION_TEXT_MAX: int = 200
 
 # ---------------------------------------------------------------------------
-# Scanner page (ui/Dashboard.py)
+# Scanner (API)
 # ---------------------------------------------------------------------------
-# How many different scans the page and the API remember (each result is small: the matching rows
+# How many different scans the API remembers (each result is small: the matching rows
 # only; one worst-case API answer is about 4 MB, so 16 entries are about 64 MB at most).
 SCAN_CACHE_ENTRIES: int = 16
 # At most this many "values the condition used" columns next to the matches.
@@ -176,7 +176,7 @@ def setup_logging() -> None:
     • File handler  → logs/screener.log  (rotating, 5 MB × 3 backups)
     • Stream handler → sys.stdout
 
-    Call this once at application startup (e.g. in ui/Dashboard.py).
+    Call this once at application startup (e.g. in api/main.py).
     """
     # Ensure the logs directory exists
     LOGS_DIR.mkdir(parents=True, exist_ok=True)

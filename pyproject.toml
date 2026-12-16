@@ -11,7 +11,6 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "run_pipeline.py" = ["T201"]
 "src/strategies/cli.py" = ["T201"]
 "tests/*" = ["ARG", "PT009", "PT018"]
-"ui/*" = ["E402"]
 "migrations/*" = ["E402", "E501"]
 
 

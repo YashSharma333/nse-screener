@@ -1,8 +1,8 @@
 """One stock's detail from its cached history: bars, indicator lines and the latest facts.
 
-Pure logic with no UI and no web code: the Streamlit page and the API both use the same
-indicator specs, so both show the same numbers. It reads nothing itself; the caller loads the
-frame with ``cache_reader.load_with_indicators(DETAIL_INDICATORS, symbols=[symbol])``.
+Pure logic with no UI and no web code: the API uses the
+indicator specs, so every caller shows the same numbers. It reads nothing itself; the caller
+loads the frame with ``cache_reader.load_with_indicators(DETAIL_INDICATORS, symbols=[symbol])``.
 """
 
 from __future__ import annotations
