@@ -336,6 +336,13 @@ nightly job's memory cap proposed in the audit (550 MB) was rejected: it would t
 needs 700 MB. A reboot test on 9 Dec 2026 proved that the files load at boot. On 10 Dec 2026
 MySQL's `net_write_timeout` went from 60 s to 600 s: the low-priority nightly job paused in swap
 for over a minute mid-read and MySQL dropped it (#195).
+**Measured with the API (16 Dec 2026, Phase 2 of the deploy plan).** `nse-api` started by hand on
+127.0.0.1:8000, not enabled, Streamlit idle, no nightly running. Idle 15 s after a restart: 227 MB
+(peak 239 MB). One library scan over 3415 stocks: 8.7 s alone, 11.4 s in the concurrency test, cgroup peak 312 MB
+(limit `MemoryHigh` 400 MB); a second scan 1.5 s later got 429 with `Retry-After: 5` at once. A stock with the
+largest history (`days=2600`): 2.8 s, 70 KB, peak 295 MB, memory fell back to 76 MB afterwards. Available memory
+stayed between 388 and 480 MB with Streamlit idle. Not measured: API and Streamlit busy at the same time
+(Streamlit has peaked at 271 MB), so Phase 4 watches `MemoryPeak` of both and `free -m`.
 
 ## 33. Web app foundations: CI job, pins and browser storage
 **Context.** PR D builds the first part of the web app (plan 2) on a server that must never run Node.
