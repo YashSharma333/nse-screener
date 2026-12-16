@@ -107,27 +107,33 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
   return (
     <>
       <DayEditor node={node} side={side} onChange={onChange} />{' '}
-      <WordMenu
-        label={`${side} indicator`}
-        value={node.name}
-        text={label}
-        options={catalog.indicators.map((i) => ({ value: i.name, label: i.name.toUpperCase() }))}
-        onSelect={(name) => {
-          onChange(renameIndicator(node, name, catalog))
-        }}
-      />
-      {inside.length > 0 && (
-        <>
-          <span>(</span>
-          {inside.map((item, i) => (
-            <Fragment key={item.key}>
-              {item.el}
-              {i < inside.length - 1 && <span>, </span>}
-            </Fragment>
-          ))}
-          <span>)</span>
-        </>
-      )}
+      {/* one nowrap run so the line never breaks inside SMA(Close, 200); scrolls only if wider than the screen */}
+      <span
+        data-testid="indicator-call"
+        className="inline-flex max-w-full flex-nowrap items-center gap-x-0.5 overflow-x-auto whitespace-nowrap"
+      >
+        <WordMenu
+          label={`${side} indicator`}
+          value={node.name}
+          text={label}
+          options={catalog.indicators.map((i) => ({ value: i.name, label: i.name.toUpperCase() }))}
+          onSelect={(name) => {
+            onChange(renameIndicator(node, name, catalog))
+          }}
+        />
+        {inside.length > 0 && (
+          <>
+            <span>(</span>
+            {inside.map((item, i) => (
+              <Fragment key={item.key}>
+                {item.el}
+                {i < inside.length - 1 && <span className="mr-1">, </span>}
+              </Fragment>
+            ))}
+            <span>)</span>
+          </>
+        )}
+      </span>
     </>
   )
 }

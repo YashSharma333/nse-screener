@@ -181,16 +181,45 @@ describe('RuleLine', () => {
       await user.click(screen.getByRole('button', { name: /Left days ago/ }))
       await user.clear(screen.getByRole('textbox'))
       await user.type(screen.getByRole('textbox'), '10{Enter}')
-      const set = onChange.mock.calls[0]?.[1] as CompareNode
+      const set = onChange.mock.lastCall?.[1] as CompareNode
       rerender(<RuleLine catalog={catalog} path="1" node={set} onChange={onChange} />)
       expect(text()).toMatch(/^10 day ago Close/)
       await user.click(screen.getByRole('button', { name: /Left days ago: 10 day ago/ }))
       await user.clear(screen.getByRole('textbox'))
       await user.type(screen.getByRole('textbox'), '0{Enter}')
-      const back = onChange.mock.calls[1]?.[1] as CompareNode
+      const back = onChange.mock.lastCall?.[1] as CompareNode
       expect('days_ago' in back.left).toBe(false)
       rerender(<RuleLine catalog={catalog} path="1" node={back} onChange={onChange} />)
       expect(text()).toMatch(/^Daily Close/)
+    })
+    it('keeps an odd read-only value visible inside the brackets', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: { type: 'indicator', name: 'sma', params: { length: null } } as never,
+        right: num,
+      })
+      expect(text()).toMatch(/SMA\(.*length: not set.*\)/)
+    })
+    it('writes a source and several params with a choice as MACD(Close, 12, 26, 9, Line)', () => {
+      setup({
+        type: 'compare',
+        op: '>',
+        left: {
+          type: 'indicator',
+          name: 'macd',
+          params: { fast: 12, slow: 26, signal: 9, output: 'line' },
+        },
+        right: num,
+      })
+      expect(text()).toMatch(/^Daily MACD\(Close, 12, 26, 9, Line\)/)
+    })
+    it('keeps the call in one nowrap group, with the day word outside it', () => {
+      // jsdom cannot measure layout, so this only pins the classes
+      setup()
+      const [call] = screen.getAllByTestId('indicator-call')
+      expect(call).toHaveClass('flex-nowrap', 'whitespace-nowrap')
+      expect(call?.textContent).toBe('EMA(Close, 20)')
     })
     it('keeps the old accessible names', () => {
       setup({
