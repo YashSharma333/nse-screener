@@ -4,6 +4,20 @@ import { vi } from 'vitest'
 import { RuleRow } from './RuleRow'
 
 describe('RuleRow', () => {
+  it('lets the grey sentence and the words shrink and break (class check; 375 px not measured)', () => {
+    render(
+      <RuleRow
+        switchName="Rule 1.0 on"
+        text="close is above 1"
+        words={<span>words</span>}
+        checked
+        effectivelyOn
+        onCheckedChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('close is above 1')).toHaveClass('min-w-0', 'break-words')
+    expect(screen.getByText('words').parentElement).toHaveClass('min-w-0', 'max-w-full')
+  })
   it('has a named switch that reports changes', async () => {
     const onChange = vi.fn()
     render(

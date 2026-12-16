@@ -13,7 +13,7 @@ export interface NumberEditorProps {
   integer?: boolean
   /** Smallest allowed value. */
   min?: number
-  /** Text on the button when it should differ from the number ("5 days ago"). */
+  /** Text on the button when it should differ from the number ("5 day ago"). */
   display?: string
 }
 

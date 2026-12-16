@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatDay } from '@/format/dates'
 import { formatRupees } from '@/format/money'
+import { useIsPhone } from '@/hooks/useMediaQuery'
 import { useMessages } from '@/hooks/useMessages'
 import { csvFileName, downloadText } from '@/lib/download'
 import { toCsv } from '@/model/csv'
@@ -385,6 +386,7 @@ function Workspace({
   }
 
   const [openSymbol, setOpenSymbol] = useState<string | null>(null)
+  const phone = useIsPhone()
   // The table's order (sorted, searched) is what ArrowUp and ArrowDown walk in the drawer.
   const drawerSymbols = useMemo(
     () =>
@@ -571,12 +573,14 @@ function Workspace({
                     typeSearch(e.target.value)
                   }}
                 />
-                <ColumnMenu
-                  all={result.value_columns}
-                  selected={shownColumns}
-                  max={max}
-                  onChange={setChosen}
-                />
+                {!phone && (
+                  <ColumnMenu
+                    all={result.value_columns}
+                    selected={shownColumns}
+                    max={max}
+                    onChange={setChosen}
+                  />
+                )}
                 <Button variant="outline" onClick={downloadCsv}>
                   Download CSV
                 </Button>

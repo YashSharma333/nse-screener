@@ -1,4 +1,4 @@
-import { defaultIndicator, describeOperand, operandChoices } from './catalog'
+import { daysAgoText, defaultIndicator, describeOperand, operandChoices } from './catalog'
 import type { CatalogResponse } from '@/api/types'
 import { parseTree } from './tree'
 import { sampleCatalog } from './samples/catalog'
@@ -172,5 +172,14 @@ describe('no price names typed in the rule builder', () => {
       .filter(([, text]) => /["'`](close|open|high|low|volume)["'`]/.test(text))
       .map(([path]) => path)
     expect(hits).toEqual([])
+  })
+})
+
+describe('daysAgoText', () => {
+  it('says Daily for today and "N day ago" for any other number', () => {
+    expect(daysAgoText(undefined)).toBe('Daily')
+    expect(daysAgoText(0)).toBe('Daily')
+    expect(daysAgoText(1)).toBe('1 day ago')
+    expect(daysAgoText(10)).toBe('10 day ago')
   })
 })

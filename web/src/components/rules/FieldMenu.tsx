@@ -1,7 +1,8 @@
-import { NumberEditor } from './NumberEditor'
+import type { ReactNode } from 'react'
+import { DayEditor } from './DayEditor'
 import { WordMenu } from './WordMenu'
 import type { CatalogResponse } from '@/api/types'
-import { daysAgoText, setDaysAgo, wordLabel } from '@/model/catalog'
+import { wordLabel } from '@/model/catalog'
 import type { FieldName, FieldNode, IndexFieldName, IndexNode } from '@/model/tree'
 
 export interface FieldMenuProps {
@@ -10,14 +11,50 @@ export interface FieldMenuProps {
   onChange: (node: FieldNode | IndexNode) => void
   /** Words that say which operand this is, for button names: "Left", "Right". */
   side: string
+  /** Glued to the last word in the same nowrap unit (the price/index switch). */
+  after?: ReactNode
 }
 
-/** A price or an index value as words: the field (or index and field) and "n days ago". */
-export function FieldMenu({ catalog, node, onChange, side }: FieldMenuProps) {
+/** A price or an index value as words: "Daily" or "n day ago" first, then the index (if any) and the field. */
+export function FieldMenu({ catalog, node, onChange, side, after }: FieldMenuProps) {
   const toOptions = (names: string[]) => names.map((n) => ({ value: n, label: wordLabel(n) }))
+  const unit = 'inline-flex items-center whitespace-nowrap'
+  const fieldWord =
+    node.type === 'field' ? (
+      <WordMenu
+        label={`${side} field`}
+        value={node.name}
+        text={wordLabel(node.name)}
+        options={toOptions(catalog.fields)}
+        onSelect={(name) => {
+          onChange({ ...node, name: name as FieldName })
+        }}
+      />
+    ) : (
+      <WordMenu
+        label={`${side} index field`}
+        value={node.name ?? catalog.index_fields[0] ?? ''}
+        text={wordLabel(node.name ?? catalog.index_fields[0] ?? '')}
+        options={toOptions(catalog.index_fields)}
+        onSelect={(name) => {
+          onChange({ ...node, name: name as IndexFieldName })
+        }}
+      />
+    )
+  const day = <DayEditor node={node} side={side} onChange={onChange} />
+  // Unbreakable units: the day word never sits alone, and the switch stays with the field word.
+  if (node.type === 'field') {
+    return (
+      <span data-testid="field-unit" className={unit}>
+        {day} {fieldWord}
+        {after}
+      </span>
+    )
+  }
   return (
     <>
-      {node.type === 'index' && (
+      <span data-testid="field-unit" className={unit}>
+        {day}{' '}
         <WordMenu
           label={`${side} index`}
           value={node.index}
@@ -27,38 +64,11 @@ export function FieldMenu({ catalog, node, onChange, side }: FieldMenuProps) {
             onChange({ ...node, index })
           }}
         />
-      )}
-      {node.type === 'field' ? (
-        <WordMenu
-          label={`${side} field`}
-          value={node.name}
-          text={wordLabel(node.name)}
-          options={toOptions(catalog.fields)}
-          onSelect={(name) => {
-            onChange({ ...node, name: name as FieldName })
-          }}
-        />
-      ) : (
-        <WordMenu
-          label={`${side} index field`}
-          value={node.name ?? catalog.index_fields[0] ?? ''}
-          text={wordLabel(node.name ?? catalog.index_fields[0] ?? '')}
-          options={toOptions(catalog.index_fields)}
-          onSelect={(name) => {
-            onChange({ ...node, name: name as IndexFieldName })
-          }}
-        />
-      )}
-      <NumberEditor
-        value={node.days_ago ?? 0}
-        label={`${side} days ago`}
-        display={daysAgoText(node.days_ago)}
-        integer
-        min={0}
-        onApply={(days) => {
-          onChange(setDaysAgo(node, days))
-        }}
-      />
+      </span>{' '}
+      <span data-testid="field-unit" className={unit}>
+        {fieldWord}
+        {after}
+      </span>
     </>
   )
 }

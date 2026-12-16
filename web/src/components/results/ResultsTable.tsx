@@ -14,7 +14,9 @@ import type { ScanRow } from '@/api/types'
 import { formatChange } from '@/format/percent'
 import { formatCrore } from '@/format/money'
 import { cn } from '@/lib/utils'
+import { useIsPhone } from '@/hooks/useMediaQuery'
 import { CHART_WIDTH, HoverChart } from './HoverChart'
+import { ResultsCards } from './ResultsCards'
 
 export interface SortState {
   id: string
@@ -129,6 +131,7 @@ export function ResultsTable({
   // Sorted on (rows, sort) only; the search then filters the sorted array.
   const sorted = useMemo(() => sortRows(rows, sort), [rows, sort])
   const deferredSearch = useDeferredValue(search)
+  const phone = useIsPhone()
   const visible = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase()
     return q === '' ? sorted : sorted.filter((r) => r.symbol.toLowerCase().includes(q))
@@ -301,6 +304,17 @@ export function ResultsTable({
 
   if (visible.length === 0 && deferredSearch.trim() !== '') {
     return <p className="text-sm">{`No symbol matches "${deferredSearch.trim()}".`}</p>
+  }
+  if (phone) {
+    return (
+      <ResultsCards
+        rows={visible}
+        sort={sort}
+        onSortChange={onSortChange}
+        onOpenStock={onOpenStock}
+        activeSymbol={activeSymbol}
+      />
+    )
   }
   return (
     <div className="relative">
