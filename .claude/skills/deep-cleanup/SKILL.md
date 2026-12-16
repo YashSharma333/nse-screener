@@ -54,7 +54,7 @@ we keep.
    ```
 
 3. **Grep before you delete:** `grep -rn "name" src api scripts run_pipeline.py docs README.md`.
-   The scan misses names used through `getattr`, string keys, or JSON files,
+   The scan misses names used through `getattr`, string keys, or JSON files.
    Also it counts a name that appears only in a comment. Check the hits by hand.
 4. **Coverage:** lines that `pytest --cov-report=term-missing` says never run are
    candidates, not proof.
