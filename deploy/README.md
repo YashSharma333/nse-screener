@@ -65,14 +65,16 @@ No secrets are kept here: passwords and alert tokens live only in the server's `
 
 6. The built app, then nginx (see "Deploy the web app" below for the first command): adapt
    `nginx/site.conf.example`, turn on the gzip lines in `/etc/nginx/nginx.conf`. First keep a copy
-   of the old site file (use its real name for `<name>`), then edit, test and reload:
+   of the old site file (use its real name for `<name>`) **outside** `sites-available`: Ubuntu's
+   `nginx.conf` here includes `sites-available/*`, so a `.bak` file in that folder loads as a second
+   site and `nginx -t` fails on the duplicate `default_server`. Then edit, test and reload:
 
    ```bash
-   sudo cp /etc/nginx/sites-available/<name> /etc/nginx/sites-available/<name>.bak
+   sudo cp /etc/nginx/sites-available/<name> /etc/nginx/<name>.site.bak
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-   To go back to the old site file: `sudo cp /etc/nginx/sites-available/<name>.bak
+   To go back to the old site file: `sudo cp /etc/nginx/<name>.site.bak
    /etc/nginx/sites-available/<name> && sudo nginx -t && sudo systemctl reload nginx`.
 
 ## Deploy a merged pull request

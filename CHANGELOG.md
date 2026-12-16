@@ -8,6 +8,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Fixed
+- deploy: the README and plan keep the old nginx site file outside `sites-available` (the server's `nginx.conf` includes that folder, so a `.bak` there breaks `nginx -t`); Phase 3 results and the Cloudflare real-address follow-up are in the deploy plan.
 - deploy: `scripts/smoke_api.py` sends its own `User-Agent`; Cloudflare in front of the site blocked urllib's default one with error 1010 (403) while `curl` worked.
 
 ### Added
