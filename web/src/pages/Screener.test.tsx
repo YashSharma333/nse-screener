@@ -976,6 +976,26 @@ describe('Screener results', () => {
     await userEvent.click(screen.getByRole('button', { name: 'close drawer' }))
     expect(screen.queryByTestId('drawer')).not.toBeInTheDocument()
   })
+  it('on a phone a card tap opens the drawer with the same order, and Columns is hidden', async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia
+    try {
+      withResult()
+      const id = seededMine()
+      renderAt(`/scan/${id}`)
+      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Columns/ })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /^TCS, close/ }))
+      expect(screen.getByTestId('drawer')).toHaveTextContent('TCS|ABB,TCS,INFY|condition')
+    } finally {
+      // @ts-expect-error back to jsdom without matchMedia
+      delete window.matchMedia
+    }
+  })
   it('limits the default columns to the API maximum', () => {
     withResult()
     const id = seededMine()

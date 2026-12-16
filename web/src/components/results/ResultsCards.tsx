@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ScanRow } from '@/api/types'
 import { formatCrore, formatPrice } from '@/format/money'
 import { formatChange } from '@/format/percent'
@@ -14,6 +14,8 @@ const SORT_OPTIONS = [
   { id: 'change_1d', label: '% Change' },
   { id: 'market_cap', label: 'Market cap' },
 ] as const
+
+const OTHER = '__other'
 
 const TONE_CLASS = {
   up: 'text-emerald-700 dark:text-emerald-400',
@@ -41,13 +43,35 @@ export function ResultsCards({
   activeSymbol = null,
 }: Props) {
   const [limit, setLimit] = useState(CARD_PAGE)
+  // A new row list (search, series, market cap, sort or a new run) starts again at the first page.
+  const [seenRows, setSeenRows] = useState(rows)
+  if (seenRows !== rows) {
+    setSeenRows(rows)
+    setLimit(CARD_PAGE)
+  }
+  const box = useRef<HTMLDivElement>(null)
+  // Bring the open card into view when the drawer steps to another symbol (not on a re-sort).
+  const scrolledFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (activeSymbol === null) {
+      scrolledFor.current = null
+      return
+    }
+    if (scrolledFor.current === activeSymbol) return
+    const el = Array.from(box.current?.querySelectorAll<HTMLElement>('[data-symbol]') ?? []).find(
+      (e) => e.dataset.symbol === activeSymbol,
+    )
+    if (el === undefined) return
+    scrolledFor.current = activeSymbol
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
+  }, [activeSymbol, rows])
   // The drawer's symbol is always drawn, so stepping past the first page keeps its card mounted.
   const activeIndex = activeSymbol === null ? -1 : rows.findIndex((r) => r.symbol === activeSymbol)
   const count = Math.min(rows.length, Math.max(limit, activeIndex + 1))
   const known = SORT_OPTIONS.some((o) => o.id === sort?.id)
 
   return (
-    <div className="grid gap-3">
+    <div ref={box} className="grid gap-3 max-sm:pb-16">
       <div className="flex items-center gap-2">
         <label htmlFor="cards-sort" className="text-sm font-medium">
           Sort by
@@ -55,13 +79,19 @@ export function ResultsCards({
         <select
           id="cards-sort"
           className={cn('h-11 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm', FOCUS)}
-          value={known ? (sort?.id ?? '') : ''}
+          value={sort === null ? '' : known ? sort.id : OTHER}
           onChange={(e) => {
             const id = e.target.value
-            onSortChange(id === '' ? null : { id, desc: sort?.desc ?? false })
+            // First choice of a column: names A to Z, numbers biggest first.
+            onSortChange(id === '' ? null : { id, desc: id !== 'symbol' })
           }}
         >
-          <option value="">{sort !== null && !known ? 'Another column' : 'Default order'}</option>
+          <option value="">Default order</option>
+          {sort !== null && !known && (
+            <option value={OTHER} disabled>
+              Another column
+            </option>
+          )}
           {SORT_OPTIONS.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label}
