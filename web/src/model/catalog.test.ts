@@ -80,6 +80,9 @@ describe('describeOperand', () => {
     expect(describeOperand({ type: 'field', name: 'market_cap', days_ago: 5 }, catalog)).toBe(
       'Market cap 5 days ago',
     )
+    expect(describeOperand({ type: 'field', name: 'rs_rating', days_ago: 1 }, catalog)).toBe(
+      'RS Rating 1 day ago',
+    )
     expect(
       describeOperand({ type: 'indicator', name: 'sma', params: { length: 50 } }, catalog),
     ).toBe('SMA(Close, 50)')

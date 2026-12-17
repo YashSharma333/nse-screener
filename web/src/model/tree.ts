@@ -5,7 +5,15 @@ export const MAX_PARTS = 300
 /** At most this many characters in a note or a label. */
 export const MAX_TEXT = 200
 
-export const FIELD_NAMES = ['open', 'high', 'low', 'close', 'volume', 'market_cap'] as const
+export const FIELD_NAMES = [
+  'open',
+  'high',
+  'low',
+  'close',
+  'volume',
+  'market_cap',
+  'rs_rating',
+] as const
 export const INDEX_FIELD_NAMES = ['open', 'high', 'low', 'close'] as const
 export const MATH_OPS = ['+', '-', '*', '/'] as const
 export const FUNCTION_NAMES = [

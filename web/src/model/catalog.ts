@@ -23,8 +23,13 @@ export interface OperandChoice {
   make: () => Node
 }
 
-/** "market_cap" -> "Market cap". */
+/** Names whose plain capitalised form reads wrong. */
+const NAME_LABELS: Record<string, string> = { rs_rating: 'RS Rating' }
+
+/** "market_cap" -> "Market cap"; "rs_rating" -> "RS Rating". */
 export function wordLabel(name: string): string {
+  const fixed = NAME_LABELS[name]
+  if (fixed !== undefined) return fixed
   const spaced = name.replaceAll('_', ' ')
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
