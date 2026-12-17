@@ -15,8 +15,8 @@ A private, end-of-day research platform for NSE (India) equities: long-only, del
 1. holds clean, split-adjusted daily data for every regular-series stock,
 2. scans the stocks with conditions the user composes (every period, source, threshold and ratio is
    a parameter; there are no prebuilt screeners),
-3. turns a condition into a complete trading strategy and, once the engine exists, backtests it
-   honestly (costs, slippage, no look-ahead).
+3. turns a condition into a complete trading strategy and backtests it honestly (costs, slippage,
+   no look-ahead, dividends as cash).
 
 One maintainer uses it; the code is also a learning and portfolio project, so readable code and
 plain docs matter as much as features.
@@ -55,7 +55,7 @@ NSE archives: Bhavcopy (two formats), PR bundles (market cap), EQUITY_L and SME_
         |
         v
   src/conditions/ (condition trees)  ->  src/strategies/ (StrategySpec, signals, risk, costs)
-        |                                  -> backtest engine: not built yet
+        |                                  -> src/backtest/ (price file, candidates, portfolio, runs)
         v
 ```
 
@@ -92,11 +92,11 @@ alert when either fails (section 8).
 | `src/computation/` | `indicators/` (one function per indicator, `resolver.py`, `pickers.py`, `price_helpers.py`, `grouped.py`) and `cache_reader.py` (the readers' only way into the cache). |
 | `src/conditions/` | `nodes.py` (the tree, checked on load), `evaluate.py`, `groups.py`, `storage.py`. |
 | `src/strategies/` | `spec.py`, `signals.py`, `risk.py`, `costs.py`, `cli.py`; strategy files in `strategies/library/`. |
+| `src/backtest/` | `prices.py` (the ten-year price file reader and token), `dividends.py` (cash dividends from NSE's text), `simulate.py` (one trade walked forward), `candidates.py` (stage A), `portfolio.py` (stage B and the equity curve), `results.py` (run record, summary, run folders), `cli.py` (`run`, `list`, `show`). Written by the command line only; the price file is built by `run_pipeline.py --backtest-prices` ([decision 41](DECISIONS.md#41-the-backtester-two-stages-a-ten-year-price-file-run-from-the-command-line-view-on-the-web)). |
 | `src/history/` | `runs.py` (run records in `data/runs/`), `matches.py` (matches per day in `data/history/`), `reconcile.py` (comparison with Chartink exports), `cli.py`. Written by the command line only, never by the API ([decision 39](DECISIONS.md#39-p4-records-and-history-in-files-rs-rating-as-a-field-chartink-waits-for-the-owner)). |
 | `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
 | `scripts/` | `data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`, `backup_db.sh`, `nightly_update.sh`, `mcp_*.sh`. |
 | `migrations/versions/` | Alembic 001 to 013 (head `e1f2a3b4c5d6`). |
-| `ui/` | `Dashboard.py` (the scanner page), `data.py`, `components/` (condition panel, results, stock detail, stock inspector). |
 | `api/` | Read-only FastAPI app (`api/main.py`, `deps.py`, `schemas.py`, `routes/`): `/api/health`, `/api/meta`, `/api/scan`, `/api/history`, `/api/scans`, `/api/catalog`, `/api/conditions/check`, `/api/stocks/{symbol}` and `/api/explain`. See "API" below. |
 | `tests/` | Offline tests only (SQLite and `tmp_path`), one file per module. |
 
@@ -183,7 +183,7 @@ listed in `.env.example`, never the values.
   target in the same bar means the stop was hit first; gaps through a stop exit at the open; costs
   and slippage always on (Zerodha rates in `config/costs.json`, 10 bps slippage); every result
   carries a `survivorship_biased` flag; every random process is seeded.
-- The backtest engine itself is not built yet (ROADMAP).
+- The **backtest engine** (`src/backtest/`, [decision 41](DECISIONS.md#41-the-backtester-two-stages-a-ten-year-price-file-run-from-the-command-line-view-on-the-web)) runs in two stages: stage A streams the ten-year price file and walks every entry signal to its exit stock by stock; stage B takes or skips the candidates (one position per stock, position and risk limits, cash, costs, dividends) and marks the equity. Runs are folders under `data/backtests/`, written only by `python -m src.backtest.cli`; the API reads them and the web app shows them (`/backtests`, `/backtests/<run id>`). The rules in plain words are in [ENGINE_REFERENCE.md](ENGINE_REFERENCE.md#backtests).
 
 ## 9. Where it runs
 
@@ -241,7 +241,7 @@ would only push it into swap). Scans run one at a time and stop after `SCAN_TIME
 | `GET /api/stocks/{symbol}` | One stock's bars, SMA/EMA lines and latest facts. |
 | `POST /api/explain` | Which rules of a tree pass for one stock, by path. |
 
-`api/` is a thin read-only HTTP layer over the same engine the scanner page uses (run: `uvicorn api.main:app --host 127.0.0.1 --port 8000`; it needs the cache under `data/processed/`, and without one every data route answers 503). It reads only the Parquet cache and its meta file, `benchmarks.parquet` and the strategy library JSON files, never MySQL, and never writes: it may not import `src.db`, `src.ingestion` or `src.etl` (`tests/test_ui_read_only.py` checks `api/` as well as `ui/`). A **path** names a part of a condition tree: the root is `""`, children are `"0"`, `"1.0"` (list indexes after `children`); the format and `true_false_paths` are in [ENGINE_REFERENCE.md](ENGINE_REFERENCE.md). `seconds` in a scan answer is the duration of the original scan, also when the answer is served from the result memory. A symbol that is not in the cache (a 404) is never remembered, so probing odd symbols cannot fill the stock memory.
+`api/` is a thin read-only HTTP layer over the same engine the scanner page uses (run: `uvicorn api.main:app --host 127.0.0.1 --port 8000`; it needs the cache under `data/processed/`, and without one every data route answers 503). It reads only the Parquet cache and its meta file, `benchmarks.parquet`, the strategy library JSON files and the saved backtest runs, never MySQL, and never writes: it may not import `src.db`, `src.ingestion` or `src.etl` (`tests/test_ui_read_only.py` checks `api/` as well as `ui/`). A **path** names a part of a condition tree: the root is `""`, children are `"0"`, `"1.0"` (list indexes after `children`); the format and `true_false_paths` are in [ENGINE_REFERENCE.md](ENGINE_REFERENCE.md). `seconds` in a scan answer is the duration of the original scan, also when the answer is served from the result memory. A symbol that is not in the cache (a 404) is never remembered, so probing odd symbols cannot fill the stock memory.
 
 Limits: a posted condition may have at most `API_CONDITION_NODES_MAX` parts (objects in the JSON, counted before validation; the largest library strategy has 82, the cap is 300): `/api/scan` and `/api/explain` answer 422, `/api/conditions/check` answers `ok: false` with path `""`. Every error answer is `{"detail": text}` (`ErrorResponse`, declared per route in OpenAPI); a bad request is a 422 with one readable sentence, `/api/conditions/check` answers a malformed body with `ok: false`, and an unexpected error is a JSON 500 without details. Memory on the 1 GB server, measured: importing the API about 145 MB; one worst-case scan answer about 4 MB, so the result memory (`SCAN_CACHE_ENTRIES` = 16) about 64 MB at most; one remembered stock about 1.5 MB, so `API_STOCK_CACHE_ENTRIES` = 16 about 24 MB; cold stock loads are queued (`API_STOCK_LOADS_MAX` = 2, each holds 10 to 20 MB while it reads). Together about 235 MB before a scan's own batches.
 
@@ -296,6 +296,8 @@ router (`createBrowserRouter`) because the leave guard uses `useBlocker`; `Leave
 import text are untrusted: parsed with `parseTree` (strict, unknown keys refused) and never shown.
 
 How a rule reads and the phone layout: each operand is "day, then subject": `daysAgoText` gives `Daily` for 0 or a missing `days_ago` and `N day ago` otherwise (`DayEditor` keeps the accessible name `<Side> days ago`); an indicator is written `NAME(source, params)` with the brackets and commas as plain text; text-only parts (window, math, func) and the grey sentence still use `describeOperand` ("N days ago"). The first part of an operand (day word, name and `(`, or day word, field and the price/index switch) is one unbreakable unit, a long call wraps only between its parts, and below 640 px (Tailwind `max-sm`) every word button, the switch and the row actions are 40 px tall. `useIsPhone` (`(max-width: 639px)` through `useSyncExternalStore`; the table is used when `matchMedia` is missing) makes `ResultsTable` draw `ResultsCards` from the table's own sorted, searched rows: 100 cards at a time with Show more (reset when the rows change; the card of the open drawer symbol is always drawn, so up/down stepping and focus return work), a Sort by select (Symbol ascending; Close, % Change, Market cap descending; Default order; a value-column URL sort shows as a disabled "Another column") and `Columns` hidden. Layout at 375 px was checked only by class tests (jsdom has no layout, Playwright cannot run on the server); nobody has seen it on a phone yet.
+
+Backtest pages: `/backtests` (`pages/Backtests.tsx`) lists the saved runs from `GET /api/backtests` (`useBacktests`) as cards, newest first, each with a survivorship note; `/backtests/:id` (`pages/Backtest.tsx`) shows one run: the facts, an always-visible survivorship notice, summary tiles with price and total return separately, the equity curve (`components/backtest/EquityChart.tsx`, Lightweight Charts loaded on demand), the trades (`TradesTable.tsx`: 50 a page, `useBacktestTrades` with the sort, direction and series in the query, cards on a phone, a symbol opens the stock drawer without "why it matched") and a collapsed "How this was run" panel with the recorded cost rates, the skips and the strategy JSON. Nothing starts a backtest from the web.
 
 Stock drawer and watchlist: a results row opens `StockDrawer` (shadcn Sheet; the open symbol is Screener state, not in the URL);
 `/stock/:symbol` renders the same `StockBody` as a page (no "why it matched", which needs a scan). `useStock`

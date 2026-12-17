@@ -131,6 +131,54 @@ file is gone once a release is pruned) until it is reloaded.
 
 Paste only commands into the terminal, never a copied terminal session: bash runs every pasted line.
 
+## Run a backtest on the server
+
+The backtest pages and routes arrive with a normal deploy (pull the code, restart `nse-api`,
+install the web build, see "Deploy a merged pull request"). A backtest itself is run by hand, one
+at a time, as the `nse` user. Do not start one between 17:55 and 19:00 UTC (the nightly job, 18:29
+UTC) or after 17:30 UTC; check `free -m` first (`available` should be at least 350 MB), and stop if
+it is not.
+
+1. **Build the ten-year price file once** (slow; the nightly job does not do this). It reads
+   `daily_prices` a batch of stocks at a time and writes `data/processed/backtest_prices.parquet`
+   (and `backtest_prices.meta.json`); the build also needs disk for temporary parts about as large
+   as the final file. Note the time, the size and the memory peak:
+
+   ```bash
+   sudo -u nse bash -c 'cd /home/nse/nse-screener && /usr/bin/time -v .venv/bin/python run_pipeline.py --backtest-prices' 2>&1 | grep -E "Elapsed|Maximum resident|Backtest price file"
+   ls -lh /home/nse/nse-screener/data/processed/backtest_prices.parquet
+   ```
+
+   "Maximum resident set size" is in kilobytes. If it is above about 450,000 (450 MB), stop and
+   report it: the first thing to change is `CACHE_BUILD_BATCH_SYMBOLS`. Run it again after a big
+   corporate-action fix.
+
+2. **Run one strategy.** `<id>` is a library file name without `.json` (`swing_momentum_2r`,
+   `rsi_momentum_trail`, `swing_volume_atr_trail`) or a path to a strategy file. Options:
+   `--start` and `--end` (dates; default from day 253 of the data to the newest day), `--capital`
+   (default 500000), `--series EQ,BE` (default every series) and `--stcg`:
+
+   ```bash
+   sudo -u nse bash -c 'cd /home/nse/nse-screener && /usr/bin/time -v .venv/bin/python -m src.backtest.cli run swing_momentum_2r' 2>&1 | grep -E "Elapsed|Maximum resident|^run |^period|^trades|^total return|^net profit|^signals|^dividends|^survivorship|^error"
+   ```
+
+   Stop and report if the run takes more than 30 minutes or the peak is above 450 MB: the first fix
+   is the candidate pass (`src/backtest/candidates.py`), not the portfolio loop. A condition that
+   matches almost every stock-day stops by itself with "matches too often".
+
+3. **Look at it.** `python -m src.backtest.cli list` and `show <run id>` print the saved runs (as
+   `nse`, in the project folder), and the web app shows them under Backtests. Runs are folders
+   under `/home/nse/nse-screener/data/backtests/<run id>/` (`run.json`, `trades.parquet`,
+   `equity.parquet`); the API only reads them. To drop a run, delete its folder.
+
+4. **Judge the numbers before anyone relies on them.** Every run is survivorship-biased, so it
+   looks better than the real thing would have. Check that the trade count is believable for the
+   strategy, that price return and total return differ by about the dividends, that the signals not
+   traded (`already_open`, `slots_full`, `heat_limit`, `no_cash`) are not most of the signals, that
+   `dividends_unparsed` is small, and open a few trades in the stock drawer to see the entry and
+   exit against the chart. Record the time, memory, signal and trade counts in the pull request or
+   the roadmap.
+
 ## Smoke test
 
 Calls `/api/health`, `/api/meta`, `/api/scans`, `/api/catalog`, `/api/conditions/check`, a library
