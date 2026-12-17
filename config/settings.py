@@ -44,6 +44,8 @@ INDICATORS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "indicators.
 BENCHMARKS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "benchmarks.parquet"
 # RS Rating (1 to 99) of every EQ stock for every day with a score, written by the cache build.
 RS_RATING_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "rs_rating.parquet"
+# Ten years of adjusted prices (base columns only) for backtests, built by `--backtest-prices`.
+BACKTEST_PRICES_PATH: Path = PROJECT_ROOT / "data" / "processed" / "backtest_prices.parquet"
 # One JSON file per scan run (what it used and found), written by the command line only.
 RUNS_DIR: Path = PROJECT_ROOT / "data" / "runs"
 # The matches of a scan on each of its last N days (one Parquet file per condition).

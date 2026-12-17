@@ -165,6 +165,7 @@ Details, what each one changes and the safety rules: [docs/DATA_REFERENCE.md](do
 | `--benchmarks` | Download the ten NIFTY index closes (50, Next 50, 100, 200, 500, Midcap 100, Midcap 150, Smallcap 100, Smallcap 250, Total Market) for `--from` / `--to`. |
 | `--refetch` | With `--benchmarks`: download every day again instead of using the day cache (once, to fill the history of newly added indices). |
 | `--refresh-cache` | Refresh the applied events and rebuild the indicator cache from MySQL. |
+| `--backtest-prices` | Build the ten-year price file backtests read (`data/processed/backtest_prices.parquet`: adjusted prices of every stock, base columns only) from MySQL. Slow and rare; the nightly job does not run it. |
 | `--adjustment-reports` | Write the review reports (applied events, unexplained jumps, big gaps). |
 | `--check-jump-flags` | Flag 20% overnight gaps and ask NSE about them by symbol. |
 | `--data-health` | Read-only data checks; exit code 1 on any FAIL. |

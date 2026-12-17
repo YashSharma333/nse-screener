@@ -175,10 +175,15 @@ def compute_market_indicators(raw_df: pd.DataFrame) -> pd.DataFrame:
     """
     if raw_df.empty:
         return raw_df
+    return ensure_columns(base_prices_table(raw_df), settings.PRECOMPUTED_INDICATORS)
 
+
+def base_prices_table(raw_df: pd.DataFrame) -> pd.DataFrame:
+    """The price columns of the cache and nothing else, sorted by symbol, then date."""
+    if raw_df.empty:
+        return raw_df
     base = [name for name in settings.CACHE_BASE_COLUMNS if name in raw_df.columns]
-    table = raw_df[base].sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
-    return ensure_columns(table, settings.PRECOMPUTED_INDICATORS)
+    return raw_df[base].sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
 
 
 def save_benchmarks_parquet(path: Path | None = None) -> None:
@@ -254,6 +259,22 @@ def build_rs_rating_cache() -> Path | None:
     return path
 
 
+def build_backtest_prices() -> Path:
+    """Build the ten-year price file for backtests: every adjusted day of every stock.
+
+    The indicator cache keeps two years, too little for a backtest with 252-day indicators. This
+    file has the price columns only (the engine computes indicators from them with the same
+    calculators the cache used), one batch of whole stocks per row group, written atomically.
+    It is built on request (``run_pipeline.py --backtest-prices``), never by the nightly job.
+    """
+    path = settings.BACKTEST_PRICES_PATH
+    _snapshot, rows, message = _build_cache_in_batches(path, None, with_indicators=False)
+    if rows == 0:
+        raise CacheBuildError(f"No price rows for the backtest price file ({message}).")
+    logger.info("Backtest price file built: %s", message)
+    return path
+
+
 def refresh_rs_rating_cache() -> None:
     """Build the RS Rating file; if that fails, remove the old one and carry on.
 
@@ -280,7 +301,7 @@ def _write_meta(meta_path: Path, meta: dict[str, Any], row_count: int) -> None:
 
 
 def _build_cache_in_batches(
-    cache_path: Path, history_years: int | None
+    cache_path: Path, history_years: int | None, *, with_indicators: bool = True
 ) -> tuple[pd.DataFrame, int, str]:
     """Build the indicator cache a batch of stocks at a time; return (snapshot, rows, message).
 
@@ -290,6 +311,8 @@ def _build_cache_in_batches(
     are streamed into one Parquet file with one set of column types (an int column in one part
     and a float column in another become float, as a one-go build would make them) and swapped
     in atomically, so readers never see half a file.
+
+    ``with_indicators=False`` keeps only the price columns (the backtest price file).
     """
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     snapshots: list[pd.DataFrame] = []
@@ -316,7 +339,12 @@ def _build_cache_in_batches(
                     raw, batch_events = join_renamed_stocks(
                         raw, events[events["symbol"].isin(names)], chains
                     )
-                    table = compute_market_indicators(adjusted_prices(raw, batch_events))
+                    adjusted = adjusted_prices(raw, batch_events)
+                    table = (
+                        compute_market_indicators(adjusted)
+                        if with_indicators
+                        else base_prices_table(adjusted)
+                    )
                     if cutoff is not None and not table.empty:
                         table = table[table["date"] >= cutoff]
                     if table.empty:
@@ -345,6 +373,9 @@ def _build_cache_in_batches(
             raise CacheBuildError(f"Writing the indicator cache failed: {exc}") from exc
 
     meta = get_db_cache_metadata()
+    if not with_indicators:
+        meta["kind"] = "backtest_prices"
+        meta["indicator_history_years"] = None  # every year there is, not a rolling window
     if cutoff is not None:
         meta["indicator_history_years"] = history_years
         meta["history_window_start"] = str(cutoff)
