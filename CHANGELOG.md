@@ -21,6 +21,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - deploy: `scripts/smoke_api.py` sends its own `User-Agent`; Cloudflare in front of the site blocked urllib's default one with error 1010 (403) while `curl` worked.
 
 ### Added
+- history: `history_matches` (the scan pass without a run record, limited to given series) and `history_grid` (a stock-by-day grid as plain data with true per-day counts and a row cap); `compute_history` uses them and behaves as before. Settings `API_HISTORY_GRID_DAYS_DEFAULT` (20), `API_HISTORY_GRID_DAYS_MAX` (120), `API_HISTORY_GRID_ROWS_MAX` (500). The history scan now also keeps `series`. First step of the history table.
 - docs: decision 39 (P4), an acceptance-scan section in ENGINE_REFERENCE (it was referenced by decision 14 but missing), the `src/history/` row in ARCHITECTURE and the P4 status in ROADMAP.
 - history: `python -m src.history.cli compare` lines a saved match history up with Chartink exports (per-day table, stocks only one side found, stocks we have no rows for, and a mark for differences near a split, bonus or consolidation) and can write a report. Built and tested on synthetic files; the real acceptance check waits for the owner's exports.
 - history: `python -m src.history.cli run|show`: which stocks a condition matched on each of the last N trading days (one scan pass, saved as Parquet with a run record). `scan()` gained `since` and `keep` so a long scan keeps only the matches it needs.

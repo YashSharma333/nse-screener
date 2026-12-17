@@ -115,6 +115,10 @@ API_STOCK_DAYS_DEFAULT: int = 250
 API_SYMBOL_MAX_LENGTH: int = 20
 # Retry-After (seconds) of the 429 answer sent while another scan is running.
 API_BUSY_RETRY_SECONDS: int = 5
+# The History view (POST /api/history): default and largest number of days, and the most stock rows.
+API_HISTORY_GRID_DAYS_DEFAULT: int = 20
+API_HISTORY_GRID_DAYS_MAX: int = 120
+API_HISTORY_GRID_ROWS_MAX: int = 500
 # At most this many stock/explain loads read the cache at once (each cold load holds about 10-20 MB
 # for a moment); more requests wait their turn instead of being refused.
 API_STOCK_LOADS_MAX: int = 2
