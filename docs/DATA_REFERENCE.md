@@ -126,6 +126,14 @@ python run_pipeline.py --benchmarks --from 2020-01-01 --to 2024-12-31
 * **Why it exists:** Key quantitative strategies (such as Relative Strength / RS Ratings) compare stock performance against the broader market index (NIFTY 500).
 * **What it changes:** Inserts daily index levels into `benchmark_prices` and refreshes the indicator cache.
 
+### 6b. Match history (`python -m src.history.cli`)
+```bash
+python -m src.history.cli run strategies/library/<scan>.json --days 60   # scan once, save the last 60 days
+python -m src.history.cli show <condition id>                            # stocks matched per day
+```
+* **Why it exists:** to see when a scan matched in the past, to reproduce a result (each run saves its rules, data date, code version and settings in `data/runs/`), and to compare with Chartink (Task 6).
+* **What it changes:** writes only `data/history/<id>.parquet` and `data/runs/<run id>.json`. It reads the cache and never opens MySQL; it needs `--refresh-cache` to have run once.
+
 ### 7. How prices are adjusted (`--refresh-cache`, `--adjustment-reports`)
 ```bash
 # Apply new corporate actions / overrides: refresh the events, rebuild the indicator cache

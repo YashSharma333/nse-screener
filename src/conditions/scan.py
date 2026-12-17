@@ -26,7 +26,7 @@ and the numbers on each side, for the "why it matched" panel.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -87,6 +87,8 @@ def scan(
     benchmarks: pd.DataFrame | None = None,
     time_limit_seconds: float | None = None,
     with_counts: bool = False,
+    since: date | None = None,
+    keep: Sequence[str] | None = None,
 ) -> ScanResult:
     """Rows where ``condition`` is true, read and evaluated one batch of whole stocks at a time.
 
@@ -95,6 +97,9 @@ def scan(
     same batch, so they cost no extra read. Empty rows when the cache is missing.
     ``time_limit_seconds``: stop with ``ScanTimeLimitError`` when a new batch would start after
     this many seconds (None: no limit). A scan whose last batch ends late still returns.
+    ``since``: keep only matches on that day or later (the rows before it are still read, because
+    look-backs need them). ``keep``: the columns of each match to return (plus the value columns);
+    None keeps every column. Both keep a scan over many days small.
     ``with_counts`` (needs ``on_day``): also fill ``ScanResult.series_stocks`` (the stocks of each
     series with a row on ``on_day``) and ``ScanResult.part_counts`` (per path of ``paths.py``,
     the stocks of each series passing that part on its own, with its off children dropped; parts
@@ -152,11 +157,15 @@ def scan(
                 _add(part_counts[path], per_series)
         if on_day is not None:
             mask &= batch["date"] == on_day
+        if since is not None:
+            mask &= batch["date"] >= since  # earlier rows are still READ (look-backs need them)
         if not mask.any():
             continue
         found = batch.loc[mask].copy()
         for name, part in values.items():
             found[name] = evaluate_number(part, batch, benchmarks, memo)[mask].to_numpy()
+        if keep is not None:
+            found = found[[*keep, *values]]  # the caller needs less: keeps a long scan small
         hits.append(found)
 
     rows = pd.concat(hits, ignore_index=True) if hits else pd.DataFrame(columns=columns)

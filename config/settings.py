@@ -46,6 +46,9 @@ BENCHMARKS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "benchmarks.
 RS_RATING_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "rs_rating.parquet"
 # One JSON file per scan run (what it used and found), written by the command line only.
 RUNS_DIR: Path = PROJECT_ROOT / "data" / "runs"
+# The matches of a scan on each of its last N days (one Parquet file per condition).
+HISTORY_DIR: Path = PROJECT_ROOT / "data" / "history"
+HISTORY_MAX_DAYS: int = 250
 # Strategy files (StrategySpec JSON); the CLI lists them and the scanner page offers their
 # entry conditions as saved scans.
 STRATEGY_LIBRARY_DIR: Path = PROJECT_ROOT / "strategies" / "library"
