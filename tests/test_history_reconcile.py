@@ -249,3 +249,23 @@ def test_the_command_exits_2_on_a_bad_export_or_unknown_history(
     assert cli.main(["compare", condition_id(condition), str(bad)]) == 2
     assert "Ticker" in capsys.readouterr().err
     assert cli.main(["compare", "deadbeefdeadbeef", str(bad)]) == 2
+
+
+def test_a_blank_date_cell_is_an_error_not_a_crash(tmp_path: Path) -> None:
+    path = tmp_path / "all.csv"
+    path.write_text("date,Symbol\n2026-12-05,AAA\n,BBB\n")
+    with pytest.raises(ValueError, match=r"all\.csv.*YYYY-MM-DD"):
+        read_chartink(path)
+
+
+def test_a_day_first_date_is_refused_not_read_as_another_day(tmp_path: Path) -> None:
+    path = tmp_path / "all.csv"
+    path.write_text("date,Symbol\n05-12-2026,AAA\n")  # 5 December, which pandas reads as 12 May
+    with pytest.raises(ValueError, match="05-12-2026"):
+        read_chartink(path)
+
+
+def test_iso_dates_with_a_time_part_are_still_read(tmp_path: Path) -> None:
+    path = tmp_path / "all.csv"
+    path.write_text("date,Symbol\n2026-12-05 00:00:00,AAA\n")
+    assert read_chartink(path).dates == [date(2026, 12, 5)]

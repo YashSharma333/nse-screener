@@ -56,6 +56,8 @@ def read_chartink(path: Path) -> ChartinkFiles:
     """Read an export: a folder of ``YYYY-MM-DD.csv`` files, or one CSV with ``date``, ``Symbol``.
 
     The symbol column may be named ``Symbol`` or ``symbol``; symbols are trimmed and upper-cased.
+    A ``date`` column must hold ISO dates (YYYY-MM-DD, a time part is allowed); anything else is an
+    error, because a day-first date would silently become another day.
     A file named by its day counts as a day Chartink answered even when it has no rows.
     """
     frames: list[pd.DataFrame] = []
@@ -69,7 +71,13 @@ def read_chartink(path: Path) -> ChartinkFiles:
         symbols = symbols[symbols != ""]
         date_column = _column(raw, "date")
         if date_column is not None:
-            days = pd.to_datetime(raw.loc[symbols.index, date_column]).dt.date
+            cells = raw.loc[symbols.index, date_column]
+            # ISO only: "05-12-2026" would be read as 12 May, a wrong day with no warning
+            parsed = pd.to_datetime(cells, format="ISO8601", errors="coerce")
+            if parsed.isna().any():
+                bad = cells[parsed.isna()].iloc[0]
+                raise ValueError(f"{file.name}: dates must be YYYY-MM-DD; got {bad!r}")
+            days = parsed.dt.date
         else:
             try:
                 day = date.fromisoformat(file.stem)
