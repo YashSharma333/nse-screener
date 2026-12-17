@@ -131,7 +131,8 @@ python run_pipeline.py --benchmarks --from 2020-01-01 --to 2024-12-31
 python -m src.history.cli run strategies/library/<scan>.json --days 60   # scan once, save the last 60 days
 python -m src.history.cli show <condition id>                            # stocks matched per day
 ```
-* **Why it exists:** to see when a scan matched in the past, to reproduce a result (each run saves its rules, data date, code version and settings in `data/runs/`), and to compare with Chartink (Task 6).
+* **Why it exists:** to see when a scan matched in the past, to reproduce a result (each run saves its rules, data date, code version and settings in `data/runs/`), and to compare with Chartink.
+* **Compare with Chartink:** `python -m src.history.cli compare <condition id> <export folder or csv> [--report]`. Only the days Chartink gave are compared. A Chartink stock with no row in our cache is listed as unknown, not as a miss. A difference is marked when the stock had a corporate action (an `adj_factors` row) in the 60 days before; without database access the mark is empty. `--report` writes `reports/chartink_<id>.csv` (`date`, `symbol`, `side`, `recent_action`). The owner judges the result: there is no pass/fail rule.
 * **What it changes:** writes only `data/history/<id>.parquet` and `data/runs/<run id>.json`. It reads the cache and never opens MySQL; it needs `--refresh-cache` to have run once.
 
 ### 7. How prices are adjusted (`--refresh-cache`, `--adjustment-reports`)

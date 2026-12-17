@@ -12,13 +12,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
+import pandas as pd
+
+from config import settings
 from src.conditions.nodes import ConditionError, Node, parse_condition
 from src.conditions.scan import ScanTimeLimitError
 from src.conditions.storage import load_condition
 from src.history.matches import compute_history, read_history, save_history
+from src.history.reconcile import cache_symbols, compare, load_action_dates, read_chartink
 from src.history.runs import condition_id
 
 
@@ -58,6 +63,40 @@ def _show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compare(args: argparse.Namespace) -> int:
+    try:
+        ours = read_history(args.condition_id)
+        chartink = read_chartink(Path(args.chartink))
+    except (FileNotFoundError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    try:
+        actions = load_action_dates()
+    except Exception as error:  # no database here: the report then says "unknown" per stock
+        logging.getLogger("src.history.cli").warning("No corporate-action data: %s", error)
+        actions = None
+    result = compare(ours, chartink, known_symbols=cache_symbols() or None, actions=actions)
+    print(result.per_date.to_string(index=False))
+    answered = int(result.per_date["compared"].sum())
+    print(
+        f"{answered} days compared: {len(result.only_ours)} only ours, "
+        f"{len(result.only_theirs)} only Chartink, {len(result.unknown_symbols)} Chartink stocks "
+        f"we have no rows for, {result.unexplained} differences without a corporate action nearby"
+    )
+    if args.report:
+        parts = [
+            result.only_ours.assign(side="only_ours"),
+            result.only_theirs.assign(side="only_theirs"),
+            result.unknown_symbols.assign(side="unknown", recent_action=pd.NA),
+        ]
+        report = pd.concat(parts, ignore_index=True)[["date", "symbol", "side", "recent_action"]]
+        path = settings.REPORTS_DIR / f"chartink_{args.condition_id}.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        report.to_csv(path, index=False)
+        print(f"report written to {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m src.history.cli", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -69,6 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     show = commands.add_parser("show", help="matches per day of a saved history")
     show.add_argument("condition_id", help="the id printed by `run`")
     show.set_defaults(handler=_show)
+    check = commands.add_parser("compare", help="compare a saved history with Chartink exports")
+    check.add_argument("condition_id", help="the id printed by `run`")
+    check.add_argument("chartink", help="a folder of YYYY-MM-DD.csv files, or one CSV with a date")
+    check.add_argument("--report", action="store_true", help="write reports/chartink_<id>.csv")
+    check.set_defaults(handler=_compare)
     args = parser.parse_args(argv)
     return args.handler(args)
 

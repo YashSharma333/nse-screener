@@ -95,6 +95,10 @@ python run_pipeline.py --update
 stocks a condition matched on each of the last 60 trading days (`data/history/<id>.parquet`) with a
 run record (`data/runs/<run id>.json`: the rules, data date, code version and settings, so the result
 can be reproduced). `python -m src.history.cli show <id>` prints the matches per day. At most 250 days.
+`python -m src.history.cli compare <id> <Chartink exports> [--report]` lines the saved matches up with
+your Chartink exports (a folder of `YYYY-MM-DD.csv` files with a `Symbol` column, or one CSV with `date`
+and `Symbol`) and marks every difference that follows a split, bonus or consolidation in the 60 days
+before; the exports stay outside the repository.
 
 ## Daily use
 
