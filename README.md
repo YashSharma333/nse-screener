@@ -89,6 +89,13 @@ python run_pipeline.py --load-prices
 python run_pipeline.py --update
 ```
 
+## Match history
+
+`python -m src.history.cli run <saved condition or strategy .json> --days 60` scans the cache once and saves which
+stocks a condition matched on each of the last 60 trading days (`data/history/<id>.parquet`) with a
+run record (`data/runs/<run id>.json`: the rules, data date, code version and settings, so the result
+can be reproduced). `python -m src.history.cli show <id>` prints the matches per day. At most 250 days.
+
 ## Daily use
 
 ```bash
