@@ -10,6 +10,7 @@ import { cmp } from '@/model/fixtures'
 import { sampleCatalog } from '@/model/samples/catalog'
 import type { GroupNode } from '@/model/tree'
 import { __resetForTests } from '@/store/myScans'
+import Backtests from '@/pages/Backtests'
 import Dashboard from '@/pages/Dashboard'
 
 vi.mock('@/api/hooks', () => ({
@@ -30,6 +31,45 @@ vi.mock('@/api/hooks', () => ({
     refetch: vi.fn(),
   }),
   useHealth: () => ({ data: { ok: true, stale: false, data_date: '2026-12-08' } }),
+  useBacktests: () => ({
+    data: [
+      {
+        run_id: 'abcdef123456',
+        strategy_name: 'Swing Momentum',
+        strategy_id: 'swing_momentum_2r',
+        params: {
+          start: '2018-01-01',
+          end: '2026-12-16',
+          capital: 500000,
+          series: null,
+          include_stcg: false,
+        },
+        data_date: '2026-12-16',
+        survivorship_biased: true,
+        signals: 10,
+        started_at: '2026-12-17T10:00:00+00:00',
+        summary: {
+          trades: 5,
+          wins: 3,
+          win_rate: 60,
+          gross_pnl: 1,
+          costs: 1,
+          dividends: 0,
+          net_pnl: 1,
+          price_return_pct: 1,
+          total_return_pct: 1,
+          max_drawdown_pct: 2,
+          avg_r: 0.1,
+          avg_days_held: 5,
+          final_equity: 500001,
+        },
+      },
+    ],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
 }))
 vi.mock('@/hooks/useMessages', () => ({ useMessages: () => ({ push: vi.fn() }) }))
 
@@ -164,4 +204,11 @@ describe('accessibility (axe, plus the checks axe cannot make)', { timeout: 6000
     expect(await violations()).toEqual([])
     await user.keyboard('{Escape}')
   }, 30000)
+})
+
+describe('Backtests page', () => {
+  it('has no accessibility violations', async () => {
+    renderAt(<Backtests />)
+    expect(await violations()).toEqual([])
+  })
 })

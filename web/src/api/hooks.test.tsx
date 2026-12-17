@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { useCheckLines } from './hooks'
+import { useBacktest, useBacktests, useCheckLines } from './hooks'
 
 function wrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -68,5 +68,38 @@ describe('useCheckLines', () => {
       condition: { n: number }
     }
     expect(body.condition.n).toBe(4)
+  })
+})
+
+describe('the backtest hooks', () => {
+  it('useBacktests asks for the list', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }),
+      ),
+    )
+    renderHook(() => useBacktests(), { wrapper: wrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/backtests')
+  })
+  it('useBacktest asks for one run by its id, once, and does not retry a 404', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ detail: 'Unknown backtest run' }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    )
+    const { result } = renderHook(() => useBacktest('abcdef123456'), { wrapper: wrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/backtests/abcdef123456')
+    expect(result.current.isError).toBe(true)
   })
 })

@@ -31,4 +31,20 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Scans' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Watchlist' })).not.toHaveAttribute('aria-current')
   })
+  it('has a Backtests link, active on its page and on a run', () => {
+    for (const path of ['/backtests', '/backtests/abcdef123456']) {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[path]}>
+          <Sidebar />
+        </MemoryRouter>,
+      )
+      expect(screen.getByRole('link', { name: 'Backtests' })).toHaveAttribute('href', '/backtests')
+      expect(screen.getByRole('link', { name: 'Backtests' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      expect(screen.getByRole('link', { name: 'Scans' })).not.toHaveAttribute('aria-current')
+      unmount()
+    }
+  })
 })

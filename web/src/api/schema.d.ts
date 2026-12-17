@@ -4,6 +4,87 @@
  */
 
 export interface paths {
+    "/api/backtests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backtests
+         * @description Every saved run, newest first, without its strategy and rates. ``[]`` when none.
+         */
+        get: operations["get_backtests_api_backtests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backtests/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backtest
+         * @description One saved run: the strategy, the resolved cost rates, parameters, skips and the summary.
+         */
+        get: operations["get_backtest_api_backtests__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backtests/{run_id}/equity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backtest Equity
+         * @description The run's daily equity, cash and open positions as parallel lists.
+         */
+        get: operations["get_backtest_equity_api_backtests__run_id__equity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backtests/{run_id}/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backtest Trades
+         * @description A page of the run's trades. 422: ``limit`` outside 1..``API_BACKTEST_TRADES_MAX``, a
+         *     negative ``offset``, an unknown ``sort`` column or ``series`` code. 404: no such run.
+         */
+        get: operations["get_backtest_trades_api_backtests__run_id__trades_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/catalog": {
         parameters: {
             query?: never;
@@ -212,6 +293,188 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * BacktestEquityResponse
+         * @description The daily equity of a run as parallel lists (one entry per trading day).
+         */
+        BacktestEquityResponse: {
+            /** Cash */
+            cash: number[];
+            /** Dates */
+            dates: string[];
+            /** Equity */
+            equity: number[];
+            /** Open Positions */
+            open_positions: number[];
+        };
+        /**
+         * BacktestListItem
+         * @description One saved run in the list: light, without the strategy and the rates.
+         */
+        BacktestListItem: {
+            /** Data Date */
+            data_date: string;
+            params: components["schemas"]["BacktestParams"];
+            /** Run Id */
+            run_id: string;
+            /** Signals */
+            signals: number;
+            /** Started At */
+            started_at: string;
+            /** Strategy Id */
+            strategy_id: string;
+            /** Strategy Name */
+            strategy_name: string;
+            summary: components["schemas"]["BacktestStats"];
+            /** Survivorship Biased */
+            survivorship_biased: boolean;
+        };
+        /**
+         * BacktestParams
+         * @description What a backtest run was asked: period, money, series (``None`` = every series), tax.
+         */
+        BacktestParams: {
+            /** Capital */
+            capital: number;
+            /** End */
+            end: string;
+            /** Include Stcg */
+            include_stcg: boolean;
+            /** Series */
+            series: string[] | null;
+            /** Start */
+            start: string;
+        };
+        /**
+         * BacktestRunResponse
+         * @description A whole saved run record: also the strategy, the resolved cost rates and the skips.
+         */
+        BacktestRunResponse: {
+            /** Code Version */
+            code_version: string;
+            /** Cost Rates */
+            cost_rates: {
+                [key: string]: unknown;
+            };
+            /** Data Date */
+            data_date: string;
+            /** Dividends Ignored */
+            dividends_ignored: number;
+            /** Dividends Unparsed */
+            dividends_unparsed: number;
+            /** Indicators Schema Version */
+            indicators_schema_version: number;
+            params: components["schemas"]["BacktestParams"];
+            /** Prices Token */
+            prices_token: string;
+            /** Run Id */
+            run_id: string;
+            /** Seconds */
+            seconds: number;
+            /** Signals */
+            signals: number;
+            /** Skipped */
+            skipped: {
+                [key: string]: number;
+            };
+            /** Spec */
+            spec: {
+                [key: string]: unknown;
+            };
+            /** Spec Hash */
+            spec_hash: string;
+            /** Started At */
+            started_at: string;
+            /** Strategy Id */
+            strategy_id: string;
+            /** Strategy Name */
+            strategy_name: string;
+            summary: components["schemas"]["BacktestStats"];
+            /** Survivorship Biased */
+            survivorship_biased: boolean;
+        };
+        /**
+         * BacktestStats
+         * @description The basic numbers of a run. Price return and total return are separate (dividends).
+         */
+        BacktestStats: {
+            /** Avg Days Held */
+            avg_days_held: number;
+            /** Avg R */
+            avg_r: number;
+            /** Costs */
+            costs: number;
+            /** Dividends */
+            dividends: number;
+            /** Final Equity */
+            final_equity: number;
+            /** Gross Pnl */
+            gross_pnl: number;
+            /** Max Drawdown Pct */
+            max_drawdown_pct: number;
+            /** Net Pnl */
+            net_pnl: number;
+            /** Price Return Pct */
+            price_return_pct: number;
+            /** Total Return Pct */
+            total_return_pct: number;
+            /** Trades */
+            trades: number;
+            /** Win Rate */
+            win_rate: number;
+            /** Wins */
+            wins: number;
+        };
+        /**
+         * BacktestTrade
+         * @description One trade taken. Dates are ISO strings.
+         */
+        BacktestTrade: {
+            /** Costs */
+            costs: number;
+            /** Days Held */
+            days_held: number;
+            /** Dividends */
+            dividends: number;
+            /** Entry Costs */
+            entry_costs: number;
+            /** Entry Date */
+            entry_date: string;
+            /** Entry Price */
+            entry_price: number;
+            /** Exit Date */
+            exit_date: string;
+            /** Exit Price */
+            exit_price: number;
+            /** Exit Reason */
+            exit_reason: string;
+            /** Gross Pnl */
+            gross_pnl: number;
+            /** Net Pnl */
+            net_pnl: number;
+            /** R Multiple */
+            r_multiple: number;
+            /** Series */
+            series: string;
+            /** Shares */
+            shares: number;
+            /** Symbol */
+            symbol: string;
+        };
+        /**
+         * BacktestTradesResponse
+         * @description A page of trades and how many there are in all (after the series filter).
+         */
+        BacktestTradesResponse: {
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            /** Trades */
+            trades: components["schemas"]["BacktestTrade"][];
+        };
         /**
          * Bar
          * @description One trading day of a stock.
@@ -577,6 +840,152 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_backtests_api_backtests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestListItem"][];
+                };
+            };
+        };
+    };
+    get_backtest_api_backtests__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestRunResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_backtest_equity_api_backtests__run_id__equity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestEquityResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_backtest_trades_api_backtests__run_id__trades_get: {
+        parameters: {
+            query?: {
+                limit?: number | null;
+                offset?: number;
+                sort?: string;
+                descending?: boolean;
+                series?: string | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestTradesResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_catalog_api_catalog_get: {
         parameters: {
             query?: never;

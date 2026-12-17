@@ -3,6 +3,8 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { apiGet, apiPost } from './client'
 import { ApiError } from './errors'
 import type {
+  BacktestListItem,
+  BacktestRunResponse,
   CatalogResponse,
   CheckResponse,
   HealthResponse,
@@ -37,6 +39,27 @@ export function useScans() {
     queryKey: ['scans'],
     queryFn: ({ signal }) => apiGet<SavedScan[]>('/api/scans', { signal }),
     staleTime: FIVE_MINUTES,
+  })
+}
+
+/** The saved backtest runs, newest first (written by the command line, so a minute is fresh). */
+export function useBacktests() {
+  return useQuery({
+    queryKey: ['backtests'],
+    queryFn: ({ signal }) => apiGet<BacktestListItem[]>('/api/backtests', { signal }),
+    staleTime: ONE_MINUTE,
+  })
+}
+
+/** One saved run: the strategy, the resolved cost rates, parameters, skips and the summary. */
+export function useBacktest(runId: string) {
+  return useQuery({
+    queryKey: ['backtest', runId],
+    queryFn: ({ signal }) =>
+      apiGet<BacktestRunResponse>(`/api/backtests/${encodeURIComponent(runId)}`, { signal }),
+    staleTime: FIVE_MINUTES,
+    // A saved run never changes (its id names its inputs), and an unknown id will not appear.
+    retry: false,
   })
 }
 

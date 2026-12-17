@@ -10,6 +10,13 @@ vi.mock('@/api/hooks', () => ({
   useCatalog: () => ({ data: undefined }),
   useCheckLines: () => ({ data: undefined, isPending: true, isError: false }),
   useScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: vi.fn() }),
+  useBacktests: () => ({
+    data: [],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
 }))
 
 function at(path: string) {
@@ -28,6 +35,7 @@ describe('App routes', () => {
     ['/scan/new', 'Untitled scan'],
     ['/stock/TCS', 'TCS'],
     ['/watchlist', 'Watchlist'],
+    ['/backtests', 'Backtests'],
     ['/nowhere', 'Page not found'],
   ])(
     '%s shows one heading %s',
