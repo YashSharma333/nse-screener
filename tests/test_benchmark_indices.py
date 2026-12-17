@@ -1,4 +1,4 @@
-"""The five extra NSE indices (NEXT 50, 200, MIDCAP 100, SMALLCAP 100, TOTAL MARKET) and --refetch."""
+"""The five extra NSE indices (NEXT 50, 200, MIDCAP 100, SMALLCAP 100, TOTAL MARKET), --refetch."""
 
 from __future__ import annotations
 
