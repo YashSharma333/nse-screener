@@ -21,6 +21,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - deploy: `scripts/smoke_api.py` sends its own `User-Agent`; Cloudflare in front of the site blocked urllib's default one with error 1010 (403) while `curl` worked.
 
 ### Added
+- docs: two plans, the P5 backtester (engine, command line, saved runs, results page) and the history table (a stock-by-day grid of what a scan matched, computed on demand by the API): `docs/superpowers/plans/2026-12-17-p5-backtester.md`, `docs/superpowers/plans/2026-12-17-history-table.md`.
 - docs: decision 39 (P4), an acceptance-scan section in ENGINE_REFERENCE (it was referenced by decision 14 but missing), the `src/history/` row in ARCHITECTURE and the P4 status in ROADMAP.
 - history: `python -m src.history.cli compare` lines a saved match history up with Chartink exports (per-day table, stocks only one side found, stocks we have no rows for, and a mark for differences near a split, bonus or consolidation) and can write a report. Built and tested on synthetic files; the real acceptance check waits for the owner's exports.
 - history: `python -m src.history.cli run|show`: which stocks a condition matched on each of the last N trading days (one scan pass, saved as Parquet with a run record). `scan()` gained `since` and `keep` so a long scan keeps only the matches it needs.
