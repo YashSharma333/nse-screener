@@ -78,9 +78,9 @@ def cache_token() -> tuple[float, str]:
     # The RS Rating file is written after the indicator cache: a scan that reads it must not
     # reuse an answer made before it changed (or while it was missing).
     try:
-        meta_hash += f":{settings.RS_RATING_CACHE_PATH.stat().st_mtime_ns}"
+        meta_hash += f":rs{settings.RS_RATING_CACHE_PATH.stat().st_mtime_ns}"
     except OSError:
-        meta_hash += ":no-rs"
+        pass  # no RS file: the token is exactly what it was before the file existed
     return mtime, meta_hash
 
 
