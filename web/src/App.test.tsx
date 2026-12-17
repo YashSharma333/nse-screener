@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
+import { ApiError } from '@/api/errors'
 import App from './App'
 
 vi.mock('@/api/hooks', () => ({
@@ -10,6 +11,15 @@ vi.mock('@/api/hooks', () => ({
   useCatalog: () => ({ data: undefined }),
   useCheckLines: () => ({ data: undefined, isPending: true, isError: false }),
   useScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: vi.fn() }),
+  useBacktest: () => ({
+    data: undefined,
+    isPending: false,
+    isError: true,
+    error: new ApiError(404, 'Unknown backtest run'),
+    refetch: vi.fn(),
+  }),
+  useBacktestEquity: () => ({ data: undefined, isPending: true, isError: false }),
+  useBacktestTrades: () => ({ data: undefined, isPending: true, isError: false }),
   useBacktests: () => ({
     data: [],
     isPending: false,
@@ -36,6 +46,7 @@ describe('App routes', () => {
     ['/stock/TCS', 'TCS'],
     ['/watchlist', 'Watchlist'],
     ['/backtests', 'Backtests'],
+    ['/backtests/abcdef123456', 'Backtest not found'],
     ['/nowhere', 'Page not found'],
   ])(
     '%s shows one heading %s',

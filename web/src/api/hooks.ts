@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { apiGet, apiPost } from './client'
 import { ApiError } from './errors'
 import type {
+  BacktestEquityResponse,
   BacktestListItem,
   BacktestRunResponse,
+  BacktestTradesResponse,
   CatalogResponse,
   CheckResponse,
   HealthResponse,
@@ -59,6 +61,50 @@ export function useBacktest(runId: string) {
       apiGet<BacktestRunResponse>(`/api/backtests/${encodeURIComponent(runId)}`, { signal }),
     staleTime: FIVE_MINUTES,
     // A saved run never changes (its id names its inputs), and an unknown id will not appear.
+    retry: false,
+  })
+}
+
+export interface TradesQuery {
+  limit: number
+  offset: number
+  sort: string
+  descending: boolean
+  /** One series code, or null for every series. */
+  series: string | null
+}
+
+/** One page of a run's trades; the previous page stays on screen while the next one loads. */
+export function useBacktestTrades(runId: string, q: TradesQuery) {
+  const params = new URLSearchParams({
+    limit: String(q.limit),
+    offset: String(q.offset),
+    sort: q.sort,
+    descending: String(q.descending),
+  })
+  if (q.series !== null) params.set('series', q.series)
+  return useQuery({
+    queryKey: ['backtest-trades', runId, q.limit, q.offset, q.sort, q.descending, q.series],
+    queryFn: ({ signal }) =>
+      apiGet<BacktestTradesResponse>(
+        `/api/backtests/${encodeURIComponent(runId)}/trades?${params.toString()}`,
+        { signal },
+      ),
+    placeholderData: keepPreviousData,
+    staleTime: FIVE_MINUTES,
+    retry: false,
+  })
+}
+
+/** A run's daily equity (parallel lists). */
+export function useBacktestEquity(runId: string) {
+  return useQuery({
+    queryKey: ['backtest-equity', runId],
+    queryFn: ({ signal }) =>
+      apiGet<BacktestEquityResponse>(`/api/backtests/${encodeURIComponent(runId)}/equity`, {
+        signal,
+      }),
+    staleTime: FIVE_MINUTES,
     retry: false,
   })
 }
