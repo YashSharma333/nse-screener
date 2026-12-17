@@ -42,6 +42,8 @@ INDICATORS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "indicators.
 # Index closes (index_code, date, close) written by the cache build, so the read-only UI and the
 # condition engine can use any stored index without opening MySQL.
 BENCHMARKS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "benchmarks.parquet"
+# RS Rating (1 to 99) of every EQ stock for every day with a score, written by the cache build.
+RS_RATING_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "rs_rating.parquet"
 # Strategy files (StrategySpec JSON); the CLI lists them and the scanner page offers their
 # entry conditions as saved scans.
 STRATEGY_LIBRARY_DIR: Path = PROJECT_ROOT / "strategies" / "library"
@@ -53,6 +55,12 @@ CACHE_BATCH_ROWS: int = 40_000
 # RSI and ATR remember all history with fading weights; they get enough rows that the weight
 # of everything older is below this share of the value (1e-10: the same answer to 10 digits).
 SCAN_HISTORY_TOLERANCE: float = 1e-10
+
+# RS Rating (decision 39): score = sum of weight x return over each window (trading days, in the
+# stock's own rows); the 1 to 99 rating is the rank of the score among the EQ stocks of that day.
+# A day with fewer scored stocks than the minimum gets no rating.
+RS_RATING_WEIGHTS: tuple[tuple[int, float], ...] = ((63, 0.4), (126, 0.2), (189, 0.2), (252, 0.2))
+RS_RATING_MIN_STOCKS: int = 100
 
 # ---------------------------------------------------------------------------
 # Conditions

@@ -128,6 +128,8 @@ def evaluate_number(
 # ---------------------------------------------------------------------------
 # One function per kind of part
 # ---------------------------------------------------------------------------
+RS_RATING = "rs_rating"
+RS_RATING_NOT_BUILT = "RS Rating is not built yet; run: python run_pipeline.py --refresh-cache"
 _REMEMBERED = (FieldNode, IndexNode, IndicatorNode, WindowNode, MathNode, FuncNode)
 
 
@@ -167,6 +169,8 @@ def _compute(node: Node, data: _Data) -> pd.Series:
 
 def _field(node: FieldNode, data: _Data) -> pd.Series:
     table = data.table
+    if node.name == RS_RATING and node.name not in table.columns:
+        raise ConditionError(RS_RATING_NOT_BUILT)
     if node.name not in table.columns:
         raise ConditionError(f"the table has no column {node.name!r}; it has {list(table.columns)}")
     series = table[node.name].astype(float)

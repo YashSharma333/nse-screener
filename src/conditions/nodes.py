@@ -68,11 +68,14 @@ class NumberNode(_Part):
 
 
 class FieldNode(_Part):
-    """A price or volume column of the stock, optionally ``days_ago`` trading days back."""
+    """A price or volume column of the stock, optionally ``days_ago`` trading days back.
+
+    ``rs_rating`` is the stock's RS Rating (1 to 99); a scan attaches it from its own file.
+    """
 
     kind: ClassVar[str] = NUMBER
     type: Literal["field"]
-    name: Literal["open", "high", "low", "close", "volume", "market_cap"]
+    name: Literal["open", "high", "low", "close", "volume", "market_cap", "rs_rating"]
     days_ago: int = Field(default=0, ge=0)
 
 

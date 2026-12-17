@@ -35,9 +35,16 @@ import pandas as pd
 
 from config import settings
 from src.computation import cache_reader
+from src.computation.rs_rating import attach_rs_rating, prepare_rs_rating
 from src.conditions.active import active_condition, is_on
-from src.conditions.describe import describe, describe_line, top_level_parts, uses_index
-from src.conditions.evaluate import evaluate, evaluate_number
+from src.conditions.describe import (
+    describe,
+    describe_line,
+    top_level_parts,
+    uses_index,
+    uses_rs_rating,
+)
+from src.conditions.evaluate import RS_RATING_NOT_BUILT, evaluate, evaluate_number
 from src.conditions.history import rows_needed
 from src.conditions.nodes import CompareNode, ConditionError, Node
 from src.conditions.paths import active_parts, true_false_paths
@@ -104,6 +111,12 @@ def scan(
         uses_index(active) or any(uses_index(part) for part in values.values())
     ):
         benchmarks = cache_reader.read_benchmarks()
+    rs = None
+    if uses_rs_rating(active) or any(uses_rs_rating(part) for part in values.values()):
+        rs_table = cache_reader.read_rs_rating()
+        if rs_table.empty:
+            raise ConditionError(RS_RATING_NOT_BUILT)
+        rs = prepare_rs_rating(rs_table)  # once per scan, not once per batch
     saved = set(cache_reader.saved_columns())
     columns = [name for name in settings.CACHE_BASE_COLUMNS if name in saved]
     # A one-day scan reads only the recent rows its longest look-back needs (history.py).
@@ -122,6 +135,8 @@ def scan(
         elapsed = time.perf_counter() - started
         if time_limit_seconds is not None and stocks and elapsed > time_limit_seconds:
             raise ScanTimeLimitError(time_limit_seconds, elapsed, stocks)
+        if rs is not None:
+            batch = attach_rs_rating(batch, rs)  # a copy; the condition reads its rs_rating column
         stocks += batch["symbol"].nunique()
         memo: dict[str, pd.Series] = {}  # parts shared by the condition and the value columns
         mask = evaluate(active, batch, benchmarks, memo)
@@ -206,6 +221,18 @@ def value_parts(condition: Node, limit: int = 8) -> dict[str, Node]:
     return parts
 
 
+def _with_rs_rating(condition: Node, history: pd.DataFrame) -> pd.DataFrame:
+    """``history`` with the ``rs_rating`` column when the condition reads it."""
+    if not uses_rs_rating(condition):
+        return history
+    if history.empty:
+        return history
+    rs = cache_reader.read_rs_rating(symbols=history["symbol"].unique().tolist())
+    if rs.empty and not settings.RS_RATING_CACHE_PATH.exists():
+        raise ConditionError(RS_RATING_NOT_BUILT)  # a stock with no ratings is just "not passed"
+    return attach_rs_rating(history, rs)
+
+
 def explain(
     condition: Node, history: pd.DataFrame, benchmarks: pd.DataFrame | None = None
 ) -> list[dict[str, Any]]:
@@ -215,6 +242,7 @@ def explain(
         return []
     if benchmarks is None and uses_index(condition):
         benchmarks = cache_reader.read_benchmarks()
+    history = _with_rs_rating(condition, history)
     history = history.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
     lines = []
     for part in top_level_parts(condition):
@@ -242,6 +270,7 @@ def explain_tree(
     if benchmarks is None and uses_index(condition):
         benchmarks = cache_reader.read_benchmarks()
     if not history.empty:
+        history = _with_rs_rating(condition, history)
         history = history.sort_values(["symbol", "date"], kind="stable").reset_index(drop=True)
     lines = []
     for path, part, active in active_parts(condition):

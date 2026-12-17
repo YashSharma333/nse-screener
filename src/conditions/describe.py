@@ -125,6 +125,13 @@ def _children(node: Node) -> list[Node]:
     return []
 
 
+def uses_rs_rating(node: Node) -> bool:
+    """True when any part reads the RS Rating, so the scan must attach it to every batch."""
+    return any(
+        isinstance(part, FieldNode) and part.name == "rs_rating" for part in iter_parts(node)
+    )
+
+
 def uses_index(node: Node) -> bool:
     """True when any part reads an index price, so the scan must load the benchmarks."""
     return any(isinstance(part, IndexNode) for part in iter_parts(node))

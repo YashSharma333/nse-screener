@@ -43,7 +43,9 @@ def _indexes() -> list[str]:
 def build_catalog() -> dict[str, Any]:
     """The whole catalog as plain data."""
     return {
-        "fields": _choices(FieldNode, "name"),
+        # rs_rating is a valid field for the API, but the web app's own list of field names does not
+        # have it yet, so the rule builder must not offer it (add it there first, then drop this).
+        "fields": [name for name in _choices(FieldNode, "name") if name != "rs_rating"],
         "indexes": _indexes(),
         "index_fields": _choices(IndexNode, "name"),
         "indicators": [item for item in describe_indicators() if item["name"] in INDICATOR_NAMES],
