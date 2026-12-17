@@ -106,3 +106,22 @@ def test_refresh_cache_exits_1_when_the_build_gives_no_rows(monkeypatch, caplog)
 
     assert stopped.value.code == 1
     assert "no rows" in caplog.text
+
+
+def test_refetch_is_passed_to_the_benchmark_loader(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict] = []
+    monkeypatch.setattr(run_pipeline, "setup_logging", lambda: None)
+    monkeypatch.setattr(run_pipeline, "refresh_indicator_cache", lambda: None)
+    monkeypatch.setattr(
+        "src.ingestion.benchmark.load_benchmark_range",
+        lambda start, end, **kwargs: seen.append(kwargs) or 0,
+    )
+    run_pipeline.main(["--benchmarks", "--refetch", "--from", "2026-01-01", "--to", "2026-01-02"])
+    assert seen == [{"refetch": True}]
+
+
+def test_refetch_only_goes_with_benchmarks(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        run_pipeline.main(["--update", "--refetch"])
+    assert exc_info.value.code == 2
+    assert "--refetch" in capsys.readouterr().err

@@ -20,6 +20,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - deploy: `scripts/smoke_api.py` sends its own `User-Agent`; Cloudflare in front of the site blocked urllib's default one with error 1010 (403) while `curl` worked.
 
 ### Added
+- ingestion: five more NSE indices as benchmarks (NIFTY NEXT 50, 200, MIDCAP 100, SMALLCAP 100, TOTAL MARKET) and `--benchmarks --refetch` to fill their history. New days include them already; the backfill is not run yet.
 - tests: `tests/test_no_lookahead.py` checks that every indicator, a mixed condition and past-day scans ignore later rows, and that the same scan twice (and with other batch sizes) gives the same rows. No look-ahead was found.
 - deploy: `nginx/cloudflare-real-ip.conf` and an `include` in the nginx example, so the per-address rate limits count each visitor and not Cloudflare's shared addresses (decision 38). Not applied on the server yet.
 - docs: Phase 0 and Phase 2 results of the deploy plan and the API's measured memory (decision 32); the API ran on the server for the first time, not enabled and not public.
