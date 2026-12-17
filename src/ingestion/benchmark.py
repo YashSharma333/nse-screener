@@ -49,6 +49,11 @@ NIFTY_100 = "NIFTY 100"
 NIFTY_MIDCAP_150 = "NIFTY MIDCAP 150"
 NIFTY_SMALLCAP_250 = "NIFTY SMALLCAP 250"
 NIFTY_500 = "NIFTY 500"
+NIFTY_NEXT_50 = "NIFTY NEXT 50"
+NIFTY_200 = "NIFTY 200"
+NIFTY_MIDCAP_100 = "NIFTY MIDCAP 100"
+NIFTY_SMALLCAP_100 = "NIFTY SMALLCAP 100"
+NIFTY_TOTAL_MARKET = "NIFTY TOTAL MARKET"
 
 INDEX_NAME_NORMALIZATION: dict[str, str] = {
     "nifty 50": NIFTY_50,
@@ -56,6 +61,11 @@ INDEX_NAME_NORMALIZATION: dict[str, str] = {
     "nifty midcap 150": NIFTY_MIDCAP_150,
     "nifty smallcap 250": NIFTY_SMALLCAP_250,
     "nifty 500": NIFTY_500,
+    "nifty next 50": NIFTY_NEXT_50,
+    "nifty 200": NIFTY_200,
+    "nifty midcap 100": NIFTY_MIDCAP_100,
+    "nifty smallcap 100": NIFTY_SMALLCAP_100,
+    "nifty total market": NIFTY_TOTAL_MARKET,
 }
 
 
@@ -110,14 +120,19 @@ class NSEIndexSource:
         else:
             logger.info("Benchmark %s for recent date %s: not cached, will retry", reason, d)
 
-    def fetch_prices(self, d: date) -> dict[str, float] | None:
+    def fetch_prices(self, d: date, *, refetch: bool = False) -> dict[str, float] | None:
+        """Index closes of day ``d`` by canonical code (None: no file).
+
+        ``refetch``: ignore the day's Parquet cache and download again. A day cached before an
+        index was added to the map holds only the old indices; this widens it.
+        """
         # Check non-trading days cache
         if d in load_non_trading_days(BENCHMARK):
             return None
 
         cache_dir = _ensure_cache_dir()
         cache_file = cache_dir / f"{d.isoformat()}.parquet"
-        if cache_file.exists():
+        if cache_file.exists() and not refetch:
             try:
                 cdf = pd.read_parquet(cache_file)
                 if "date" in cdf.columns:
@@ -211,10 +226,12 @@ def load_benchmarks(
     source: NSEIndexSource | None = None,
     delay: float | None = None,
     session: Session | None = None,
+    refetch: bool = False,
 ) -> int:
     """Download and store benchmark index prices for the given dates.
 
     ``delay`` is the pause after each day (default: settings.BENCHMARK_DOWNLOAD_PAUSE_SECONDS).
+    ``refetch`` downloads every day again instead of reading the day cache.
     """
     if delay is None:
         delay = settings.BENCHMARK_DOWNLOAD_PAUSE_SECONDS
@@ -223,7 +240,7 @@ def load_benchmarks(
 
     for d in dates:
         try:
-            prices = src.fetch_prices(d)
+            prices = src.fetch_prices(d, refetch=True) if refetch else src.fetch_prices(d)
         except (FetchFailed, BadFile) as exc:
             # One bad day must not stop the others; it stays missing and is retried next run.
             logger.warning("Benchmark fetch failed for %s: %s", d, exc)
@@ -280,6 +297,7 @@ def load_benchmark_range(
     start: date,
     end: date,
     session: Session | None = None,
+    refetch: bool = False,
 ) -> int:
     """Download benchmark closes for every calendar day in [start, end].
 
@@ -291,4 +309,4 @@ def load_benchmark_range(
     known_non_trading = load_non_trading_days(BENCHMARK)
     dates = [d for d in all_days if d not in known_non_trading]
     logger.info("Loading benchmark history for %d dates (%s -> %s)", len(dates), start, end)
-    return load_benchmarks(dates, session=session)
+    return load_benchmarks(dates, session=session, refetch=refetch)

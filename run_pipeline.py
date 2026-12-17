@@ -103,7 +103,10 @@ def run_benchmarks_command(args: argparse.Namespace) -> None:
 
     start_date = args.from_date or NSE_HISTORY_START
     end_date = args.to_date or date.today()
-    saved = load_benchmark_range(start_date, end_date)
+    if args.refetch:
+        saved = load_benchmark_range(start_date, end_date, refetch=True)
+    else:
+        saved = load_benchmark_range(start_date, end_date)
     logger.info("Benchmark ingestion complete. Ingested: %d records.", saved)
     refresh_indicator_cache()
 
@@ -272,6 +275,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="YYYY-MM-DD",
         help="Last day of the range (same commands as --from)",
     )
+    parser.add_argument(
+        "--refetch",
+        action="store_true",
+        help="With --benchmarks: download every day again instead of using the day cache "
+        "(needed once after new indices are added, to fill their history)",
+    )
     return parser
 
 
@@ -288,6 +297,8 @@ def main(argv: list[str] | None = None) -> None:
 
     if (args.from_date or args.to_date) and not uses_dates:
         parser.error(f"--from/--to cannot be used with {flag}")
+    if args.refetch and flag != "--benchmarks":
+        parser.error(f"--refetch only goes with --benchmarks, not {flag}")
     if args.from_date and args.to_date and args.from_date > args.to_date:
         parser.error(f"--from {args.from_date} is after --to {args.to_date}")
 
