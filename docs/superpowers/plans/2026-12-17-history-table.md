@@ -109,11 +109,11 @@
 ### Task 5: Documents
 
 **Files:**
-- Modify: `docs/DECISIONS.md` (decision 41: the history is computed on demand by the API, never stored; the caps; why the CLI keeps its 250-day limit), `docs/ENGINE_REFERENCE.md` (the History view in plain words), `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` (the history table done; P4's "history backend" now has its view), `README.md` (nothing to add unless a command changed), `CHANGELOG.md`
+- Modify: `docs/DECISIONS.md` (decision 40: the history is computed on demand by the API, never stored; the caps; why the CLI keeps its 250-day limit), `docs/ENGINE_REFERENCE.md` (the History view in plain words), `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` (the history table done; P4's "history backend" now has its view), `README.md` (nothing to add unless a command changed), `CHANGELOG.md`
 
 - [ ] **Step 1:** Write the changes; use the Task 2 server measurements, or write "not yet measured" where they are missing.
 - [ ] **Step 2: Run** `tests/test_docs_in_sync.py` and `ruff`. Expected: PASS.
-- [ ] **Step 3: Commit** `docs: the history table, decision 41 (history table, task 5)`.
+- [ ] **Step 3: Commit** `docs: the history table, decision 40 (history table, task 5)`.
 
 ## After the tasks (owner steps)
 
