@@ -254,6 +254,19 @@ def build_rs_rating_cache() -> Path | None:
     return path
 
 
+def refresh_rs_rating_cache() -> None:
+    """Build the RS Rating file; if that fails, remove the old one and carry on.
+
+    The ratings are optional like the benchmarks (the stock cache is still good), but an old file
+    has no row for the newest day, so keeping it would make every rating unknown without a word.
+    """
+    try:
+        build_rs_rating_cache()
+    except Exception as exc:
+        settings.RS_RATING_CACHE_PATH.unlink(missing_ok=True)
+        logger.warning("Could not build the RS Rating file (the old one was removed): %s", exc)
+
+
 def _write_meta(meta_path: Path, meta: dict[str, Any], row_count: int) -> None:
     """Write the cache's sidecar metadata atomically (temp file, then rename)."""
     meta = dict(meta)
@@ -461,10 +474,7 @@ def load_indicator_snapshot(
     snapshot, rows, status_msg = _build_cache_in_batches(cache_path, history_years)
     if rows:
         save_benchmarks_parquet()
-        try:
-            build_rs_rating_cache()
-        except Exception as exc:  # optional like the benchmarks: the stock cache is still good
-            logger.warning("Could not build the RS Rating file: %s", exc)
+        refresh_rs_rating_cache()
     if snapshot_only or not rows:
         return snapshot, pd.DataFrame(), True, status_msg
     full = pd.read_parquet(cache_path)  # only callers that ask for the whole table pay for it

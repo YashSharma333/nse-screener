@@ -42,14 +42,21 @@ def rs_rating(frame: pd.DataFrame, min_stocks: int | None = None) -> pd.Series:
     return rating.where(ranked >= minimum)
 
 
-def attach_rs_rating(table: pd.DataFrame, rs: pd.DataFrame) -> pd.DataFrame:
-    """A copy of ``table`` with the ``rs_rating`` column looked up by symbol and day (NaN where
-    there is none). ``rs`` has ``symbol``, ``date`` and ``rs_rating``. Row order is kept."""
+def prepare_rs_rating(rs: pd.DataFrame) -> pd.Series:
+    """``rs`` (``symbol``, ``date``, ``rs_rating``) as a lookup by (symbol, day). Build it once
+    per scan and pass it to ``attach_rs_rating`` for every batch."""
     ratings = pd.Series(
         rs["rs_rating"].to_numpy(dtype=float),
         index=pd.MultiIndex.from_arrays([rs["symbol"], pd.to_datetime(rs["date"])]),
     )
-    ratings = ratings[~ratings.index.duplicated(keep="last")]
+    return ratings[~ratings.index.duplicated(keep="last")]
+
+
+def attach_rs_rating(table: pd.DataFrame, rs: pd.DataFrame | pd.Series) -> pd.DataFrame:
+    """A copy of ``table`` with the ``rs_rating`` column looked up by symbol and day (NaN where
+    there is none). ``rs`` is the file's table, or the lookup from ``prepare_rs_rating`` (cheaper
+    when many tables are attached). Row order is kept."""
+    ratings = rs if isinstance(rs, pd.Series) else prepare_rs_rating(rs)
     keys = pd.MultiIndex.from_arrays([table["symbol"], pd.to_datetime(table["date"])])
     out = table.copy()
     out["rs_rating"] = ratings.reindex(keys).to_numpy()

@@ -75,6 +75,12 @@ def cache_token() -> tuple[float, str]:
         except OSError:
             meta_hash = "error"
 
+    # The RS Rating file is written after the indicator cache: a scan that reads it must not
+    # reuse an answer made before it changed (or while it was missing).
+    try:
+        meta_hash += f":{settings.RS_RATING_CACHE_PATH.stat().st_mtime_ns}"
+    except OSError:
+        meta_hash += ":no-rs"
     return mtime, meta_hash
 
 
@@ -328,17 +334,20 @@ def latest_day() -> Any:
     return None if day is None else pd.Timestamp(day).date()
 
 
-def read_rs_rating() -> pd.DataFrame:
+def read_rs_rating(symbols: Sequence[str] | None = None) -> pd.DataFrame:
     """Every stored RS Rating (``symbol``, ``date``, ``rs_rating``); empty if there is no file.
 
     Written by the cache build (``data/processed/rs_rating.parquet``), after the stock cache.
+    ``symbols`` limits the read to those stocks (a pushed-down filter: one stock's explanation
+    must not load every stock's ratings).
     """
     columns = ["symbol", "date", "rs_rating"]
     path = settings.RS_RATING_CACHE_PATH
     if not path.exists():
         return pd.DataFrame(columns=columns)
     try:
-        rs = pd.read_parquet(path)
+        filters = None if symbols is None else [("symbol", "in", list(symbols))]
+        rs = pd.read_parquet(path, filters=filters)
     except (OSError, pa.ArrowException) as exc:
         logger.warning("Could not read the RS Rating file %s: %s", path, exc)
         return pd.DataFrame(columns=columns)
