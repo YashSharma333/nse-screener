@@ -125,6 +125,57 @@ rows go by days matched (most first), then symbol; the counts in the header are 
 stocks cut by the 500-row cap. The selected series filter the grid; the minimum market cap box does
 not. `POST /api/history` answers it (see ARCHITECTURE "API"); nothing is stored.
 
+### Backtests
+
+`python -m src.backtest.cli run <strategy .json | library id>` backtests a strategy over the
+ten-year price file (`python run_pipeline.py --backtest-prices` builds it) and saves the run in
+`data/backtests/<run id>/`. The code is in `src/backtest/`; the reasons are in
+[decision 41](DECISIONS.md#41-the-backtester-two-stages-a-ten-year-price-file-run-from-the-command-line-view-on-the-web).
+
+**What happens to one signal (`simulate.py`).** The entry condition is true at the close of day `t`.
+The trade fills at the OPEN of `t+1` (no fill if there is no such day or it has no volume). The
+initial stop, the target and R come from that raw open (`stop_loss_type`: ATR, percentage; targets:
+R multiple, percentage, none). From the entry day on, each day is checked in this order: an open at
+or below the stop exits at the open (a gap); a low at or below the stop exits at the stop; an open at
+or above the target exits at the open; a high at or above the target exits at the target. A day that
+reaches both stop and target is therefore a stop. At each close the break-even move (after a gain of
+`move_to_breakeven_at_r` times R) and the trailing stop are updated from the highs up to that day and
+apply from the next day; a stop never loosens. A time limit (`max_holding_days`, the entry day counts
+as day 1) and an exit rule that is true at a close exit at the next open. A trade still open on a
+stock's last day of data exits at that close (`end_of_data`). `support` stops and `resistance`
+targets are refused: the engine has no price level to use.
+
+**Which signals become trades (`portfolio.py`).** Signals are handled in entry order; on one day,
+by turnover on the signal day (close times volume, highest first), then by symbol. A signal is
+skipped when the stock is already held (`already_open`), `max_positions` are open (`slots_full`),
+the size is zero shares (`zero_shares`) or the cash is gone (`no_cash`), or the open risk would pass
+`max_portfolio_heat_percent` (`heat_limit`). Shares come from the risk percent of equity, the fixed
+amount and the 25% cap, on the price after slippage, cut to the cash left. Equity for sizing is cash
+plus what the open positions cost; heat is measured at their initial stops. A position that exits at
+the open (time, rule, gap) frees its slot before that day's entries; one that exits during the day
+frees it for the next day. Costs (Zerodha rates in `config/costs.json`, 10 bps slippage per side
+unless the strategy overrides it) are charged on every trade; a missing `costs.json` is an error.
+
+**Dividends.** A dividend is credited in cash when the position was bought before the ex-date and is
+still held on it (a sale on the ex-date still gets it): `entry_date < ex_date <= exit_date`. Prices
+are not adjusted for dividends (decision 8), so the result shows price return and total return as two
+numbers. Amounts are read from NSE's text ("Dividend - Rs 5 Per Share", percent-of-face-value
+texts); bond interest and REIT/InvIT distributions are not stock dividends and are ignored; an
+unreadable row is counted in the run record, not guessed.
+
+**What a run saves.** `run.json` (the strategy and its hash, the resolved cost rates, period,
+capital, series, tax switch, the price file token, code version, `survivorship_biased`, signals and
+skips, dividend rows left out, the summary), `trades.parquet` and `equity.parquet`. The run id names
+those inputs: the same inputs give the same id and byte-identical Parquet files. The summary has
+trades, win rate, gross and net profit, costs, dividends, price return, total return, max drawdown,
+average R and average days held.
+
+**Limits to know.** Every result is survivorship-biased (no list of tradable stocks per day). The RS
+Rating file covers only the two years of the indicator cache, so an RS Rating rule can only be true
+there. All series are tradable by default and slippage is 10 bps for all; use `--series EQ` to leave
+out the thin SME series. A rule that matches on more than `BACKTEST_MAX_SIGNALS` stock-days stops
+with a message. CAGR, Sharpe and the other statistics are P7.
+
 ### Rules that always hold
 
 - **Every look-back runs inside each stock.** `days_ago`, windows, averages and crosses never see
