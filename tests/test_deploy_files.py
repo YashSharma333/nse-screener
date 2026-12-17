@@ -314,6 +314,13 @@ def test_rate_limits_count_the_real_address() -> None:
     assert all(d.startswith("limit_req_zone $binary_remote_addr ") for d in zones)
 
 
+def test_http2_is_switched_on_with_its_own_directive() -> None:
+    # nginx 1.25.1 deprecated "listen ... http2"; the server block says "http2 on;" instead.
+    server = _serving_server()
+    assert "http2 on" in server.directives
+    assert not any(" http2" in d for d in server.directives if d.startswith("listen"))
+
+
 def test_rate_limited_requests_answer_429() -> None:
     assert _serving_server().value("limit_req_status") == "429"
 
