@@ -44,6 +44,10 @@ server {
         ssl_certificate     /etc/nginx/certs/example-fullchain.pem;
         ssl_certificate_key /etc/nginx/certs/example-privkey.key;
 
+        # The visitor's real address (Cloudflare sends it in CF-Connecting-IP), so the rate limits
+        # below count each visitor on their own. Remove this line if the site is not behind Cloudflare.
+        include /etc/nginx/cloudflare-real-ip.conf;
+
         # The login: HTTP Basic auth over HTTPS, set once for the whole server. Create the file
         # with: sudo htpasswd -B -c /etc/nginx/.htpasswd-nse <user>   (see deploy/README.md).
         auth_basic           "NSE screener";

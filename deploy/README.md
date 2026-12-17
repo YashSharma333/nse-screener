@@ -15,6 +15,7 @@ be rebuilt from the repository. Why it is set up this way:
 | `system/99-nse-memory.conf` | `/etc/sysctl.d/` | Swap settings that suit zram. |
 | `mysql/zz-nse.cnf` | `/etc/mysql/mysql.conf.d/` | 64 MB buffer pool, no binary log, 20 connections, 10-minute `net_write_timeout`. |
 | `nginx/site.conf.example` | `/etc/nginx/sites-available/` (edit first) | HTTPS, the login (HTTP Basic auth, everything except `/robots.txt`), rate limits, the routes (`/api/` to the API, the built app from `/srv/nse-web/current`) and the gzip lines for `nginx.conf`. |
+| `nginx/cloudflare-real-ip.conf` | `/etc/nginx/cloudflare-real-ip.conf` | Cloudflare's address ranges and `real_ip_header CF-Connecting-IP`, included by the site file, so rate limits count each visitor. |
 | `../scripts/deploy_web.sh` | run from the repository | Installs a built `web/dist` as a release under `/srv/nse-web/releases/` and switches `current`. |
 | `../scripts/smoke_api.py` | run from the repository | Calls every kind of API endpoint once and prints status, size and time. |
 
@@ -181,6 +182,30 @@ Then edit `/etc/nginx/sites-available/rush`: delete the `location = /classic` an
 blocks (the new `nginx/site.conf.example` has none), run `sudo nginx -t`, then
 `sudo systemctl reload nginx`. Finally, in the project folder, `sudo -u nse git pull --ff-only origin main`
 and `sudo -u nse .venv/bin/pip uninstall -y streamlit plotly`.
+
+## Real visitor addresses behind Cloudflare
+
+Behind Cloudflare nginx sees only Cloudflare's addresses, so every visitor shares one rate-limit
+counter. `nginx/cloudflare-real-ip.conf` fixes that: nginx reads `CF-Connecting-IP`, and only from
+requests that come from Cloudflare's published ranges (anyone else keeps their own address).
+On a server behind Cloudflare, as `ubuntu`:
+
+```bash
+sudo cp deploy/nginx/cloudflare-real-ip.conf /etc/nginx/cloudflare-real-ip.conf
+```
+
+Add this line inside the HTTPS `server` block of `/etc/nginx/sites-available/<name>` (the example
+has it, before the login lines), then `sudo nginx -t && sudo systemctl reload nginx`:
+
+```
+include /etc/nginx/cloudflare-real-ip.conf;
+```
+
+To check it, open the site from your phone's mobile data and from your laptop, and look at the
+newest lines of `sudo tail /var/log/nginx/access.log`: each should show its own address, not a
+Cloudflare one (`104.x`, `172.x`, `162.x`). Without Cloudflare in front, leave the line out.
+The ranges change rarely: compare the file with https://www.cloudflare.com/ips-v4 and
+https://www.cloudflare.com/ips-v6 now and then. To go back: delete the `include` line and reload.
 
 ## Check the server
 

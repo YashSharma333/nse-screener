@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from config.settings import PROJECT_ROOT, SCAN_TIME_LIMIT_SECONDS
 DEPLOY = PROJECT_ROOT / "deploy"
 SYSTEMD = DEPLOY / "systemd"
 NGINX_EXAMPLE = DEPLOY / "nginx" / "site.conf.example"
+CLOUDFLARE_REAL_IP = DEPLOY / "nginx" / "cloudflare-real-ip.conf"
 MEMORY_KEYS = (
     "TimeoutStopSec",
     "MemoryLow",
@@ -275,6 +277,41 @@ def test_rate_limits_are_declared_and_used() -> None:
     assert used <= declared, f"undeclared zones: {used - declared}"
     scan = next(loc for _, loc in _all_locations() if loc.name.startswith("location ~ ^/api/(scan"))
     assert scan.has("limit_req")
+
+
+def _real_ip_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    text = _strip_comments(CLOUDFLARE_REAL_IP.read_text())
+    found = re.findall(r"^\s*set_real_ip_from\s+(\S+?);", text, flags=re.MULTILINE)
+    return [ipaddress.ip_network(item) for item in found]  # a bad range raises here
+
+
+def test_the_serving_server_includes_the_cloudflare_real_ip_file() -> None:
+    assert "include /etc/nginx/cloudflare-real-ip.conf" in _serving_server().directives
+
+
+def test_cloudflare_real_ip_trusts_only_cloudflare_sized_ranges() -> None:
+    networks = _real_ip_networks()
+    assert len(networks) >= 15  # the check itself must not go quiet
+    for net in networks:
+        # Cloudflare's published ranges are no wider than a /13 (IPv4) or a /29 (IPv6). A wider
+        # one, or "all", would let any visitor choose their own address with a header.
+        assert net.prefixlen >= (13 if net.version == 4 else 29), net
+        assert not (net.is_private or net.is_loopback or net.is_link_local), net
+
+
+def test_cloudflare_real_ip_reads_only_cf_connecting_ip() -> None:
+    text = _strip_comments(CLOUDFLARE_REAL_IP.read_text())
+    assert re.findall(r"^\s*real_ip_header\s+(\S+?);", text, flags=re.MULTILINE) == [
+        "CF-Connecting-IP"
+    ]
+    assert "real_ip_recursive on" not in text
+    assert "unix:" not in text
+
+
+def test_rate_limits_count_the_real_address() -> None:
+    zones = [d for d in _root().directives if d.startswith("limit_req_zone")]
+    assert zones
+    assert all(d.startswith("limit_req_zone $binary_remote_addr ") for d in zones)
 
 
 def test_rate_limited_requests_answer_429() -> None:
