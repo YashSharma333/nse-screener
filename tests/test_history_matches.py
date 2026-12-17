@@ -125,6 +125,7 @@ def test_save_and_read_round_trip_and_the_run_record_is_written(cache) -> None:
     record = read_run(history.run.run_id)
     assert record.matches == len(history.matches)
     assert record.data_date == DAYS[-1].isoformat()
+    assert record.days == 15
     assert isinstance(history, HistoryResult)
 
 

@@ -64,7 +64,7 @@ def compute_history(
     else:
         matches = rows.loc[rows["date"].isin(wanted), ["date", "symbol"]]
     matches = matches.sort_values(["date", "symbol"]).reset_index(drop=True)
-    run = make_run(condition, replace(result, rows=matches), data_date=wanted[-1])
+    run = make_run(condition, replace(result, rows=matches), data_date=wanted[-1], days=days)
     return HistoryResult(condition=condition, matches=matches, dates=wanted, run=run)
 
 
