@@ -8,6 +8,7 @@ import { ColumnMenu } from '@/components/results/ColumnMenu'
 import { ResultsTable, sortRows, type SortState } from '@/components/results/ResultsTable'
 import { RunBar } from '@/components/results/RunBar'
 import { ZeroExplanation } from '@/components/results/ZeroExplanation'
+import { HistoryPanel } from '@/components/results/HistoryPanel'
 import { StockDrawer } from '@/components/stock/StockDrawer'
 import type { SavedChoice } from '@/components/rules/AddMenu'
 import { GroupView } from '@/components/rules/GroupView'
@@ -386,6 +387,11 @@ function Workspace({
   }
 
   const [openSymbol, setOpenSymbol] = useState<string | null>(null)
+  // Matches (the scan table) or History (the stock-by-day grid). The History panel is built the
+  // first time it is shown and then kept, so going back and forth loses neither view's answer.
+  const [view, setView] = useState<'matches' | 'history'>('matches')
+  const [historyShown, setHistoryShown] = useState(false)
+  const [historySymbols, setHistorySymbols] = useState<string[]>([])
   const phone = useIsPhone()
   // The table's order (sorted, searched) is what ArrowUp and ArrowDown walk in the drawer.
   const drawerSymbols = useMemo(
@@ -401,6 +407,14 @@ function Workspace({
     const shown = sortRows(rows, sort).filter((r) => matchesSearch(r.symbol, searchText))
     downloadText(csvFileName(meta.name, result.day), toCsv(shown, shownColumns), 'text/csv')
   }
+
+  const runDisabledReason = !runnable
+    ? 'Every rule is switched off'
+    : check.status === 'errors'
+      ? (check.firstError ?? 'The rules have a problem')
+      : check.status === 'checking'
+        ? 'Checking the rules…'
+        : undefined
 
   const dim = stale && state.phase !== 'running'
   // Settled = loaded or failed, so a failed series list never leaves the page on "Loading series…".
@@ -503,113 +517,139 @@ function Workspace({
         onCancel={() => {
           scan.cancel()
         }}
-        disabledReason={
-          !runnable
-            ? 'Every rule is switched off'
-            : check.status === 'errors'
-              ? (check.firstError ?? 'The rules have a problem')
-              : check.status === 'checking'
-                ? 'Checking the rules…'
-                : undefined
-        }
+        disabledReason={runDisabledReason}
       />
 
-      {state.phase === 'error' && state.error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
-        >
-          <p>{state.error.detail}</p>
-          <Button size="sm" variant="outline" onClick={handleRun}>
-            Retry
+      <div role="group" aria-label="View" className="flex gap-1">
+        {(['matches', 'history'] as const).map((name) => (
+          <Button
+            key={name}
+            type="button"
+            size="sm"
+            variant={view === name ? 'default' : 'outline'}
+            aria-pressed={view === name}
+            onClick={() => {
+              setView(name)
+              if (name === 'history') setHistoryShown(true)
+            }}
+          >
+            {name === 'matches' ? 'Matches' : 'History'}
           </Button>
+        ))}
+      </div>
+
+      {historyShown && (
+        <div hidden={view !== 'history'}>
+          <HistoryPanel
+            condition={tree}
+            series={series}
+            disabledReason={runDisabledReason}
+            minCapSet={url.minCap !== null}
+            onOpenStock={setOpenSymbol}
+            onSymbols={setHistorySymbols}
+            activeSymbol={openSymbol}
+          />
         </div>
       )}
 
-      {result && (
-        <section aria-label="Results" className={dim ? 'grid gap-3 opacity-60' : 'grid gap-3'}>
-          {dim && <p className="text-sm font-medium">Data updated. Run again.</p>}
-          {metaFailed && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-              <p>
-                {apiMeta.error instanceof ApiError
-                  ? apiMeta.error.detail
-                  : 'The series list could not be loaded.'}{' '}
-                Series list unavailable: showing all series.
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  void apiMeta.refetch()
-                }}
-              >
-                Retry
-              </Button>
-            </div>
-          )}
-          {metaReady && (
-            <p className="text-sm font-medium">
-              {`${formatRupees(rows.length)} ${rows.length === 1 ? 'match' : 'matches'} · ${formatRupees(result.stocks_scanned)} stocks scanned · ${result.seconds.toFixed(1)} s · ${formatDay(result.day)}`}
-            </p>
-          )}
-          {!metaReady ? (
-            <p className="text-sm text-muted-foreground">Loading series…</p>
-          ) : seriesRows.length === 0 && explanation !== null ? (
-            <ZeroExplanation explanation={explanation} />
-          ) : seriesRows.length === 0 ? (
-            <p className="text-sm">
-              {noSeries ? 'Choose at least one series.' : 'No stocks match these rules.'}
-            </p>
-          ) : (
-            <>
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                <Input
-                  aria-label="Search symbol"
-                  placeholder="Search symbol"
-                  className="sm:w-48"
-                  value={searchText}
-                  onChange={(e) => {
-                    typeSearch(e.target.value)
+      <div hidden={view === 'history'} className="grid gap-4">
+        {state.phase === 'error' && state.error && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200"
+          >
+            <p>{state.error.detail}</p>
+            <Button size="sm" variant="outline" onClick={handleRun}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {result && (
+          <section aria-label="Results" className={dim ? 'grid gap-3 opacity-60' : 'grid gap-3'}>
+            {dim && <p className="text-sm font-medium">Data updated. Run again.</p>}
+            {metaFailed && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+                <p>
+                  {apiMeta.error instanceof ApiError
+                    ? apiMeta.error.detail
+                    : 'The series list could not be loaded.'}{' '}
+                  Series list unavailable: showing all series.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void apiMeta.refetch()
                   }}
-                />
-                {!phone && (
-                  <ColumnMenu
-                    all={result.value_columns}
-                    selected={shownColumns}
-                    max={max}
-                    onChange={setChosen}
-                  />
-                )}
-                <Button variant="outline" onClick={downloadCsv}>
-                  Download CSV
+                >
+                  Retry
                 </Button>
               </div>
-              {rows.length === 0 ? (
-                <p className="text-sm">
-                  {`Minimum market cap ₹${(url.minCap ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} cr removed ${formatRupees(seriesRows.length)} of ${formatRupees(seriesRows.length)} ${series.join(', ')} matches.`}
-                </p>
-              ) : (
-                <ResultsTable
-                  rows={rows}
-                  valueColumns={shownColumns}
-                  sort={sort}
-                  onSortChange={(next) => {
-                    changeSort(next)
-                  }}
-                  onOpenStock={setOpenSymbol}
-                  search={searchText}
-                  activeSymbol={openSymbol}
-                />
-              )}
-            </>
-          )}
-        </section>
-      )}
+            )}
+            {metaReady && (
+              <p className="text-sm font-medium">
+                {`${formatRupees(rows.length)} ${rows.length === 1 ? 'match' : 'matches'} · ${formatRupees(result.stocks_scanned)} stocks scanned · ${result.seconds.toFixed(1)} s · ${formatDay(result.day)}`}
+              </p>
+            )}
+            {!metaReady ? (
+              <p className="text-sm text-muted-foreground">Loading series…</p>
+            ) : seriesRows.length === 0 && explanation !== null ? (
+              <ZeroExplanation explanation={explanation} />
+            ) : seriesRows.length === 0 ? (
+              <p className="text-sm">
+                {noSeries ? 'Choose at least one series.' : 'No stocks match these rules.'}
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                  <Input
+                    aria-label="Search symbol"
+                    placeholder="Search symbol"
+                    className="sm:w-48"
+                    value={searchText}
+                    onChange={(e) => {
+                      typeSearch(e.target.value)
+                    }}
+                  />
+                  {!phone && (
+                    <ColumnMenu
+                      all={result.value_columns}
+                      selected={shownColumns}
+                      max={max}
+                      onChange={setChosen}
+                    />
+                  )}
+                  <Button variant="outline" onClick={downloadCsv}>
+                    Download CSV
+                  </Button>
+                </div>
+                {rows.length === 0 ? (
+                  <p className="text-sm">
+                    {`Minimum market cap ₹${(url.minCap ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} cr removed ${formatRupees(seriesRows.length)} of ${formatRupees(seriesRows.length)} ${series.join(', ')} matches.`}
+                  </p>
+                ) : (
+                  <ResultsTable
+                    rows={rows}
+                    valueColumns={shownColumns}
+                    sort={sort}
+                    onSortChange={(next) => {
+                      changeSort(next)
+                    }}
+                    onOpenStock={setOpenSymbol}
+                    search={searchText}
+                    activeSymbol={openSymbol}
+                  />
+                )}
+              </>
+            )}
+          </section>
+        )}
+      </div>
       <StockDrawer
         symbol={openSymbol}
-        condition={ranTree ?? tree}
-        symbols={drawerSymbols}
+        condition={view === 'history' ? tree : (ranTree ?? tree)}
+        symbols={view === 'history' ? historySymbols : drawerSymbols}
         onSymbolChange={setOpenSymbol}
         onClose={() => {
           setOpenSymbol(null)

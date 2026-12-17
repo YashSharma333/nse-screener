@@ -16,8 +16,8 @@ interface HistoryRequest {
  * given rules and series (`null` = every series). Retries a 429 like a scan.
  */
 export function useHistory(): {
-  run(condition: Node, days: number, series: string[] | null): void
-  cancel(): void
+  run: (condition: Node, days: number, series: string[] | null) => void
+  cancel: () => void
   state: HistoryState
 } {
   const { run, cancel, state } = useRetryingPost<HistoryRequest, HistoryResponse>({
