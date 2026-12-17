@@ -44,6 +44,8 @@ INDICATORS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "indicators.
 BENCHMARKS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "benchmarks.parquet"
 # RS Rating (1 to 99) of every EQ stock for every day with a score, written by the cache build.
 RS_RATING_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "rs_rating.parquet"
+# One JSON file per scan run (what it used and found), written by the command line only.
+RUNS_DIR: Path = PROJECT_ROOT / "data" / "runs"
 # Strategy files (StrategySpec JSON); the CLI lists them and the scanner page offers their
 # entry conditions as saved scans.
 STRATEGY_LIBRARY_DIR: Path = PROJECT_ROOT / "strategies" / "library"
