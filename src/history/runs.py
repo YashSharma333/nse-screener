@@ -2,7 +2,8 @@
 
 A record holds the rules, the data date, the code version and the settings a scan used, plus its
 numbers (stocks scanned, matches, seconds). The ``run_id`` is made from the inputs only (rules, data
-date, code version, indicator schema), so the same inputs always give the same id. Files live in
+date, code version, indicator schema, window and cache token), so the same inputs always give the
+same id and a rebuilt cache gives a new one. Files live in
 ``settings.RUNS_DIR``; only the command line writes them, never the API (decision 19: readers never
 write real data).
 """
@@ -41,6 +42,8 @@ class RunRecord:
     matches: int
     seconds: float
     started_at: str
+    days: int | None = None  # the window of a history run (None: a one-day scan)
+    cache_token: str = ""  # which cache the run read: changes when the cache is rebuilt
 
 
 def condition_id(condition: Node) -> str:
@@ -85,14 +88,21 @@ def make_run(
     *,
     data_date: date | None = None,
     now: datetime | None = None,
+    days: int | None = None,
 ) -> RunRecord:
     """The record of one scan. ``data_date`` defaults to the scan's day, else the cache's newest."""
     day = data_date or result.day or cache_reader.latest_day()
     data_text = day.isoformat() if day is not None else "unknown"
     version = code_version()
     key = condition_key(condition)
+    mtime, fingerprint = cache_reader.cache_token()
+    token = f"{mtime}:{fingerprint}"
+    # The cache token is part of the id: a rebuilt cache (a new split, a new RS Rating file) can
+    # change old days' matches, and the record must not look the same as before.
     run_id = hashlib.sha256(
-        "|".join([key, data_text, version, str(INDICATORS_SCHEMA_VERSION)]).encode()
+        "|".join(
+            [key, data_text, version, str(INDICATORS_SCHEMA_VERSION), str(days), token]
+        ).encode()
     ).hexdigest()[:16]
     moment = (now or datetime.now(UTC)).astimezone(UTC)
     return RunRecord(
@@ -107,6 +117,8 @@ def make_run(
         matches=len(result.rows),
         seconds=result.seconds,
         started_at=moment.isoformat(),
+        days=days,
+        cache_token=token,
     )
 
 

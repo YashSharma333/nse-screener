@@ -127,6 +127,8 @@ def test_a_record_is_plain_data_without_secrets(tmp_path: Path) -> None:
         "run_id",
         "condition",
         "condition_id",
+        "days",
+        "cache_token",
         "data_date",
         "indicators_schema_version",
         "code_version",
@@ -138,7 +140,8 @@ def test_a_record_is_plain_data_without_secrets(tmp_path: Path) -> None:
     }
     text = write_run(_make(), tmp_path).read_text().lower()
     assert "password" not in text
-    assert "token" not in text
+    assert "telegram" not in text
+    assert "secret" not in text
     json.loads(text)  # one valid JSON document
 
 
@@ -156,3 +159,25 @@ def test_run_records_and_match_history_are_git_ignored() -> None:
     ignored = (settings.PROJECT_ROOT / ".gitignore").read_text().splitlines()
     assert "data/runs/*" in ignored
     assert "data/history/*" in ignored
+
+
+def test_a_different_window_or_a_rebuilt_cache_gives_a_different_run_id(monkeypatch) -> None:
+    base = _make().run_id
+    assert _make(days=10).run_id != _make(days=60).run_id
+    assert _make(days=10).run_id != base
+    assert _make(days=10).days == 10
+    monkeypatch.setattr(runs.cache_reader, "cache_token", lambda: (1.0, "rebuilt:7"))
+    rebuilt = _make()
+    assert rebuilt.run_id != base  # same data date and code, but the cache (a split) changed
+    assert rebuilt.cache_token == "1.0:rebuilt:7"
+
+
+def test_a_record_without_the_new_fields_still_reads_back(tmp_path: Path) -> None:
+    record = _make()
+    path = write_run(record, tmp_path)
+    data = json.loads(path.read_text())
+    del data["days"], data["cache_token"]  # a record written before these fields existed
+    path.write_text(json.dumps(data))
+    old = read_run(record.run_id, tmp_path)
+    assert old.days is None
+    assert old.cache_token == ""
