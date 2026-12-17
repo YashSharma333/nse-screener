@@ -266,10 +266,10 @@ def test_the_rating_is_the_same_on_a_past_day_whatever_comes_after(market_cache)
     assert first == set(rs[(rs["date"] == past) & (rs["rs_rating"] >= 90)]["symbol"])
 
 
-def test_the_web_catalog_does_not_offer_the_rating_until_the_web_app_accepts_it() -> None:
+def test_the_catalog_offers_the_rating_as_a_field() -> None:
     from api.catalog import build_catalog
 
-    assert "rs_rating" not in build_catalog()["fields"]  # web FIELD_NAMES would reject the node
+    assert "rs_rating" in build_catalog()["fields"]  # the web rule picker lists it
     assert "close" in build_catalog()["fields"]
 
 

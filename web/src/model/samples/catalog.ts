@@ -6,7 +6,7 @@ export function sampleCatalog(): CatalogResponse {
   const source = { name: 'source', type: "<class 'str'>", default: 'close' }
   return {
     compare_ops: ['>', '>=', '<', '<=', '=', '!=', 'crossed_above', 'crossed_below'],
-    fields: ['open', 'high', 'low', 'close', 'volume', 'market_cap'],
+    fields: ['open', 'high', 'low', 'close', 'volume', 'market_cap', 'rs_rating'],
     functions: ['abs', 'sqrt', 'log', 'log10', 'floor', 'ceil', 'round', 'square'],
     group_modes: ['all', 'any', 'any_1', 'any_2'],
     index_fields: ['open', 'high', 'low', 'close'],
