@@ -12,6 +12,7 @@ the tests can point it at a temporary folder.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -77,10 +78,8 @@ def cache_token() -> tuple[float, str]:
 
     # The RS Rating file is written after the indicator cache: a scan that reads it must not
     # reuse an answer made before it changed (or while it was missing).
-    try:
+    with contextlib.suppress(OSError):  # no RS file: the token is what it was before one existed
         meta_hash += f":rs{settings.RS_RATING_CACHE_PATH.stat().st_mtime_ns}"
-    except OSError:
-        pass  # no RS file: the token is exactly what it was before the file existed
     return mtime, meta_hash
 
 
