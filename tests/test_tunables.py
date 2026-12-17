@@ -195,3 +195,10 @@ def test_history_grid_settings() -> None:
 def test_backtest_max_signals_setting() -> None:
     """BACKTEST_MAX_SIGNALS: the most entry signals a backtest holds before it stops."""
     assert settings.BACKTEST_MAX_SIGNALS == 300_000
+
+
+def test_backtest_run_settings() -> None:
+    """BACKTEST_*: where runs are saved, the default warm-up and the default starting money."""
+    assert settings.BACKTESTS_DIR.name == "backtests"
+    assert settings.BACKTEST_WARMUP_BARS == 252
+    assert settings.BACKTEST_DEFAULT_CAPITAL == 500_000.0

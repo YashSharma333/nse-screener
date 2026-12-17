@@ -18,6 +18,7 @@ data/corporate_actions/*
 data/review/*
 data/runs/*
 data/history/*
+data/backtests/*
 !data/corporate_actions/.gitkeep
 !data/raw/.gitkeep
 !data/processed/.gitkeep

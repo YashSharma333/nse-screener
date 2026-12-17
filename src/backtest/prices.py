@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Sequence
+from datetime import date
 from typing import Any
 
 import pandas as pd
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 from config import settings
 from src.computation import cache_reader
@@ -41,6 +44,16 @@ def iter_price_batches(
     yield from cache_reader.iter_stock_batches(
         columns=columns, symbols=symbols, until=until, cache_path=path
     )
+
+
+def price_dates() -> list[date]:
+    """Every trading date in the price file, oldest first (reads only the ``date`` column)."""
+    path = settings.BACKTEST_PRICES_PATH
+    if not path.exists():
+        raise BacktestPricesMissingError
+    column = pq.read_table(path, columns=["date"])["date"]
+    unique = pd.to_datetime(pc.unique(column).to_pandas()).sort_values()
+    return [stamp.date() for stamp in unique]
 
 
 def prices_token() -> str:

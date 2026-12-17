@@ -146,6 +146,12 @@ python run_pipeline.py --backtest-prices
 * **When it runs:** only when asked; the nightly job does not. Run it again after a big corporate-action fix. The meta file says `"kind": "backtest_prices"`, the newest database date and the row count; a backtest run record keeps a token of the build.
 * **Memory:** one batch of stocks at a time. The time, file size and peak memory on the server are measured by the owner's first run (see the PR that introduced it).
 
+### Saved backtests (`python -m src.backtest.cli`)
+
+* **What it writes:** one folder per run, `data/backtests/<run id>/`, git-ignored: `run.json` (the record: strategy as JSON and its `spec_hash`, the RESOLVED cost rates, the period, capital, series and tax switch, the price file token, code version, `survivorship_biased`, signal and skip counts, how many dividend rows were unreadable or ignored, and the summary), `trades.parquet` and `equity.parquet`.
+* **The run id** is 12 hex characters naming the strategy, the rates, the parameters, the data and the code, so the same inputs give the same id and byte-identical Parquet files (only `started_at` and `seconds` in `run.json` differ). `config/costs.json` is not part of `spec_hash`, which is why the rates are recorded and hashed separately (issue #140).
+* **What it reads:** the ten-year price file, `data/processed/rs_rating.parquet` and `benchmarks.parquet` when a rule uses them, and (the only database read) the dividend rows of `corporate_actions`. Only the command line writes; the API only reads (decision 19).
+
 ### 7. How prices are adjusted (`--refresh-cache`, `--adjustment-reports`)
 ```bash
 # Apply new corporate actions / overrides: refresh the events, rebuild the indicator cache

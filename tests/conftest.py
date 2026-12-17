@@ -51,6 +51,7 @@ def _keep_real_files_untouched(tmp_path_factory, monkeypatch):
     monkeypatch.setattr("config.settings.BENCHMARKS_CACHE_PATH", sandbox / "benchmarks.parquet")
     monkeypatch.setattr("config.settings.RS_RATING_CACHE_PATH", sandbox / "rs_rating.parquet")
     monkeypatch.setattr("config.settings.BACKTEST_PRICES_PATH", sandbox / "backtest_prices.parquet")
+    monkeypatch.setattr("config.settings.BACKTESTS_DIR", sandbox / "backtests")
     monkeypatch.setattr("config.settings.RUNS_DIR", sandbox / "runs")
     monkeypatch.setattr("config.settings.HISTORY_DIR", sandbox / "history")
     benchmark_cache = sandbox / "benchmark_cache"
