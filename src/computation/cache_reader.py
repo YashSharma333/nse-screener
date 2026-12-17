@@ -328,6 +328,24 @@ def latest_day() -> Any:
     return None if day is None else pd.Timestamp(day).date()
 
 
+def read_rs_rating() -> pd.DataFrame:
+    """Every stored RS Rating (``symbol``, ``date``, ``rs_rating``); empty if there is no file.
+
+    Written by the cache build (``data/processed/rs_rating.parquet``), after the stock cache.
+    """
+    columns = ["symbol", "date", "rs_rating"]
+    path = settings.RS_RATING_CACHE_PATH
+    if not path.exists():
+        return pd.DataFrame(columns=columns)
+    try:
+        rs = pd.read_parquet(path)
+    except (OSError, pa.ArrowException) as exc:
+        logger.warning("Could not read the RS Rating file %s: %s", path, exc)
+        return pd.DataFrame(columns=columns)
+    rs["date"] = pd.to_datetime(rs["date"]).dt.date
+    return rs[columns]
+
+
 def read_benchmarks() -> pd.DataFrame:
     """Every stored index close (``index_code``, ``date``, ``close``); empty if there is no file.
 

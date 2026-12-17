@@ -75,7 +75,7 @@ Every part is an object with a `"type"`. A part gives either a **number** per st
 | type | gives | fields |
 |---|---|---|
 | `number` | number | `value` |
-| `field` | number | `name` (open, high, low, close, volume, market_cap), `days_ago` (default 0) |
+| `field` | number | `name` (open, high, low, close, volume, market_cap, rs_rating), `days_ago` (default 0) |
 | `index` | number | `index` ("NIFTY 500" ...), `name` (open, high, low, close; default close), `days_ago` |
 | `indicator` | number | `name` (sma, ema, wma, rsi, macd, bollinger_bands, atr, true_range, volatility, percent_change), `params` (numbers such as `{"length": 50}`), optional `source` (any number part), `days_ago` |
 | `window` | number | `stat` (max, min, sum, mean, count), `length`, `source` (any part; a true/false part for count), `days_ago` |
@@ -102,6 +102,17 @@ because its spec hash is pinned by a test.
 | `any` | at least 1 child is true |
 | `any_1` | exactly 1 child is true |
 | `any_2` | at least 2 children are true |
+
+### RS Rating
+
+`rs_rating` is a field: the stock's strength from 1 (weakest) to 99 (strongest) against every other
+`EQ` stock that day. Score = 0.4 x 63-day return + 0.2 x 126-day + 0.2 x 189-day + 0.2 x 252-day
+return (`RS_RATING_WEIGHTS`, each over the stock's own rows, so a stock needs 253 closes); the
+rating is the rank of the score among that day's scored stocks (equal scores share a rating; all
+tied gives 50). A day with fewer than 100 scored stocks (`RS_RATING_MIN_STOCKS`) has no rating.
+`python run_pipeline.py --refresh-cache` builds `data/processed/rs_rating.parquet`; a scan that
+uses `rs_rating` before it exists stops with "RS Rating is not built yet". `days_ago` works as for
+any field. The web rule builder does not offer it yet.
 
 ### Rules that always hold
 

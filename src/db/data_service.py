@@ -209,6 +209,51 @@ def save_benchmarks_parquet(path: Path | None = None) -> None:
     logger.info("Saved %d benchmark rows to %s", len(benchmarks), path)
 
 
+def build_rs_rating_cache() -> Path | None:
+    """Rank every EQ stock against the others, each day, and save the 1 to 99 ratings.
+
+    Reads only ``symbol``, ``date``, ``series`` and ``close`` of the finished stock cache, a batch
+    of whole stocks at a time, and keeps one small score per stock-day (about 1.7 million rows
+    for two years of 3,400 stocks). Returns the file's path, or None (and removes an old file)
+    when no day has enough scored stocks. The file is written to a temp name first, then renamed.
+    """
+    from src.computation import cache_reader
+    from src.computation.rs_rating import rs_rating, rs_score
+
+    path = settings.RS_RATING_CACHE_PATH
+    parts: list[pd.DataFrame] = []
+    for batch in cache_reader.iter_stock_batches(columns=["symbol", "date", "series", "close"]):
+        eq = batch[batch["series"] == "EQ"]
+        if eq.empty:
+            continue
+        score = rs_score(eq)
+        # datetime64 and float32 keep two years of 3,400 stocks small (a Python date is 48 bytes)
+        scored = pd.DataFrame(
+            {
+                "symbol": eq["symbol"].astype(str),
+                "date": pd.to_datetime(eq["date"]),
+                "score": score.astype("float32"),
+            }
+        )
+        parts.append(scored[scored["score"].notna()])
+    scores = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+    if scores.empty:
+        path.unlink(missing_ok=True)
+        return None
+    scores["rs_rating"] = rs_rating(scores).astype("float32")
+    rated = scores[scores["rs_rating"].notna()]
+    if rated.empty:
+        path.unlink(missing_ok=True)
+        return None
+    rated = rated[["symbol", "date", "rs_rating"]].sort_values(["symbol", "date"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".tmp")
+    rated.to_parquet(tmp_path, index=False, engine="pyarrow")
+    tmp_path.replace(path)
+    logger.info("Saved %d RS Rating rows to %s", len(rated), path)
+    return path
+
+
 def _write_meta(meta_path: Path, meta: dict[str, Any], row_count: int) -> None:
     """Write the cache's sidecar metadata atomically (temp file, then rename)."""
     meta = dict(meta)
@@ -416,6 +461,10 @@ def load_indicator_snapshot(
     snapshot, rows, status_msg = _build_cache_in_batches(cache_path, history_years)
     if rows:
         save_benchmarks_parquet()
+        try:
+            build_rs_rating_cache()
+        except Exception as exc:  # optional like the benchmarks: the stock cache is still good
+            logger.warning("Could not build the RS Rating file: %s", exc)
     if snapshot_only or not rows:
         return snapshot, pd.DataFrame(), True, status_msg
     full = pd.read_parquet(cache_path)  # only callers that ask for the whole table pay for it
