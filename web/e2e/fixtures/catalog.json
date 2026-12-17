@@ -15,7 +15,8 @@
     "low",
     "close",
     "volume",
-    "market_cap"
+    "market_cap",
+    "rs_rating"
   ],
   "functions": [
     "abs",
