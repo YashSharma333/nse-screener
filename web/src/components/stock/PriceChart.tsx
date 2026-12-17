@@ -4,14 +4,14 @@ import { toCandles, toLine, toVolume } from '@/model/chartData'
 
 export const CHART_HEIGHT = 320
 
-function subscribeTheme(onChange: () => void): () => void {
+export function subscribeTheme(onChange: () => void): () => void {
   const observer = new MutationObserver(onChange)
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
   return () => {
     observer.disconnect()
   }
 }
-const isDark = () => document.documentElement.classList.contains('dark')
+export const isDark = () => document.documentElement.classList.contains('dark')
 
 /** Text and grid colours for the page's current theme (the `dark` class on <html>). */
 export function themeOptions(dark: boolean) {

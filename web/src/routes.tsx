@@ -8,6 +8,7 @@ const Screener = lazy(() => import('./pages/Screener'))
 const Watchlist = lazy(() => import('./pages/Watchlist'))
 const Stock = lazy(() => import('./pages/Stock'))
 const Backtests = lazy(() => import('./pages/Backtests'))
+const Backtest = lazy(() => import('./pages/Backtest'))
 
 export function AppRoutes() {
   return (
@@ -42,6 +43,14 @@ export function AppRoutes() {
         element={
           <Suspense fallback={<p className="text-sm">Loading…</p>}>
             <Backtests />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/backtests/:id"
+        element={
+          <Suspense fallback={<p className="text-sm">Loading…</p>}>
+            <Backtest />
           </Suspense>
         }
       />
