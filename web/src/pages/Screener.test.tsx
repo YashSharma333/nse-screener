@@ -123,6 +123,22 @@ vi.mock('@/api/useScan', async (orig) => {
     },
   }
 })
+const historyApi = vi.hoisted(() => ({
+  run: vi.fn(),
+  result: undefined as object | undefined,
+}))
+vi.mock('@/api/useHistory', () => ({
+  useHistory: () => ({
+    run: historyApi.run,
+    cancel: vi.fn(),
+    state: {
+      phase: historyApi.result === undefined ? 'idle' : 'done',
+      elapsedSeconds: 0,
+      attempt: 1,
+      result: historyApi.result,
+    },
+  }),
+}))
 const filterCalls = vi.hoisted(() => ({ n: 0 }))
 vi.mock('@/model/universe', async (orig) => {
   const real = await orig<typeof import('@/model/universe')>()
@@ -313,6 +329,8 @@ beforeEach(() => {
   api.stale = false
   api.runResult = undefined
   run.mockReset()
+  historyApi.run.mockReset()
+  historyApi.result = undefined
   push.mockReset()
   downloadText.mockReset()
   filterCalls.n = 0
@@ -1190,4 +1208,79 @@ describe('Screener headings', () => {
     )
     expect(box()).toHaveValue('abc')
   })
+})
+
+describe('Screener history view', () => {
+  const GRID = {
+    data_date: '2026-12-08',
+    days: ['2026-12-07', '2026-12-08'],
+    counts: [1, 2],
+    rows: [
+      { symbol: 'ABB', series: 'EQ', days_hit: [0, 1] },
+      { symbol: 'TCS', series: 'EQ', days_hit: [1] },
+    ],
+    total_stocks: 2,
+    truncated: false,
+    stocks_scanned: 3101,
+    seconds: 5.5,
+  }
+
+  it('has a Matches and History switch; nothing is posted until Show history is pressed', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    const group = screen.getByRole('group', { name: 'View' })
+    expect(within(group).getByRole('button', { name: 'Matches' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.queryByRole('button', { name: 'Show history' })).not.toBeInTheDocument()
+    await userEvent.click(within(group).getByRole('button', { name: 'History' }))
+    expect(screen.getByRole('button', { name: 'Show history' })).toBeInTheDocument()
+    expect(historyApi.run).not.toHaveBeenCalled()
+  })
+
+  it('posts the current rules, the selected series and the chosen days', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}?series=EQ,SM`)
+    await userEvent.click(screen.getByRole('button', { name: 'History' }))
+    await userEvent.click(screen.getByRole('button', { name: '10 days' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show history' }))
+    expect(historyApi.run).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(historyApi.run.mock.calls[0]?.[0])).toBe(JSON.stringify(twoRules))
+    expect(historyApi.run.mock.calls[0]?.slice(1)).toEqual([10, ['EQ', 'SM']])
+    expect(run).not.toHaveBeenCalled() // no scan was started
+  })
+
+  it('says the minimum market cap box is not applied when one is set', async () => {
+    const id = seededMine()
+    renderAt(`/scan/${id}?minCap=500`)
+    await userEvent.click(screen.getByRole('button', { name: 'History' }))
+    expect(screen.getByText(/minimum market cap box is not applied/i)).toBeInTheDocument()
+  })
+
+  it('going back to Matches keeps the earlier scan result, and the grid is kept too', async () => {
+    api.runResult = result()
+    historyApi.result = GRID
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(screen.getByText(/3 matches · 3,101 stocks scanned/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'History' }))
+    expect(screen.getByText(/3 matches · 3,101 stocks scanned/)).not.toBeVisible()
+    expect(
+      screen.getByText(/2 stocks matched on at least one of the last 2 days/),
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Matches' }))
+    expect(screen.getByText(/3 matches · 3,101 stocks scanned/)).toBeVisible()
+    expect(run).toHaveBeenCalledTimes(1)
+  }, 20000)
+
+  it('opens a grid stock in the drawer and walks the grid order', async () => {
+    historyApi.result = GRID
+    const id = seededMine()
+    renderAt(`/scan/${id}`)
+    await userEvent.click(screen.getByRole('button', { name: 'History' }))
+    await userEvent.click(screen.getByRole('button', { name: 'ABB' }))
+    expect(screen.getByTestId('drawer')).toHaveTextContent('ABB|ABB,TCS|condition')
+  }, 20000)
 })
