@@ -1,6 +1,440 @@
 {
   "components": {
     "schemas": {
+      "BacktestEquityResponse": {
+        "description": "The daily equity of a run as parallel lists (one entry per trading day).",
+        "properties": {
+          "cash": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Cash",
+            "type": "array"
+          },
+          "dates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "equity": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "open_positions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Open Positions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dates",
+          "equity",
+          "cash",
+          "open_positions"
+        ],
+        "title": "BacktestEquityResponse",
+        "type": "object"
+      },
+      "BacktestListItem": {
+        "description": "One saved run in the list: light, without the strategy and the rates.",
+        "properties": {
+          "data_date": {
+            "title": "Data Date",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/BacktestParams"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "signals": {
+            "title": "Signals",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "strategy_name": {
+            "title": "Strategy Name",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/BacktestStats"
+          },
+          "survivorship_biased": {
+            "title": "Survivorship Biased",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "strategy_name",
+          "strategy_id",
+          "params",
+          "data_date",
+          "survivorship_biased",
+          "signals",
+          "summary",
+          "started_at"
+        ],
+        "title": "BacktestListItem",
+        "type": "object"
+      },
+      "BacktestParams": {
+        "description": "What a backtest run was asked: period, money, series (``None`` = every series), tax.",
+        "properties": {
+          "capital": {
+            "title": "Capital",
+            "type": "number"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "include_stcg": {
+            "title": "Include Stcg",
+            "type": "boolean"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "capital",
+          "series",
+          "include_stcg"
+        ],
+        "title": "BacktestParams",
+        "type": "object"
+      },
+      "BacktestRunResponse": {
+        "description": "A whole saved run record: also the strategy, the resolved cost rates and the skips.",
+        "properties": {
+          "code_version": {
+            "title": "Code Version",
+            "type": "string"
+          },
+          "cost_rates": {
+            "additionalProperties": true,
+            "title": "Cost Rates",
+            "type": "object"
+          },
+          "data_date": {
+            "title": "Data Date",
+            "type": "string"
+          },
+          "dividends_ignored": {
+            "title": "Dividends Ignored",
+            "type": "integer"
+          },
+          "dividends_unparsed": {
+            "title": "Dividends Unparsed",
+            "type": "integer"
+          },
+          "indicators_schema_version": {
+            "title": "Indicators Schema Version",
+            "type": "integer"
+          },
+          "params": {
+            "$ref": "#/components/schemas/BacktestParams"
+          },
+          "prices_token": {
+            "title": "Prices Token",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "signals": {
+            "title": "Signals",
+            "type": "integer"
+          },
+          "skipped": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Skipped",
+            "type": "object"
+          },
+          "spec": {
+            "additionalProperties": true,
+            "title": "Spec",
+            "type": "object"
+          },
+          "spec_hash": {
+            "title": "Spec Hash",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "strategy_name": {
+            "title": "Strategy Name",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/BacktestStats"
+          },
+          "survivorship_biased": {
+            "title": "Survivorship Biased",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "run_id",
+          "strategy_name",
+          "strategy_id",
+          "params",
+          "data_date",
+          "survivorship_biased",
+          "signals",
+          "summary",
+          "started_at",
+          "spec",
+          "cost_rates",
+          "spec_hash",
+          "prices_token",
+          "code_version",
+          "indicators_schema_version",
+          "skipped",
+          "dividends_unparsed",
+          "dividends_ignored",
+          "seconds"
+        ],
+        "title": "BacktestRunResponse",
+        "type": "object"
+      },
+      "BacktestStats": {
+        "description": "The basic numbers of a run. Price return and total return are separate (dividends).",
+        "properties": {
+          "avg_days_held": {
+            "title": "Avg Days Held",
+            "type": "number"
+          },
+          "avg_r": {
+            "title": "Avg R",
+            "type": "number"
+          },
+          "costs": {
+            "title": "Costs",
+            "type": "number"
+          },
+          "dividends": {
+            "title": "Dividends",
+            "type": "number"
+          },
+          "final_equity": {
+            "title": "Final Equity",
+            "type": "number"
+          },
+          "gross_pnl": {
+            "title": "Gross Pnl",
+            "type": "number"
+          },
+          "max_drawdown_pct": {
+            "title": "Max Drawdown Pct",
+            "type": "number"
+          },
+          "net_pnl": {
+            "title": "Net Pnl",
+            "type": "number"
+          },
+          "price_return_pct": {
+            "title": "Price Return Pct",
+            "type": "number"
+          },
+          "total_return_pct": {
+            "title": "Total Return Pct",
+            "type": "number"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          },
+          "win_rate": {
+            "title": "Win Rate",
+            "type": "number"
+          },
+          "wins": {
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trades",
+          "wins",
+          "win_rate",
+          "gross_pnl",
+          "costs",
+          "dividends",
+          "net_pnl",
+          "price_return_pct",
+          "total_return_pct",
+          "max_drawdown_pct",
+          "avg_r",
+          "avg_days_held",
+          "final_equity"
+        ],
+        "title": "BacktestStats",
+        "type": "object"
+      },
+      "BacktestTrade": {
+        "description": "One trade taken. Dates are ISO strings.",
+        "properties": {
+          "costs": {
+            "title": "Costs",
+            "type": "number"
+          },
+          "days_held": {
+            "title": "Days Held",
+            "type": "integer"
+          },
+          "dividends": {
+            "title": "Dividends",
+            "type": "number"
+          },
+          "entry_costs": {
+            "title": "Entry Costs",
+            "type": "number"
+          },
+          "entry_date": {
+            "title": "Entry Date",
+            "type": "string"
+          },
+          "entry_price": {
+            "title": "Entry Price",
+            "type": "number"
+          },
+          "exit_date": {
+            "title": "Exit Date",
+            "type": "string"
+          },
+          "exit_price": {
+            "title": "Exit Price",
+            "type": "number"
+          },
+          "exit_reason": {
+            "title": "Exit Reason",
+            "type": "string"
+          },
+          "gross_pnl": {
+            "title": "Gross Pnl",
+            "type": "number"
+          },
+          "net_pnl": {
+            "title": "Net Pnl",
+            "type": "number"
+          },
+          "r_multiple": {
+            "title": "R Multiple",
+            "type": "number"
+          },
+          "series": {
+            "title": "Series",
+            "type": "string"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "series",
+          "entry_date",
+          "exit_date",
+          "shares",
+          "entry_price",
+          "exit_price",
+          "exit_reason",
+          "gross_pnl",
+          "costs",
+          "entry_costs",
+          "dividends",
+          "net_pnl",
+          "r_multiple",
+          "days_held"
+        ],
+        "title": "BacktestTrade",
+        "type": "object"
+      },
+      "BacktestTradesResponse": {
+        "description": "A page of trades and how many there are in all (after the series filter).",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "trades"
+        ],
+        "title": "BacktestTradesResponse",
+        "type": "object"
+      },
       "Bar": {
         "description": "One trading day of a stock.",
         "properties": {
@@ -998,6 +1432,241 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/backtests": {
+      "get": {
+        "description": "Every saved run, newest first, without its strategy and rates. ``[]`` when none.",
+        "operationId": "get_backtests_api_backtests_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BacktestListItem"
+                  },
+                  "title": "Response Get Backtests Api Backtests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Backtests"
+      }
+    },
+    "/api/backtests/{run_id}": {
+      "get": {
+        "description": "One saved run: the strategy, the resolved cost rates, parameters, skips and the summary.",
+        "operationId": "get_backtest_api_backtests__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestRunResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Backtest"
+      }
+    },
+    "/api/backtests/{run_id}/equity": {
+      "get": {
+        "description": "The run's daily equity, cash and open positions as parallel lists.",
+        "operationId": "get_backtest_equity_api_backtests__run_id__equity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestEquityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Backtest Equity"
+      }
+    },
+    "/api/backtests/{run_id}/trades": {
+      "get": {
+        "description": "A page of the run's trades. 422: ``limit`` outside 1..``API_BACKTEST_TRADES_MAX``, a\nnegative ``offset``, an unknown ``sort`` column or ``series`` code. 404: no such run.",
+        "operationId": "get_backtest_trades_api_backtests__run_id__trades_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "entry_date",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "descending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Descending",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestTradesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Backtest Trades"
+      }
+    },
     "/api/catalog": {
       "get": {
         "description": "What the rule builder may offer. Reads only the small benchmarks file.",
