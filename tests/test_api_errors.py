@@ -14,6 +14,7 @@ ERROR_CODES = {
     ("get", "/api/health"): set(),
     ("get", "/api/meta"): {"503"},
     ("post", "/api/scan"): {"408", "422", "429", "503"},
+    ("post", "/api/history"): {"408", "422", "429", "503"},
     ("get", "/api/scans"): set(),
     ("get", "/api/catalog"): set(),
     ("post", "/api/conditions/check"): set(),

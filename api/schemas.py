@@ -44,6 +44,35 @@ class ScanRequest(BaseModel):
     condition: dict[str, Any]
 
 
+class HistoryRequest(BaseModel):
+    """The body of ``POST /api/history``: the rules, how many days, and which series to count."""
+
+    condition: dict[str, Any]
+    days: int | None = None
+    series: list[str] | None = None
+
+
+class HistoryRow(BaseModel):
+    """One stock of the grid: the indexes (into ``days``) of the days it matched."""
+
+    symbol: str
+    series: str
+    days_hit: list[int]
+
+
+class HistoryResponse(BaseModel):
+    """The stock-by-day grid. ``counts`` are true counts even when ``rows`` was cut."""
+
+    data_date: str
+    days: list[str]
+    counts: list[int]
+    rows: list[HistoryRow]
+    total_stocks: int
+    truncated: bool
+    stocks_scanned: int
+    seconds: float
+
+
 class ScanRow(BaseModel):
     """One matching stock on the scan day. A number that is not known is ``None``."""
 
