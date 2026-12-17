@@ -35,7 +35,7 @@ import pandas as pd
 
 from config import settings
 from src.computation import cache_reader
-from src.computation.rs_rating import attach_rs_rating
+from src.computation.rs_rating import attach_rs_rating, prepare_rs_rating
 from src.conditions.active import active_condition, is_on
 from src.conditions.describe import (
     describe,
@@ -113,9 +113,10 @@ def scan(
         benchmarks = cache_reader.read_benchmarks()
     rs = None
     if uses_rs_rating(active) or any(uses_rs_rating(part) for part in values.values()):
-        rs = cache_reader.read_rs_rating()
-        if rs.empty:
+        rs_table = cache_reader.read_rs_rating()
+        if rs_table.empty:
             raise ConditionError(RS_RATING_NOT_BUILT)
+        rs = prepare_rs_rating(rs_table)  # once per scan, not once per batch
     saved = set(cache_reader.saved_columns())
     columns = [name for name in settings.CACHE_BASE_COLUMNS if name in saved]
     # A one-day scan reads only the recent rows its longest look-back needs (history.py).
@@ -224,9 +225,11 @@ def _with_rs_rating(condition: Node, history: pd.DataFrame) -> pd.DataFrame:
     """``history`` with the ``rs_rating`` column when the condition reads it."""
     if not uses_rs_rating(condition):
         return history
-    rs = cache_reader.read_rs_rating()
-    if rs.empty:
-        raise ConditionError(RS_RATING_NOT_BUILT)
+    if history.empty:
+        return history
+    rs = cache_reader.read_rs_rating(symbols=history["symbol"].unique().tolist())
+    if rs.empty and not settings.RS_RATING_CACHE_PATH.exists():
+        raise ConditionError(RS_RATING_NOT_BUILT)  # a stock with no ratings is just "not passed"
     return attach_rs_rating(history, rs)
 
 

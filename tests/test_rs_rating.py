@@ -271,3 +271,96 @@ def test_the_web_catalog_does_not_offer_the_rating_until_the_web_app_accepts_it(
 
     assert "rs_rating" not in build_catalog()["fields"]  # web FIELD_NAMES would reject the node
     assert "close" in build_catalog()["fields"]
+
+
+# ---------------------------------------------------------------------------
+# review fixes: cache token, a failed build, one lookup per scan, only the symbols asked for
+# ---------------------------------------------------------------------------
+def test_the_cache_token_changes_when_the_rating_file_changes(market_cache) -> None:
+    import os
+
+    before = cache_reader.cache_token()
+    build_rs_rating_cache()
+    built = cache_reader.cache_token()
+    assert built != before
+    path = settings.RS_RATING_CACHE_PATH
+    stamp = path.stat().st_mtime_ns + 5_000_000_000
+    os.utime(path, ns=(stamp, stamp))
+    assert cache_reader.cache_token() != built
+
+
+def test_a_failed_rating_build_removes_the_old_file_instead_of_leaving_it_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.db import data_service
+
+    stale = tmp_path / "rs_rating.parquet"
+    stale.write_bytes(b"old ratings")
+    monkeypatch.setattr(settings, "RS_RATING_CACHE_PATH", stale)
+
+    def boom() -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(data_service, "build_rs_rating_cache", boom)
+    data_service.refresh_rs_rating_cache()  # must not raise
+    assert not stale.exists()
+
+
+def test_a_prepared_lookup_gives_the_same_column_as_the_table() -> None:
+    from src.computation.rs_rating import prepare_rs_rating
+
+    table = pd.DataFrame(
+        {"symbol": ["A", "A", "B"], "date": [DAYS[1], DAYS[2], DAYS[1]], "close": [1.0, 2.0, 3.0]}
+    )
+    rs = pd.DataFrame({"symbol": ["A", "B"], "date": [DAYS[2], DAYS[1]], "rs_rating": [80.0, 40.0]})
+    pd.testing.assert_frame_equal(
+        attach_rs_rating(table, rs), attach_rs_rating(table, prepare_rs_rating(rs))
+    )
+
+
+def test_a_scan_prepares_the_rating_lookup_once_not_once_per_batch(
+    market_cache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import src.conditions.scan as scan_module
+
+    build_rs_rating_cache()
+    monkeypatch.setattr(settings, "CACHE_BATCH_ROWS", 1)
+    calls = []
+    real = scan_module.prepare_rs_rating
+    monkeypatch.setattr(scan_module, "prepare_rs_rating", lambda rs: calls.append(1) or real(rs))
+    scan(STRONG, on_day=LAST)
+    assert calls == [1]
+
+
+def test_the_rating_file_can_be_read_for_some_symbols_only(market_cache) -> None:
+    build_rs_rating_cache()
+    rs = cache_reader.read_rs_rating(symbols=["E000", "E001"])
+    assert set(rs["symbol"]) == {"E000", "E001"}
+    assert len(rs) > 0
+
+
+def test_explaining_one_stock_reads_only_that_stocks_ratings(
+    market_cache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.conditions.scan import explain
+
+    build_rs_rating_cache()
+    seen = []
+    real = cache_reader.read_rs_rating
+    monkeypatch.setattr(
+        cache_reader, "read_rs_rating", lambda symbols=None: seen.append(symbols) or real(symbols)
+    )
+    history = market_cache[market_cache["symbol"] == "E005"]
+    lines = explain(STRONG, history)
+    assert lines
+    assert [sorted(s) for s in seen] == [["E005"]]
+
+
+def test_explaining_a_stock_without_ratings_says_not_passed_instead_of_not_built(
+    market_cache,
+) -> None:
+    from src.conditions.scan import explain
+
+    build_rs_rating_cache()  # M000 is an SM stock: ranked never
+    lines = explain(STRONG, market_cache[market_cache["symbol"] == "M000"])
+    assert [line["passed"] for line in lines] == [False]
