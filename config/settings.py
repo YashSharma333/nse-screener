@@ -46,6 +46,9 @@ BENCHMARKS_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "benchmarks.
 RS_RATING_CACHE_PATH: Path = PROJECT_ROOT / "data" / "processed" / "rs_rating.parquet"
 # Ten years of adjusted prices (base columns only) for backtests, built by `--backtest-prices`.
 BACKTEST_PRICES_PATH: Path = PROJECT_ROOT / "data" / "processed" / "backtest_prices.parquet"
+# A backtest stops when its entry condition is true on more stock-days than this (the candidate
+# trades are held in memory); a condition that matches almost everything is a mistake.
+BACKTEST_MAX_SIGNALS: int = 300_000
 # One JSON file per scan run (what it used and found), written by the command line only.
 RUNS_DIR: Path = PROJECT_ROOT / "data" / "runs"
 # The matches of a scan on each of its last N days (one Parquet file per condition).
