@@ -35,8 +35,8 @@ import pandas as pd
 
 from config import settings
 from src.computation import cache_reader
-from src.conditions.active import active_condition, is_on
 from src.computation.rs_rating import attach_rs_rating
+from src.conditions.active import active_condition, is_on
 from src.conditions.describe import (
     describe,
     describe_line,
