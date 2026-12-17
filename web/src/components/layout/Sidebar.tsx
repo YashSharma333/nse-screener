@@ -1,4 +1,4 @@
-import { Bookmark, ListFilter } from 'lucide-react'
+import { Bookmark, ListFilter, TrendingUp } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 
@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 const LINKS = [
   { to: '/', label: 'Scans', icon: ListFilter, end: true, prefixes: ['/scan/'] },
   { to: '/watchlist', label: 'Watchlist', icon: Bookmark, end: false, prefixes: [] as string[] },
+  { to: '/backtests', label: 'Backtests', icon: TrendingUp, end: false, prefixes: [] as string[] },
 ]
 
 /** Bottom bar below the md breakpoint, left column from md up. */
