@@ -4,6 +4,8 @@ type Schemas = components['schemas']
 
 export type ScanResponse = Schemas['ScanResponse']
 export type ScanRow = Schemas['ScanRow']
+export type HistoryResponse = Schemas['HistoryResponse']
+export type HistoryRow = Schemas['HistoryRow']
 export type SavedScan = Schemas['SavedScan']
 export type CheckResponse = Schemas['CheckResponse']
 export type CatalogResponse = Schemas['CatalogResponse']

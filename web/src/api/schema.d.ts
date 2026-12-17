@@ -90,6 +90,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post History
+         * @description Run the condition over the last ``days`` trading days and return the stock-by-day grid.
+         *
+         *     A plain ``def`` route (FastAPI runs it in its thread pool), one at a time with scans.
+         *     422: bad tree, every rule off, too many parts, ``days`` outside 1..``API_HISTORY_GRID_DAYS_MAX``
+         *     or a bad ``series`` list. 408: the time limit. 429: another scan or history is running
+         *     (``Retry-After`` = ``API_BUSY_RETRY_SECONDS``). 503: there is no cache yet.
+         */
+        post: operations["post_history_api_history_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/meta": {
         parameters: {
             query?: never;
@@ -348,6 +373,54 @@ export interface components {
             ok: boolean;
             /** Stale */
             stale: boolean;
+        };
+        /**
+         * HistoryRequest
+         * @description The body of ``POST /api/history``: the rules, how many days, and which series to count.
+         */
+        HistoryRequest: {
+            /** Condition */
+            condition: {
+                [key: string]: unknown;
+            };
+            /** Days */
+            days?: number | null;
+            /** Series */
+            series?: string[] | null;
+        };
+        /**
+         * HistoryResponse
+         * @description The stock-by-day grid. ``counts`` are true counts even when ``rows`` was cut.
+         */
+        HistoryResponse: {
+            /** Counts */
+            counts: number[];
+            /** Data Date */
+            data_date: string;
+            /** Days */
+            days: string[];
+            /** Rows */
+            rows: components["schemas"]["HistoryRow"][];
+            /** Seconds */
+            seconds: number;
+            /** Stocks Scanned */
+            stocks_scanned: number;
+            /** Total Stocks */
+            total_stocks: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * HistoryRow
+         * @description One stock of the grid: the indexes (into ``days``) of the days it matched.
+         */
+        HistoryRow: {
+            /** Days Hit */
+            days_hit: number[];
+            /** Series */
+            series: string;
+            /** Symbol */
+            symbol: string;
         };
         /**
          * MetaResponse
@@ -618,6 +691,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    post_history_api_history_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
