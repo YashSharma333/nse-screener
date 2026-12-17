@@ -129,6 +129,19 @@ def run_refresh_cache_command(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def run_backtest_prices_command(args: argparse.Namespace) -> None:
+    """Build the ten-year price file for backtests (the events are brought up to date first)."""
+    from src.db.data_service import CacheBuildError, build_backtest_prices
+    from src.etl.adjust import refresh_adjustment_events
+
+    try:
+        refresh_adjustment_events()
+        build_backtest_prices()
+    except CacheBuildError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
+
+
 def run_verify_prices_command(args: argparse.Namespace) -> None:
     from scripts.verify_prices import verify_prices
 
@@ -217,6 +230,13 @@ COMMANDS: list[tuple[str, Callable[[argparse.Namespace], None], bool, str]] = [
         run_refresh_cache_command,
         False,
         "Rebuild the pre-computed indicator Parquet cache from MySQL without downloading",
+    ),
+    (
+        "--backtest-prices",
+        run_backtest_prices_command,
+        False,
+        "Build the ten-year Parquet price file that backtests read (adjusted prices of every "
+        "stock, base columns only) from MySQL. Slow and rare: the nightly job does not run it.",
     ),
     (
         "--verify-prices",

@@ -223,6 +223,7 @@ def iter_stock_batches(
     symbols: Sequence[str] | None = None,
     until: Any = None,
     last_rows: int | None = None,
+    cache_path: Path | None = None,
 ) -> Iterator[pd.DataFrame]:
     """The cache a batch of WHOLE stocks at a time, each batch sorted by symbol, then date.
 
@@ -234,8 +235,10 @@ def iter_stock_batches(
 
     ``until``: leave out rows after this day. ``last_rows``: keep only each stock's newest
     rows (up to ``until``), for a one-day scan that needs only that much history.
+    ``cache_path``: read another file built the same way (the backtest price file); the default
+    is the indicator cache.
     """
-    cache_path = settings.INDICATORS_CACHE_PATH
+    cache_path = settings.INDICATORS_CACHE_PATH if cache_path is None else cache_path
     if not cache_path.exists():
         return
     try:

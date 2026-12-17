@@ -135,6 +135,17 @@ python -m src.history.cli show <condition id>                            # stock
 * **Compare with Chartink:** `python -m src.history.cli compare <condition id> <export folder or csv> [--report]`. Only the days Chartink gave are compared. A Chartink stock with no row in our cache is listed as unknown, not as a miss. A difference is marked when the stock had a corporate action (an `adj_factors` row) in the 60 days before; without database access the mark is empty. `--report` writes `reports/chartink_<id>.csv` (`date`, `symbol`, `side`, `recent_action`). The owner judges the result: there is no pass/fail rule.
 * **What it changes:** writes only `data/history/<id>.parquet` and `data/runs/<run id>.json`. It reads the cache and never opens MySQL; it needs `--refresh-cache` to have run once.
 
+### The backtest price file (`--backtest-prices`)
+
+```bash
+python run_pipeline.py --backtest-prices
+```
+
+* **What it builds:** `data/processed/backtest_prices.parquet` (and `backtest_prices.meta.json`): the adjusted prices of every stock for every day in the database (from 2016-11-21), with the price columns only (`symbol`, `date`, `series`, `open`, `high`, `low`, `close`, `volume`, `market_cap`). The indicator cache keeps two years (`INDICATOR_HISTORY_YEARS`), too little for a backtest with 252-day indicators; the engine computes indicators from these prices with the same calculators the cache used (a test checks the two give the same signals).
+* **How:** the same batch-of-stocks build as the indicator cache (renames joined, adjusted, one row group per batch), written to a temporary name and swapped in. The applied events are refreshed first, as for `--refresh-cache`.
+* **When it runs:** only when asked; the nightly job does not. Run it again after a big corporate-action fix. The meta file says `"kind": "backtest_prices"`, the newest database date and the row count; a backtest run record keeps a token of the build.
+* **Memory:** one batch of stocks at a time. The time, file size and peak memory on the server are measured by the owner's first run (see the PR that introduced it).
+
 ### 7. How prices are adjusted (`--refresh-cache`, `--adjustment-reports`)
 ```bash
 # Apply new corporate actions / overrides: refresh the events, rebuild the indicator cache
