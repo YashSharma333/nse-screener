@@ -151,6 +151,26 @@ The 252-day return of the stock is higher than the 252-day return of the index:
    "right":{"type":"index","index":"NIFTY 500","days_ago":252}}}}
 ```
 
+### Acceptance scan
+
+Decision 14 and the roadmap name an acceptance scan: the owner's Chartink scan, which this engine
+must match. It uses the definitions of decision 14 (volume spike against the 20-day average as of
+yesterday, multiplier 1.5; strict 52-week windows, no value before 252 trading days). The scan's
+JSON and Chartink's results are the owner's and are not in the repository. To check it:
+
+```bash
+python -m src.history.cli run <the scan's .json> --days 30
+python -m src.history.cli compare <condition id> <folder of Chartink exports> --report
+```
+
+Chartink exports are one CSV per day named `YYYY-MM-DD.csv` with a `Symbol` column (or one CSV with
+`date` and `Symbol`). The report lists what only we found, what only Chartink found, and Chartink
+stocks we have no rows for; a difference is marked when the stock had a split, bonus or consolidation
+in the 60 days before (Chartink does not always adjust these: ROADMAP risk 6). Accepted when every
+difference is marked that way or is a known Chartink error; the owner decides, there is no CI gate.
+The first reference point is 8 Dec 2026, when a scan matched 23 of Chartink's 24 stocks and the 24th
+(CCAVENUE) was a Chartink error.
+
 ### Saved files and strategies
 
 A saved scan is `{"name", "version": 1, "description", "condition": <tree>}`
