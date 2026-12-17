@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections import OrderedDict
+from collections.abc import Sequence
 from typing import Any
 
 from api import deps
@@ -21,17 +22,19 @@ from src.common.scan_limit import scan_time_limit
 from src.conditions import Node, active_condition, parse_condition
 from src.conditions.key import condition_key
 from src.conditions.scan import ScanResult, ScanTimeLimitError, scan, value_parts
+from src.history.matches import history_grid, history_matches
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ScanBusyError", "ScanTimeLimitError", "reset_scan_cache", "run_scan"]
+__all__ = ["ScanBusyError", "ScanTimeLimitError", "reset_scan_cache", "run_history", "run_scan"]
 
 BUSY_MESSAGE = "Another scan is running. Try again in a few seconds."
 
 # One scan at a time: two scans at once would double the memory.
 _SCAN_LOCK = threading.Lock()
-# Finished answers, newest last: {(condition key, cache token): answer}.
-_RESULTS: OrderedDict[tuple[str, tuple[float, str]], dict[str, Any]] = OrderedDict()
+# Finished answers, newest last: {(condition key, cache token): answer} for a scan and
+# {("history", condition key, days, series, cache token): answer} for a history.
+_RESULTS: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
 _RESULTS_LOCK = threading.Lock()  # guards the dict only (never held during a scan)
 
 # The % change column is computed under a private name, so it cannot clash with a value column.
@@ -51,7 +54,7 @@ def reset_scan_cache() -> None:
         _RESULTS.clear()
 
 
-def _remembered(key: tuple[str, tuple[float, str]]) -> dict[str, Any] | None:
+def _remembered(key: tuple[Any, ...]) -> dict[str, Any] | None:
     with _RESULTS_LOCK:
         answer = _RESULTS.get(key)
         if answer is not None:
@@ -59,7 +62,7 @@ def _remembered(key: tuple[str, tuple[float, str]]) -> dict[str, Any] | None:
         return answer
 
 
-def _remember(key: tuple[str, tuple[float, str]], answer: dict[str, Any]) -> None:
+def _remember(key: tuple[Any, ...], answer: dict[str, Any]) -> None:
     with _RESULTS_LOCK:
         _RESULTS[key] = answer
         _RESULTS.move_to_end(key)
@@ -139,6 +142,57 @@ def run_scan(condition: Node) -> dict[str, Any]:
         "Scan: %d matches of %d stocks in %.1f s",
         len(answer["rows"]),
         answer["stocks_scanned"],
+        answer["seconds"],
+    )
+    return answer
+
+
+def run_history(condition: Node, days: int, series: Sequence[str] | None = None) -> dict[str, Any]:
+    """The stock-by-day grid of ``condition`` over the last ``days`` trading days, as plain data.
+
+    One at a time with scans (the same lock), the same time limit, and the same small answer
+    memory; nothing is written to disk. Raises like ``run_scan``.
+    """
+    active_condition(condition)  # raises ConditionError early, before any lock
+    if deps.cache_reader.latest_day() is None:
+        raise deps.NoDataError
+    key = (
+        "history",
+        condition_key(condition),
+        days,
+        tuple(sorted(series or ())),
+        deps.cache_token(),
+    )
+    answer = _remembered(key)
+    if answer is not None:
+        return answer
+    if not _SCAN_LOCK.acquire(blocking=False):
+        raise ScanBusyError(BUSY_MESSAGE)
+    try:
+        answer = _remembered(key)  # a run that just finished may have stored it
+        if answer is not None:
+            return answer
+        matches, dates, result = history_matches(
+            condition,
+            days=days,
+            series=series,
+            time_limit_seconds=scan_time_limit(),
+            maximum=settings.API_HISTORY_GRID_DAYS_MAX,
+        )
+        answer = {
+            **history_grid(matches, dates, max_rows=settings.API_HISTORY_GRID_ROWS_MAX),
+            "data_date": dates[-1].isoformat(),
+            "stocks_scanned": int(result.stocks_scanned),
+            "seconds": float(result.seconds),
+        }
+        del matches, result  # only the plain grid stays in memory
+        _remember(key, answer)
+    finally:
+        _SCAN_LOCK.release()
+    logger.info(
+        "History: %d stocks over %d days in %.1f s",
+        answer["total_stocks"],
+        len(answer["days"]),
         answer["seconds"],
     )
     return answer

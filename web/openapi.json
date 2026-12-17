@@ -442,6 +442,131 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "HistoryRequest": {
+        "description": "The body of ``POST /api/history``: the rules, how many days, and which series to count.",
+        "properties": {
+          "condition": {
+            "additionalProperties": true,
+            "title": "Condition",
+            "type": "object"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          }
+        },
+        "required": [
+          "condition"
+        ],
+        "title": "HistoryRequest",
+        "type": "object"
+      },
+      "HistoryResponse": {
+        "description": "The stock-by-day grid. ``counts`` are true counts even when ``rows`` was cut.",
+        "properties": {
+          "counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "data_date": {
+            "title": "Data Date",
+            "type": "string"
+          },
+          "days": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stocks_scanned": {
+            "title": "Stocks Scanned",
+            "type": "integer"
+          },
+          "total_stocks": {
+            "title": "Total Stocks",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data_date",
+          "days",
+          "counts",
+          "rows",
+          "total_stocks",
+          "truncated",
+          "stocks_scanned",
+          "seconds"
+        ],
+        "title": "HistoryResponse",
+        "type": "object"
+      },
+      "HistoryRow": {
+        "description": "One stock of the grid: the indexes (into ``days``) of the days it matched.",
+        "properties": {
+          "days_hit": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Days Hit",
+            "type": "array"
+          },
+          "series": {
+            "title": "Series",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "series",
+          "days_hit"
+        ],
+        "title": "HistoryRow",
+        "type": "object"
+      },
       "MetaResponse": {
         "description": "What the scanner page needs before the first scan.",
         "properties": {
@@ -1007,6 +1132,75 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/history": {
+      "post": {
+        "description": "Run the condition over the last ``days`` trading days and return the stock-by-day grid.\n\nA plain ``def`` route (FastAPI runs it in its thread pool), one at a time with scans.\n422: bad tree, every rule off, too many parts, ``days`` outside 1..``API_HISTORY_GRID_DAYS_MAX``\nor a bad ``series`` list. 408: the time limit. 429: another scan or history is running\n(``Retry-After`` = ``API_BUSY_RETRY_SECONDS``). 503: there is no cache yet.",
+        "operationId": "post_history_api_history_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post History"
       }
     },
     "/api/meta": {
