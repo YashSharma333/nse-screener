@@ -115,6 +115,16 @@ uses `rs_rating` before it exists stops with "RS Rating is not built yet". `days
 any field. The API accepts it and the catalog lists it, so the web rule builder offers it as
 "RS Rating" next to Close and Volume (and as the source of an indicator, e.g. SMA of RS Rating).
 
+### History grid
+
+The scanner page's **History** view shows which stocks the rules being edited matched on each of the
+last 10, 20 or 60 trading days. It is one scan pass over the cache (`history_matches` in
+`src/history/matches.py`, the same code as the command line's `python -m src.history.cli run`), so
+a day's column equals a one-day scan of that day. A row is a stock that matched on at least one day;
+rows go by days matched (most first), then symbol; the counts in the header are every match, also of
+stocks cut by the 500-row cap. The selected series filter the grid; the minimum market cap box does
+not. `POST /api/history` answers it (see ARCHITECTURE "API"); nothing is stored.
+
 ### Rules that always hold
 
 - **Every look-back runs inside each stock.** `days_ago`, windows, averages and crosses never see

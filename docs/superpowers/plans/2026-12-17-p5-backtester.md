@@ -207,7 +207,7 @@
 ### Task 10: Documents and the owner's runbook
 
 **Files:**
-- Modify: `docs/DECISIONS.md` (decision 40: backtest design, the eight rulings above), `docs/ENGINE_REFERENCE.md` (new "Backtests" section: the fill, stop, gap, time-exit and dividend rules in plain words, the two-stage design, the files), `docs/ARCHITECTURE.md` (`src/backtest/` row, API rows, web pages), `docs/ROADMAP.md` (P5 built, P6 to P8 unchanged; refresh "Last updated" and the stale status table: P4 deployed, RS Rating in the picker, history table if its PR is merged), `docs/DATA_REFERENCE.md` (`backtest_prices.parquet` and `data/backtests/`), `deploy/README.md` (how to run a backtest on the server: command, time window, where results are), `CHANGELOG.md`
+- Modify: `docs/DECISIONS.md` (decision 41: backtest design, the eight rulings above), `docs/ENGINE_REFERENCE.md` (new "Backtests" section: the fill, stop, gap, time-exit and dividend rules in plain words, the two-stage design, the files), `docs/ARCHITECTURE.md` (`src/backtest/` row, API rows, web pages), `docs/ROADMAP.md` (P5 built, P6 to P8 unchanged; refresh "Last updated" and the stale status table: P4 deployed, RS Rating in the picker, history table if its PR is merged), `docs/DATA_REFERENCE.md` (`backtest_prices.parquet` and `data/backtests/`), `deploy/README.md` (how to run a backtest on the server: command, time window, where results are), `CHANGELOG.md`
 - Test: `tests/test_docs_in_sync.py` (existing)
 
 - [ ] **Step 1:** Write each document change; link the real numbers from the Task 2 and Task 6 measurements, or write "not yet measured" where they are missing.
