@@ -92,6 +92,7 @@ alert when either fails (section 8).
 | `src/computation/` | `indicators/` (one function per indicator, `resolver.py`, `pickers.py`, `price_helpers.py`, `grouped.py`) and `cache_reader.py` (the readers' only way into the cache). |
 | `src/conditions/` | `nodes.py` (the tree, checked on load), `evaluate.py`, `groups.py`, `storage.py`. |
 | `src/strategies/` | `spec.py`, `signals.py`, `risk.py`, `costs.py`, `cli.py`; strategy files in `strategies/library/`. |
+| `src/history/` | `runs.py` (run records in `data/runs/`), `matches.py` (matches per day in `data/history/`), `reconcile.py` (comparison with Chartink exports), `cli.py`. Written by the command line only, never by the API ([decision 39](DECISIONS.md#39-p4-records-and-history-in-files-rs-rating-as-a-field-chartink-waits-for-the-owner)). |
 | `config/` | `settings.py` (every tunable number and path), `costs.json`, `adjustment_overrides.csv`. |
 | `scripts/` | `data_health.py`, `verify_prices.py`, `crosscheck_52w.py`, `check_nse_reports.py`, `backup_db.sh`, `nightly_update.sh`, `mcp_*.sh`. |
 | `migrations/versions/` | Alembic 001 to 013 (head `e1f2a3b4c5d6`). |
