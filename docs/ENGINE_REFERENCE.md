@@ -112,7 +112,7 @@ rating is the rank of the score among that day's scored stocks (equal scores sha
 tied gives 50). A day with fewer than 100 scored stocks (`RS_RATING_MIN_STOCKS`) has no rating.
 `python run_pipeline.py --refresh-cache` builds `data/processed/rs_rating.parquet`; a scan that
 uses `rs_rating` before it exists stops with "RS Rating is not built yet". `days_ago` works as for
-any field. The web rule builder does not offer it yet.
+any field. The API accepts it, but the web rule builder does not offer it yet (the catalog hides it).
 
 ### Rules that always hold
 
