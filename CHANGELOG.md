@@ -19,6 +19,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - deploy: `scripts/smoke_api.py` sends its own `User-Agent`; Cloudflare in front of the site blocked urllib's default one with error 1010 (403) while `curl` worked.
 
 ### Added
+- history: run records (`src/history/runs.py`): the rules, data date, code version, settings and numbers of a scan as one JSON file in `data/runs/`, with an id made from the inputs only. Written by the command line, never by the API.
 - conditions: `rs_rating` (1 to 99), the stock's weighted 3/6/9/12-month return ranked against all EQ stocks each day, as a field in conditions. The cache build writes `data/processed/rs_rating.parquet`; the web rule builder does not list it yet.
 - deploy: `nginx/cloudflare-real-ip.conf` and an `include` in the nginx example, so the per-address rate limits count each visitor and not Cloudflare's shared addresses (decision 38). Not applied on the server yet.
 - docs: Phase 0 and Phase 2 results of the deploy plan and the API's measured memory (decision 32); the API ran on the server for the first time, not enabled and not public.
