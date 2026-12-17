@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Sequence
+from typing import Any
 
 import pandas as pd
 
@@ -26,13 +27,20 @@ class BacktestPricesMissingError(FileNotFoundError):
 
 
 def iter_price_batches(
-    columns: Sequence[str] | None = None, symbols: Sequence[str] | None = None
+    columns: Sequence[str] | None = None,
+    symbols: Sequence[str] | None = None,
+    until: Any = None,
 ) -> Iterator[pd.DataFrame]:
-    """The price file a batch of WHOLE stocks at a time, each batch sorted by symbol, then date."""
+    """The price file a batch of WHOLE stocks at a time, each batch sorted by symbol, then date.
+
+    ``until``: leave out rows after this day (a backtest never sees prices after its end date).
+    """
     path = settings.BACKTEST_PRICES_PATH
     if not path.exists():
         raise BacktestPricesMissingError
-    yield from cache_reader.iter_stock_batches(columns=columns, symbols=symbols, cache_path=path)
+    yield from cache_reader.iter_stock_batches(
+        columns=columns, symbols=symbols, until=until, cache_path=path
+    )
 
 
 def prices_token() -> str:

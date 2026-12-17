@@ -190,3 +190,8 @@ def test_history_grid_settings() -> None:
     assert settings.API_HISTORY_GRID_DAYS_DEFAULT == 20
     assert settings.API_HISTORY_GRID_DAYS_MAX == 120
     assert settings.API_HISTORY_GRID_ROWS_MAX == 500
+
+
+def test_backtest_max_signals_setting() -> None:
+    """BACKTEST_MAX_SIGNALS: the most entry signals a backtest holds before it stops."""
+    assert settings.BACKTEST_MAX_SIGNALS == 300_000

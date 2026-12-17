@@ -112,16 +112,8 @@ def scan(
     # evaluate and evaluate_number prune again, which costs nothing when there is nothing to prune.
     values = {name: active_condition(part) for name, part in (values or {}).items()}
     active = active_condition(condition)
-    if benchmarks is None and (
-        uses_index(active) or any(uses_index(part) for part in values.values())
-    ):
-        benchmarks = cache_reader.read_benchmarks()
-    rs = None
-    if uses_rs_rating(active) or any(uses_rs_rating(part) for part in values.values()):
-        rs_table = cache_reader.read_rs_rating()
-        if rs_table.empty:
-            raise ConditionError(RS_RATING_NOT_BUILT)
-        rs = prepare_rs_rating(rs_table)  # once per scan, not once per batch
+    inputs = scan_inputs([active, *values.values()], benchmarks)
+    benchmarks, rs = inputs.benchmarks, inputs.rs
     saved = set(cache_reader.saved_columns())
     columns = [name for name in settings.CACHE_BASE_COLUMNS if name in saved]
     # A one-day scan reads only the recent rows its longest look-back needs (history.py).
@@ -180,6 +172,31 @@ def scan(
         series_stocks=series_stocks,
         part_counts=part_counts,
     )
+
+
+@dataclass(frozen=True)
+class ScanInputs:
+    """What a run over many batches reads once: the index closes and the RS Rating lookup."""
+
+    benchmarks: pd.DataFrame | None
+    rs: pd.Series | None  # from ``prepare_rs_rating``; attach it to each batch
+
+
+def scan_inputs(parts: Sequence[Node], benchmarks: pd.DataFrame | None = None) -> ScanInputs:
+    """The files the (already pruned) ``parts`` need, read once for the whole run.
+
+    Shared by ``scan`` and the backtester, so both read an index or RS Rating part the same
+    way. Raises ``ConditionError`` when a part reads RS Rating and the file is not built.
+    """
+    if benchmarks is None and any(uses_index(part) for part in parts):
+        benchmarks = cache_reader.read_benchmarks()
+    rs = None
+    if any(uses_rs_rating(part) for part in parts):
+        rs_table = cache_reader.read_rs_rating()
+        if rs_table.empty:
+            raise ConditionError(RS_RATING_NOT_BUILT)
+        rs = prepare_rs_rating(rs_table)  # once per run, not once per batch
+    return ScanInputs(benchmarks=benchmarks, rs=rs)
 
 
 def _counted_parts(condition: Node) -> dict[str, Node]:
