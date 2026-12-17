@@ -49,6 +49,12 @@ BACKTEST_PRICES_PATH: Path = PROJECT_ROOT / "data" / "processed" / "backtest_pri
 # A backtest stops when its entry condition is true on more stock-days than this (the candidate
 # trades are held in memory); a condition that matches almost everything is a mistake.
 BACKTEST_MAX_SIGNALS: int = 300_000
+# Saved backtest runs: one folder per run (run.json, trades.parquet, equity.parquet).
+BACKTESTS_DIR: Path = PROJECT_ROOT / "data" / "backtests"
+# The first day a backtest may trade by default is this many trading days into the price file
+# (the first day a 252-day indicator exists).
+BACKTEST_WARMUP_BARS: int = 252
+BACKTEST_DEFAULT_CAPITAL: float = 500_000.0
 # One JSON file per scan run (what it used and found), written by the command line only.
 RUNS_DIR: Path = PROJECT_ROOT / "data" / "runs"
 # The matches of a scan on each of its last N days (one Parquet file per condition).

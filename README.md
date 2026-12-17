@@ -100,6 +100,25 @@ your Chartink exports (a folder of `YYYY-MM-DD.csv` files with a `Symbol` column
 and `Symbol`) and marks every difference that follows a split, bonus or consolidation in the 60 days
 before; the exports stay outside the repository.
 
+## Backtests
+
+Build the ten-year price file once (`python run_pipeline.py --backtest-prices`, slow; the nightly job does not),
+then:
+
+```bash
+python -m src.backtest.cli run swing_momentum_2r --capital 500000 --series EQ,BE --stcg
+python -m src.backtest.cli list
+python -m src.backtest.cli show <run id>
+```
+
+`python -m src.backtest.cli run <strategy .json | library id>` backtests a strategy under the locked rules
+(signal at the close, fill at the next open, the stop wins a same-bar tie, gaps exit at the open, costs and
+slippage always on, dividends credited as cash) and saves the run in `data/backtests/<run id>/` (`run.json`,
+`trades.parquet`, `equity.parquet`). Options: `--start` and `--end` (dates, default from day 253 of the data to
+the newest day), `--capital` (rupees, default 500000), `--series` (default every series) and `--stcg` (take
+short-term capital gains tax). `list` shows saved runs, `show <run id>` one run. Every run carries
+`survivorship_biased`: there is no per-date list of tradable stocks yet.
+
 ## Daily use
 
 ```bash
