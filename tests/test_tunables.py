@@ -183,3 +183,10 @@ def test_api_stock_loads_max_bounds_cold_loads() -> None:
 def test_api_condition_nodes_max_is_about_ten_times_the_largest_library_tree() -> None:
     """API_CONDITION_NODES_MAX: most parts of a posted condition (the library's largest has 82)."""
     assert settings.API_CONDITION_NODES_MAX == 300
+
+
+def test_history_grid_settings() -> None:
+    """API_HISTORY_GRID_*: the History view's default and largest day count, and its row cap."""
+    assert settings.API_HISTORY_GRID_DAYS_DEFAULT == 20
+    assert settings.API_HISTORY_GRID_DAYS_MAX == 120
+    assert settings.API_HISTORY_GRID_ROWS_MAX == 500
