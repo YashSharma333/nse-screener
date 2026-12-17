@@ -22,6 +22,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ### Added
 - history: run records (`src/history/runs.py`): the rules, data date, code version, settings and numbers of a scan as one JSON file in `data/runs/`, with an id made from the inputs only. Written by the command line, never by the API.
 - conditions: `rs_rating` (1 to 99), the stock's weighted 3/6/9/12-month return ranked against all EQ stocks each day, as a field in conditions. The cache build writes `data/processed/rs_rating.parquet`; the web rule builder does not list it yet.
+- ingestion: five more NSE indices as benchmarks (NIFTY NEXT 50, 200, MIDCAP 100, SMALLCAP 100, TOTAL MARKET) and `--benchmarks --refetch` to fill their history. New days include them already; the backfill is not run yet.
 - tests: `tests/test_no_lookahead.py` checks that every indicator, a mixed condition and past-day scans ignore later rows, and that the same scan twice (and with other batch sizes) gives the same rows. No look-ahead was found.
 - deploy: `nginx/cloudflare-real-ip.conf` and an `include` in the nginx example, so the per-address rate limits count each visitor and not Cloudflare's shared addresses (decision 38). Not applied on the server yet.
 - docs: Phase 0 and Phase 2 results of the deploy plan and the API's measured memory (decision 32); the API ran on the server for the first time, not enabled and not public.
