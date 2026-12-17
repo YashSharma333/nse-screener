@@ -202,3 +202,9 @@ def test_backtest_run_settings() -> None:
     assert settings.BACKTESTS_DIR.name == "backtests"
     assert settings.BACKTEST_WARMUP_BARS == 252
     assert settings.BACKTEST_DEFAULT_CAPITAL == 500_000.0
+
+
+def test_api_backtest_trade_page_settings() -> None:
+    """API_BACKTEST_TRADES_*: the default and the largest page of trades of a saved run."""
+    assert settings.API_BACKTEST_TRADES_DEFAULT == 100
+    assert settings.API_BACKTEST_TRADES_MAX == 500

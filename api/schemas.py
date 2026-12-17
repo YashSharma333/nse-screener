@@ -73,6 +73,101 @@ class HistoryResponse(BaseModel):
     seconds: float
 
 
+class BacktestParams(BaseModel):
+    """What a backtest run was asked: period, money, series (``None`` = every series), tax."""
+
+    start: str
+    end: str
+    capital: float
+    series: list[str] | None
+    include_stcg: bool
+
+
+class BacktestStats(BaseModel):
+    """The basic numbers of a run. Price return and total return are separate (dividends)."""
+
+    trades: int
+    wins: int
+    win_rate: float
+    gross_pnl: float
+    costs: float
+    dividends: float
+    net_pnl: float
+    price_return_pct: float
+    total_return_pct: float
+    max_drawdown_pct: float
+    avg_r: float
+    avg_days_held: float
+    final_equity: float
+
+
+class BacktestListItem(BaseModel):
+    """One saved run in the list: light, without the strategy and the rates."""
+
+    run_id: str
+    strategy_name: str
+    strategy_id: str
+    params: BacktestParams
+    data_date: str
+    survivorship_biased: bool
+    signals: int
+    summary: BacktestStats
+    started_at: str
+
+
+class BacktestRunResponse(BacktestListItem):
+    """A whole saved run record: also the strategy, the resolved cost rates and the skips."""
+
+    spec: dict[str, Any]
+    cost_rates: dict[str, Any]
+    spec_hash: str
+    prices_token: str
+    code_version: str
+    indicators_schema_version: int
+    skipped: dict[str, int]
+    dividends_unparsed: int
+    dividends_ignored: int
+    seconds: float
+
+
+class BacktestTrade(BaseModel):
+    """One trade taken. Dates are ISO strings."""
+
+    symbol: str
+    series: str
+    entry_date: str
+    exit_date: str
+    shares: int
+    entry_price: float
+    exit_price: float
+    exit_reason: str
+    gross_pnl: float
+    costs: float
+    entry_costs: float
+    dividends: float
+    net_pnl: float
+    r_multiple: float
+    days_held: int
+
+
+class BacktestTradesResponse(BaseModel):
+    """A page of trades and how many there are in all (after the series filter)."""
+
+    total: int
+    limit: int
+    offset: int
+    trades: list[BacktestTrade]
+
+
+class BacktestEquityResponse(BaseModel):
+    """The daily equity of a run as parallel lists (one entry per trading day)."""
+
+    dates: list[str]
+    equity: list[float]
+    cash: list[float]
+    open_positions: list[int]
+
+
 class ScanRow(BaseModel):
     """One matching stock on the scan day. A number that is not known is ``None``."""
 
