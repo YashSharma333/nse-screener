@@ -150,3 +150,9 @@ def test_the_code_version_is_a_short_commit_or_unknown() -> None:
 def test_the_code_version_is_unknown_when_git_is_missing(monkeypatch) -> None:
     monkeypatch.setattr(runs.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     assert runs.git_short_sha() == "unknown"
+
+
+def test_run_records_and_match_history_are_git_ignored() -> None:
+    ignored = (settings.PROJECT_ROOT / ".gitignore").read_text().splitlines()
+    assert "data/runs/*" in ignored
+    assert "data/history/*" in ignored
