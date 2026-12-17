@@ -121,6 +121,7 @@ python run_pipeline.py --benchmarks   # default: 2016-11-21 to today
 # Ingest benchmarks for a specific date range
 python run_pipeline.py --benchmarks --from 2020-01-01 --to 2024-12-31
 ```
+* **Which indices:** NIFTY 50, NEXT 50, 100, 200, 500, MIDCAP 100, MIDCAP 150, SMALLCAP 100, SMALLCAP 250 and TOTAL MARKET. The five added in Dec 2026 (NEXT 50, 200, MIDCAP 100, SMALLCAP 100, TOTAL MARKET) have no history until you run `python run_pipeline.py --benchmarks --refetch` once (about ten years of days, one request each; run it outside 17:55 to 19:00 UTC): days downloaded earlier are cached with the old five indices only. Index conditions can then use the new names. An index missing from a day's file has no value that day.
 * **Daily use:** you normally do not run this: the daily `--update` refreshes the benchmarks for new days. Run it by hand only to fill an old range.
 * **Why it exists:** Key quantitative strategies (such as Relative Strength / RS Ratings) compare stock performance against the broader market index (NIFTY 500).
 * **What it changes:** Inserts daily index levels into `benchmark_prices` and refreshes the indicator cache.

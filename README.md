@@ -151,7 +151,8 @@ Details, what each one changes and the safety rules: [docs/DATA_REFERENCE.md](do
 | `--load-prices` | Load official Bhavcopy prices (all regular series) for `--from` / `--to` (default 2016-11-21 to today). |
 | `--load-mcap` | Fill market cap from NSE's PR bundles (from 2024-02-01). |
 | `--download-corporate-actions` | Download NSE's corporate actions, symbol changes and listing master. |
-| `--benchmarks` | Download the five NIFTY index closes for `--from` / `--to`. |
+| `--benchmarks` | Download the ten NIFTY index closes (50, Next 50, 100, 200, 500, Midcap 100, Midcap 150, Smallcap 100, Smallcap 250, Total Market) for `--from` / `--to`. |
+| `--refetch` | With `--benchmarks`: download every day again instead of using the day cache (once, to fill the history of newly added indices). |
 | `--refresh-cache` | Refresh the applied events and rebuild the indicator cache from MySQL. |
 | `--adjustment-reports` | Write the review reports (applied events, unexplained jumps, big gaps). |
 | `--check-jump-flags` | Flag 20% overnight gaps and ask NSE about them by symbol. |
