@@ -385,3 +385,28 @@ def test_a_small_series_is_shown_but_not_judged(session: Session) -> None:
     result = next(r for r in data_health.run_checks(session) if r.name == "adj_continuity")
     assert result.status == "PASS"  # only 2 events: below DATA_HEALTH_CONTINUITY_MIN_EVENTS
     assert "1 flagged" in result.detail
+
+
+def test_an_index_that_starts_late_is_not_missing_the_days_before_it_started(
+    session: Session,
+) -> None:
+    """NSE publishes some indices only from a later date: no close before it is not a gap."""
+    session.execute(
+        text("DELETE FROM benchmark_prices WHERE index_code = 'NIFTY MIDCAP 150' AND date < :d"),
+        {"d": DAYS[10]},
+    )
+    session.commit()
+
+    result = next(r for r in data_health.run_checks(session) if r.name == "benchmark_dates")
+
+    assert result.status == "PASS", result
+
+
+def test_an_index_with_no_closes_at_all_still_fails(session: Session) -> None:
+    """With no first date there is nothing to excuse: every price day is missing."""
+    session.execute(text("DELETE FROM benchmark_prices WHERE index_code = 'NIFTY MIDCAP 150'"))
+    session.commit()
+
+    result = next(r for r in data_health.run_checks(session) if r.name == "benchmark_dates")
+
+    assert result.status == "FAIL", result

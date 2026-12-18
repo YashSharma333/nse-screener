@@ -158,17 +158,26 @@ def check_rows_per_date(session: Session) -> CheckResult:
 
 
 def check_benchmark_dates(session: Session) -> CheckResult:
-    """Every price date has a close for each of the 5 indices, and no index date lacks prices."""
+    """Every price date from an index's first close on has a close, and no index date lacks prices.
+
+    Why "from its first close on": NSE publishes some indices only from a later date (Total
+    Market from 2021, the two 100-indices from 2018). Days before that are not gaps. An index
+    with no closes at all has no first date, so every price day still counts as missing.
+    """
     price_days = set(get_trading_dates(session))
     problems: list[dict[str, Any]] = []
-    for index_code in INDEX_NAME_NORMALIZATION.values():
-        for day in missing_benchmark_dates(session, index_code):
-            problems.append({"index_code": index_code, "date": day, "problem": "no index close"})
+    for index_code in sorted(set(INDEX_NAME_NORMALIZATION.values())):
         index_days = _read(
             session,
             "SELECT DISTINCT date FROM benchmark_prices WHERE index_code = :code",
             code=index_code,
         )
+        first_close = min(index_days["date"]) if len(index_days) else None
+        for day in missing_benchmark_dates(session, index_code):
+            if first_close is None or day >= first_close:
+                problems.append(
+                    {"index_code": index_code, "date": day, "problem": "no index close"}
+                )
         for day in sorted(set(index_days["date"]) - price_days):
             problems.append({"index_code": index_code, "date": day, "problem": "no prices"})
     table = pd.DataFrame(problems, columns=["index_code", "date", "problem"])
