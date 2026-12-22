@@ -41,7 +41,9 @@ function at(path: string) {
 
 describe('App routes', () => {
   it.each([
-    ['/', 'Scans'],
+    ['/', 'Build, verify, and backtest NSE stock scans'],
+    ['/dashboard', 'Scans'],
+    ['/about', 'About NSE Screener'],
     ['/scan/new', 'Untitled scan'],
     ['/stock/TCS', 'TCS'],
     ['/watchlist', 'Watchlist'],

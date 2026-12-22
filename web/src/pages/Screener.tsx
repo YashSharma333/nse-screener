@@ -674,7 +674,7 @@ function NotFoundScan() {
     <div className="grid gap-2">
       <h1 className="text-xl font-semibold">Scan not found</h1>
       <p className="text-sm">We cannot find that scan.</p>
-      <Link to="/" className="text-sm underline">
+      <Link to="/dashboard" className="text-sm underline">
         Back to Scans
       </Link>
     </div>

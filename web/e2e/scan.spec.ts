@@ -73,7 +73,7 @@ const bodyRows = (page: Page) => page.locator('tbody tr[aria-rowindex]')
 
 test('run a scan, filter by series without a new request, open a stock', async ({ page }) => {
   const api = await serveApi(page, () => ({ json: scan }))
-  await page.goto('/')
+  await page.goto('/dashboard')
 
   await page.getByRole('article').first().getByRole('button', { name: /^Run / }).click()
 
@@ -121,7 +121,7 @@ test('a busy server is retried and then the table appears', async ({ page }) => 
       ? { status: 429, headers: { 'Retry-After': call === 1 ? '2' : '1' }, json: BUSY }
       : { json: scan },
   )
-  await page.goto('/')
+  await page.goto('/dashboard')
 
   await page.getByRole('article').first().getByRole('button', { name: /^Run / }).click()
 

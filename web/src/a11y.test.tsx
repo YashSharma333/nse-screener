@@ -10,8 +10,10 @@ import { cmp } from '@/model/fixtures'
 import { sampleCatalog } from '@/model/samples/catalog'
 import type { GroupNode } from '@/model/tree'
 import { __resetForTests } from '@/store/myScans'
+import About from '@/pages/About'
 import Backtests from '@/pages/Backtests'
 import Dashboard from '@/pages/Dashboard'
+import Landing from '@/pages/Landing'
 
 vi.mock('@/api/hooks', () => ({
   useScans: () => ({
@@ -204,6 +206,17 @@ describe('accessibility (axe, plus the checks axe cannot make)', { timeout: 6000
     expect(await violations()).toEqual([])
     await user.keyboard('{Escape}')
   }, 30000)
+})
+
+describe('Public pages', () => {
+  it('the landing page has no accessibility violations', async () => {
+    renderAt(<Landing />)
+    expect(await violations()).toEqual([])
+  })
+  it('the about page has no accessibility violations', async () => {
+    renderAt(<About />)
+    expect(await violations()).toEqual([])
+  })
 })
 
 describe('Backtests page', () => {
