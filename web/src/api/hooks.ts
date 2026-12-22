@@ -3,6 +3,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { apiGet, apiPost } from './client'
 import { ApiError } from './errors'
 import type {
+  AuthUser,
   BacktestEquityResponse,
   BacktestListItem,
   BacktestRunResponse,
@@ -25,6 +26,23 @@ export function useHealth() {
     queryKey: ['health'],
     queryFn: ({ signal }) => apiGet<HealthResponse>('/api/health', { signal }),
     refetchInterval: ONE_MINUTE,
+  })
+}
+
+/** Current signed-in Google account, or `null` when logged out (401 is treated as guest). */
+export function useAuthMe() {
+  return useQuery({
+    queryKey: ['auth-me'],
+    queryFn: async ({ signal }): Promise<AuthUser | null> => {
+      try {
+        return await apiGet<AuthUser>('/api/auth/me', { signal })
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return null
+        throw error
+      }
+    },
+    staleTime: FIVE_MINUTES,
+    retry: false,
   })
 }
 

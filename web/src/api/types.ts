@@ -21,3 +21,16 @@ export type BacktestParams = Schemas['BacktestParams']
 export type BacktestTrade = Schemas['BacktestTrade']
 export type BacktestTradesResponse = Schemas['BacktestTradesResponse']
 export type BacktestEquityResponse = Schemas['BacktestEquityResponse']
+
+export interface AuthUser {
+  id: number
+  email: string
+  name: string
+  avatar_url?: string | null
+  role: string
+}
+
+export interface UserScanImportResponse {
+  imported: number
+  skipped: number
+}

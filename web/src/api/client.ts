@@ -23,7 +23,7 @@ async function detailOf(response: Response): Promise<string> {
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response
   try {
-    response = await fetch(path, init)
+    response = await fetch(path, { credentials: 'same-origin', ...init })
   } catch (error) {
     // An aborted request is the caller's own cancel; let it through unchanged.
     if (error instanceof DOMException && error.name === 'AbortError') throw error
