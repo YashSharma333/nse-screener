@@ -64,6 +64,7 @@ class BacktestRun:
     summary: dict[str, Any]
     started_at: str
     seconds: float
+    dividends_absorbed: int = 0
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,7 @@ def run_backtest(
     capital: float | None = None,
     series: tuple[str, ...] | None = None,
     include_stcg: bool = False,
+    include_dividends: bool = True,
     dividends: Dividends | None = None,
     now: datetime | None = None,
 ) -> RunOutput:
@@ -158,7 +160,14 @@ def run_backtest(
     last = end or dates[-1]
     if first > last:
         raise ValueError(f"the start {first} is after the end {last}")
-    if dividends is None:
+    if not include_dividends:
+        dividends = Dividends(
+            rows=pd.DataFrame(columns=["symbol", "ex_date", "amount"]),
+            unparsed=0,
+            ignored=0,
+            absorbed=0,
+        )
+    elif dividends is None:
         try:
             dividends = load_dividends()
         except SQLAlchemyError as exc:
@@ -182,6 +191,7 @@ def run_backtest(
         "capital": amount,
         "series": None if series is None else list(series),
         "include_stcg": include_stcg,
+        "include_dividends": include_dividends,
     }
     token = prices_token()
     version = code_version()
@@ -205,6 +215,7 @@ def run_backtest(
         skipped={**found.skipped, **portfolio.skipped},
         dividends_unparsed=dividends.unparsed,
         dividends_ignored=dividends.ignored,
+        dividends_absorbed=dividends.absorbed,
         summary=summarize(portfolio.trades, equity, amount),
         started_at=started.isoformat(),
         seconds=round(time.perf_counter() - clock, 2),

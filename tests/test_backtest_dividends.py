@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from src.backtest.dividends import Dividends, DividendText, load_dividends, read_dividend
-from src.db.models import Base, CorporateAction
+from src.db.models import AdjFactor, Base, CorporateAction
 
 
 @pytest.mark.parametrize(
@@ -174,3 +174,31 @@ def test_the_same_dividend_listed_twice_counts_once_but_two_different_ones_add(
 def test_a_zero_dividend_is_dropped(session: Session) -> None:
     _add(session, "AAA", date(2026, 3, 5), "Annual General Meeting/ Dividend - Re 0.0 Per Share")
     assert load_dividends(session).rows.empty
+
+
+def test_dividend_is_scaled_by_future_adj_factors(session: Session) -> None:
+    # A 10:1 split (factor 0.1) after ex_date increases adjusted share count 10x,
+    # so the raw per-share cash dividend must be multiplied by 0.1 to match.
+    _add(session, "AURUM", date(2020, 12, 23), "Interim Dividend - Rs 974 Per Share")
+    session.add(AdjFactor(symbol="AURUM", date=date(2022, 5, 10), factor=0.1))
+    session.flush()
+    result = load_dividends(session)
+    assert len(result.rows) == 1
+    row = result.rows.iloc[0]
+    assert row["symbol"] == "AURUM"
+    assert row["ex_date"] == date(2020, 12, 23)
+    assert row["amount"] == pytest.approx(97.4)
+
+
+def test_dividend_on_same_date_as_adj_factor_is_skipped_to_avoid_double_count(
+    session: Session,
+) -> None:
+    # When an adj_factor row exists on the exact (symbol, ex_date), the price drop
+    # from the extraordinary payout is already absorbed into adjusted prices.
+    _add(session, "AURUM", date(2020, 12, 23), "Special Dividend - Rs 974 Per Share")
+    _add(session, "BBB", date(2021, 6, 15), "Dividend - Rs 5 Per Share")
+    session.add(AdjFactor(symbol="AURUM", date=date(2020, 12, 23), factor=0.05))
+    session.flush()
+    result = load_dividends(session)
+    assert list(result.rows["symbol"]) == ["BBB"]
+    assert result.absorbed == 1
