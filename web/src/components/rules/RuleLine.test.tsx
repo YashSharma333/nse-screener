@@ -364,13 +364,13 @@ describe('RuleLine', () => {
       expect(operands[0]?.textContent).toMatch(/^1 day ago\s*SMA\(Close, 50\)$/)
       expect(operands[1]?.textContent).toMatch(/^Daily\s*Close/)
     })
-    it('lets the three parts of the rule wrap between each other', () => {
+    it('lets the parts of the rule wrap between each other', () => {
       setup(mixed)
       const rule = screen.getByRole('group', { name: /^Rule/ })
       expect(rule).toHaveClass('flex-wrap', 'max-w-full')
-      expect(rule.children).toHaveLength(3)
+      expect(rule.children).toHaveLength(5) // Left, Left ±=, Operator, Right, Right ±=
       expect(rule.children[0]).toBe(screen.getByRole('group', { name: 'Left operand' }))
-      expect(rule.children[2]).toBe(screen.getByRole('group', { name: 'Right operand' }))
+      expect(rule.children[3]).toBe(screen.getByRole('group', { name: 'Right operand' }))
     })
     it('never scrolls or clips the indicator call, so the focus ring is always visible', () => {
       setup(mixed)
@@ -386,7 +386,7 @@ describe('RuleLine', () => {
       })
       expect(screen.getByText('length: not set')).toHaveClass('break-words', 'min-w-0')
     })
-    it('lets text-only parts wrap and break long words inside their operand', () => {
+    it('renders math expressions as wrapping interactive Bracket( ... ) editors', () => {
       setup({
         type: 'compare',
         op: '>',
@@ -404,9 +404,10 @@ describe('RuleLine', () => {
         right: { type: 'field', name: 'close' },
       })
       const left = screen.getByRole('group', { name: 'Left operand' })
-      const text = left.firstElementChild
-      expect(text).toHaveClass('min-w-0', 'break-words', 'whitespace-normal')
-      expect(text?.textContent).toMatch(/SMA/)
+      const bracket = left.firstElementChild
+      expect(bracket).toHaveAttribute('data-testid', 'bracket-expr')
+      expect(bracket).toHaveClass('flex-wrap', 'max-w-full')
+      expect(bracket?.textContent).toMatch(/Bracket\(.*SMA/)
     })
     it('makes word buttons at least 40 px tall on phones and keeps 32 px on desktop', () => {
       setup(mixed)

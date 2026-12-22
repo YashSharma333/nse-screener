@@ -29,7 +29,7 @@ const NAME_LABELS: Record<string, string> = {
   percent_change: '%Change',
 }
 
-/** Display name of an indicator (e.g. `percent_change` -> `%Change`, `sma` -> `SMA`). */
+/** Display name of an indicator (e.g. percent_change -> %Change, upper-case otherwise). */
 export function indicatorLabel(name: string): string {
   return NAME_LABELS[name] ?? name.toUpperCase()
 }

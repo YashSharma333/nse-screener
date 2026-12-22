@@ -48,7 +48,7 @@ export function OperationMenu({
           size="xs"
           aria-label={`Select an operation for ${label}`}
           title="Select an operation"
-          className="h-6 px-1 font-mono text-xs text-muted-foreground hover:text-foreground max-sm:min-h-10 max-sm:px-2"
+          className="min-h-8 px-1 font-mono text-xs text-muted-foreground hover:text-foreground max-sm:min-h-10 max-sm:px-2"
         >
           ±=
         </Button>

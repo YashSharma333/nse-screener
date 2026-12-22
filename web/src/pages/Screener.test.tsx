@@ -399,7 +399,7 @@ describe('Screener sources', () => {
     api.library = [lib('lib-1', 'Library 1')]
     renderAt('/scan/lib-1?series=EQ')
     await userEvent.click(screen.getByRole('button', { name: 'Add to All rules' }))
-    await userEvent.type(screen.getByRole('combobox'), 'new rule')
+    await userEvent.type(screen.getByRole('combobox'), 'close')
     await userEvent.keyboard('{Enter}')
     expect(currentStore().scans).toHaveLength(1)
     const copy = currentStore().scans[0]
@@ -408,7 +408,7 @@ describe('Screener sources', () => {
     expect(screen.getByTestId('where').textContent).toBe(`/scan/${copy?.id ?? ''}?series=EQ`)
     // a second add edits that copy; it does not create another
     await userEvent.click(screen.getByRole('button', { name: 'Add to All rules' }))
-    await userEvent.type(screen.getByRole('combobox'), 'new rule')
+    await userEvent.type(screen.getByRole('combobox'), 'close')
     await userEvent.keyboard('{Enter}')
     expect(currentStore().scans).toHaveLength(1)
     expect((currentStore().scans[0]?.condition as { children: unknown[] }).children).toHaveLength(4)
@@ -426,17 +426,14 @@ describe('Screener sources', () => {
     expect(currentStore().scans).toHaveLength(1)
     expect(JSON.stringify(currentStore().scans[0]?.condition)).toContain('"value":25')
   }, 20000)
-  it('the + picker lists library and My scans to insert as groups', async () => {
+  it('the + picker does not list saved scans (Phase 5B)', async () => {
     api.catalog = sampleCatalog()
     api.library = [lib('lib-1', 'Library 1'), lib('lib-2', 'Other library')]
     renderAt('/scan/lib-1')
     await userEvent.click(screen.getByRole('button', { name: 'Add to All rules' }))
     await userEvent.type(screen.getByRole('combobox'), 'saved scan')
-    expect(screen.getAllByRole('option')).toHaveLength(2)
-    await userEvent.click(screen.getByRole('option', { name: /Other library/ }))
-    const added = (currentStore().scans[0]?.condition as { children: Array<{ label?: string }> })
-      .children[2]
-    expect(added?.label).toBe('Other library')
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
+    expect(screen.getByText('Nothing matches')).toBeInTheDocument()
   }, 20000)
   it('says editing is unavailable (with Retry) when the catalog fails to load, and Run still works', async () => {
     api.catalogError = true

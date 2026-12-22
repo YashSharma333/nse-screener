@@ -197,7 +197,7 @@ describe('GroupView editing', { timeout: 30000 }, () => {
   it('adds a new rule at the end of the group whose + was used', async () => {
     const { onChange } = editable()
     await userEvent.click(screen.getByRole('button', { name: 'Add to Group 1' }))
-    await userEvent.type(screen.getByRole('combobox'), 'new rule')
+    await userEvent.type(screen.getByRole('combobox'), 'close')
     await userEvent.keyboard('{Enter}')
     const next = onChange.mock.calls[0]?.[0] as GroupNode
     const inner = next.children[1] as GroupNode
