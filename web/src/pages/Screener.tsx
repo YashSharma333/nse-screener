@@ -497,17 +497,15 @@ function Workspace({
         lines={texts}
         partCounts={result?.part_counts}
         selectedSeries={series}
+        seriesControl={{
+          available: chips.map((c) => c.series),
+          selected: series,
+          onToggle: toggleSeries,
+        }}
         outdated={outdated}
       />
 
-      <UniverseFilters
-        chips={chips}
-        selected={series}
-        onToggleSeries={toggleSeries}
-        minCapText={capText}
-        onMinCapChange={changeCap}
-        minCapError={capError}
-      />
+      <UniverseFilters minCapText={capText} onMinCapChange={changeCap} minCapError={capError} />
 
       <RunBar
         phase={state.phase}
