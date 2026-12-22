@@ -55,6 +55,10 @@ BACKTESTS_DIR: Path = PROJECT_ROOT / "data" / "backtests"
 # (the first day a 252-day indicator exists).
 BACKTEST_WARMUP_BARS: int = 252
 BACKTEST_DEFAULT_CAPITAL: float = 500_000.0
+# Nightly update quiet window (UTC): the backtest queue worker pauses between these times.
+BACKTEST_QUIET_START_UTC: tuple[int, int] = (17, 55)
+BACKTEST_QUIET_END_UTC: tuple[int, int] = (19, 0)
+BACKTEST_WORKER_POLL_SECONDS: int = 15
 # One JSON file per scan run (what it used and found), written by the command line only.
 RUNS_DIR: Path = PROJECT_ROOT / "data" / "runs"
 # The matches of a scan on each of its last N days (one Parquet file per condition).
