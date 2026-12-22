@@ -14,11 +14,14 @@ describe('Landing', () => {
       '/scan/new',
     )
     expect(screen.getByRole('link', { name: 'Browse Scans' })).toHaveAttribute('href', '/dashboard')
-    expect(screen.getByText('Golden Cross')).toBeInTheDocument()
-    expect(screen.getByText('Condition Builder')).toBeInTheDocument()
-    expect(screen.getByText('Adjusted Charts')).toBeInTheDocument()
-    expect(screen.getByText('60-Day History Grid')).toBeInTheDocument()
-    expect(screen.getByText('Backtester')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Golden Cross' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Condition Builder' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Adjusted Charts' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 3, name: '60-Day History Grid' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Backtester' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Backtester' })).toHaveAttribute('href', '/backtests')
     expect(screen.getByRole('link', { name: /Data & methodology/i })).toHaveAttribute(
       'href',
       '/about',
