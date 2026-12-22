@@ -1,0 +1,45 @@
+{
+  "name": "Golden Cross",
+  "version": "1.0",
+  "description": "Generic trend example: 50-day simple moving average crossing above the 200-day simple moving average.",
+  "author": "public",
+  "status": "candidate",
+  "entry": {
+    "condition": {
+      "type": "group",
+      "mode": "all",
+      "label": "Golden Cross",
+      "children": [
+        {
+          "type": "compare",
+          "op": "crossed_above",
+          "left": {"type": "indicator", "name": "sma", "params": {"length": 50}},
+          "right": {"type": "indicator", "name": "sma", "params": {"length": 200}}
+        },
+        {
+          "type": "compare",
+          "op": ">",
+          "left": {"type": "indicator", "name": "sma", "params": {"length": 20}, "source": {"type": "field", "name": "volume"}},
+          "right": {"type": "number", "value": 100000}
+        }
+      ]
+    }
+  },
+  "exit": {
+    "stop_loss_type": "percentage",
+    "stop_loss_value": 5.0,
+    "target_type": "rr_multiple",
+    "target_value": 2.0,
+    "trailing_stop_type": "none",
+    "trailing_stop_value": null,
+    "move_to_breakeven_at_r": null,
+    "max_holding_days": 20,
+    "exit_rules": []
+  },
+  "sizing": {
+    "risk_percent": 1.0,
+    "fixed_amount": 50000.0,
+    "max_positions": 5,
+    "max_portfolio_heat_percent": 5.0
+  }
+}
