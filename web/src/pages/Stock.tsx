@@ -15,7 +15,7 @@ export default function Stock() {
       ) : (
         <p className="text-sm">{`We have no data for ${raw}.`}</p>
       )}
-      <Link to="/" className="w-fit text-sm underline">
+      <Link to="/dashboard" className="w-fit text-sm underline">
         Back to Scans
       </Link>
     </div>

@@ -1,9 +1,11 @@
 import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
-import Dashboard from './pages/Dashboard'
+import Landing from './pages/Landing'
 import NotFound from './pages/NotFound'
 
-// The screener (table, chart, rule builder) is the heavy page, so it loads on first visit.
+// Heavy and secondary pages load on first visit to keep the initial chunk well under budget.
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const About = lazy(() => import('./pages/About'))
 const Screener = lazy(() => import('./pages/Screener'))
 const Watchlist = lazy(() => import('./pages/Watchlist'))
 const Stock = lazy(() => import('./pages/Stock'))
@@ -13,7 +15,23 @@ const Backtest = lazy(() => import('./pages/Backtest'))
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Dashboard />} />
+      <Route path="/" element={<Landing />} />
+      <Route
+        path="/dashboard"
+        element={
+          <Suspense fallback={<p className="text-sm">Loading…</p>}>
+            <Dashboard />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/about"
+        element={
+          <Suspense fallback={<p className="text-sm">Loading…</p>}>
+            <About />
+          </Suspense>
+        }
+      />
       <Route
         path="/scan/:id"
         element={
