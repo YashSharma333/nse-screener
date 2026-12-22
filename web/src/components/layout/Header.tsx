@@ -91,7 +91,7 @@ function BrandMark() {
   )
 }
 
-/** Sticky Chartink-style top navigation bar with desktop dropdowns and a mobile sheet menu. */
+/** Sticky top navigation bar with desktop dropdowns and a mobile sheet menu. */
 export function Header({ user = null }: Props) {
   const { pathname } = useLocation()
   const [importOpen, setImportOpen] = useState(false)

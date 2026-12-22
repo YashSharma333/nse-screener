@@ -65,7 +65,7 @@ const FEATURES = [
   },
 ]
 
-/** Public Chartink-inspired landing page served at `/`. */
+/** Public landing page served at `/`. */
 export default function Landing() {
   const [signInOpen, setSignInOpen] = useState(false)
 
