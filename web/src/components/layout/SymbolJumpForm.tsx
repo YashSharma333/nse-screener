@@ -42,15 +42,7 @@ export function SymbolJumpForm({
   }
 
   return (
-    <form
-      onSubmit={submit}
-      onKeyDown={(e) => {
-        // Keep typing inside a DropdownMenu from firing menu typeahead navigation.
-        if (compact) e.stopPropagation()
-      }}
-      className={cn('grid gap-1.5', className)}
-      aria-label="Open stock chart"
-    >
+    <form onSubmit={submit} className={cn('grid gap-1.5', className)} aria-label="Open stock chart">
       <div className="flex items-center gap-2">
         <label htmlFor={inputId} className="sr-only">
           Stock symbol
@@ -71,6 +63,10 @@ export function SymbolJumpForm({
             aria-invalid={error !== null}
             aria-describedby={error !== null ? errorId : undefined}
             className={cn('pl-8 uppercase placeholder:normal-case', compact && 'h-8 text-xs')}
+            onKeyDown={(e) => {
+              // Keep typing inside a DropdownMenu from firing menu typeahead navigation, while letting Escape close it.
+              if (compact && e.key !== 'Escape') e.stopPropagation()
+            }}
             onChange={(e) => {
               setValue(e.target.value)
               if (error !== null) setError(null)
