@@ -301,6 +301,18 @@ class StrategySpec(BaseModel):
     def spec_hash(self) -> str:
         """Deterministic SHA256 hash of the canonical serialized strategy specification."""
         raw_dict = self.model_dump(mode="json")
+        # KEEP: omit default Phase 7A fields so old strategy files keep byte-identical hashes
+        # (tests/test_condition_switches.py::test_library_hash_is_pinned).
+        if raw_dict["exit"].get("partial_exit") is None:
+            raw_dict["exit"].pop("partial_exit", None)
+        sizing = raw_dict["sizing"]
+        for key, default in (
+            ("max_allocation_percent", 25.0),
+            ("compounding_mode", "continuous"),
+            ("step_ratio", None),
+        ):
+            if sizing.get(key) == default:
+                sizing.pop(key, None)
         canonical_json = json.dumps(raw_dict, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
