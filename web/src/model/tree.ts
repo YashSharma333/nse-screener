@@ -36,7 +36,7 @@ export const COMPARE_OPS = [
   'crossed_above',
   'crossed_below',
 ] as const
-export const GROUP_MODES = ['all', 'any', 'any_1', 'any_2'] as const
+export const GROUP_MODES = ['all', 'any_1', 'any_2', 'any_3', 'any_4', 'any_5', 'any'] as const
 export const WINDOW_STATS = ['max', 'min', 'sum', 'count', 'mean'] as const
 
 export type FieldName = (typeof FIELD_NAMES)[number]
@@ -102,6 +102,7 @@ export interface GroupNode {
   enabled?: boolean
   label?: string
   note?: string
+  negate?: boolean
 }
 
 export type Node =
@@ -199,6 +200,7 @@ const SPECS: Record<string, Spec> = {
       ['enabled', 'bool', false],
       ['label', 'text', false],
       ['note', 'text', false],
+      ['negate', 'bool', false],
     ],
     parts: [],
   },

@@ -24,7 +24,15 @@ export interface OperandChoice {
 }
 
 /** Names whose plain capitalised form reads wrong. */
-const NAME_LABELS: Record<string, string> = { rs_rating: 'RS Rating' }
+const NAME_LABELS: Record<string, string> = {
+  rs_rating: 'RS Rating',
+  percent_change: '%Change',
+}
+
+/** Display name of an indicator (e.g. `percent_change` -> `%Change`, `sma` -> `SMA`). */
+export function indicatorLabel(name: string): string {
+  return NAME_LABELS[name] ?? name.toUpperCase()
+}
 
 /** "market_cap" -> "Market cap"; "rs_rating" -> "RS Rating". */
 export function wordLabel(name: string): string {
@@ -120,10 +128,10 @@ export function describeOperand(node: Node, catalog: Catalog): string {
         const value: unknown = node.params?.[p.name] ?? p.default
         if (typeof value === 'number' || typeof value === 'string') parts.push(String(value))
       }
-      return `${node.name.toUpperCase()}(${parts.join(', ')})${ago(node.days_ago)}`
+      return `${indicatorLabel(node.name)}(${parts.join(', ')})${ago(node.days_ago)}`
     }
     case 'window':
-      return `${wordLabel(node.stat)}(${describeOperand(node.source, catalog)}, ${String(node.length)} ${node.length === 1 ? 'day' : 'days'})${ago(node.days_ago)}`
+      return `${wordLabel(node.stat)}(${String(node.length)}, ${describeOperand(node.source, catalog)})${ago(node.days_ago)}`
     case 'math':
       return `(${describeOperand(node.left, catalog)} ${node.op} ${describeOperand(node.right, catalog)})`
     case 'func':
@@ -156,29 +164,51 @@ export function operandChoices(catalog: Catalog): OperandChoice[] {
   const out: OperandChoice[] = [
     { section: 'Build', label: 'Number', make: () => ({ type: 'number', value: 0 }) },
   ]
-  for (const name of catalog.fields)
+  for (const name of catalog.fields) {
+    if (name === 'rs_rating') continue // listed under Indicators below
     out.push({
       section: 'Price',
       label: wordLabel(name),
       make: () => ({ type: 'field', name: name as FieldName }),
     })
+  }
+  const fallbackField = defaultSourceName(catalog) || catalog.index_fields[0] || ''
+  const defaultIndexField = (
+    catalog.index_fields.includes(fallbackField)
+      ? fallbackField
+      : (catalog.index_fields[0] ?? fallbackField)
+  ) as IndexFieldName
   for (const index of catalog.indexes)
-    for (const name of catalog.index_fields)
-      out.push({
-        section: 'Index',
-        label: `${index} ${wordLabel(name)}`,
-        make: () => ({ type: 'index', index, name: name as IndexFieldName }),
-      })
-  for (const ind of catalog.indicators)
+    out.push({
+      section: 'Index',
+      label: index,
+      make: () => ({ type: 'index', index, name: defaultIndexField }),
+    })
+  for (const ind of catalog.indicators) {
+    const short = indicatorLabel(ind.name)
+    const label =
+      ind.name === 'percent_change'
+        ? short
+        : ind.summary
+          ? `${short}: ${ind.summary}`
+          : short
     out.push({
       section: 'Indicators',
-      label: ind.summary ? `${ind.name.toUpperCase()}: ${ind.summary}` : ind.name.toUpperCase(),
+      label,
       make: () => defaultIndicator(ind.name, catalog),
     })
+  }
+  if (catalog.fields.includes('rs_rating')) {
+    out.push({
+      section: 'Indicators',
+      label: 'RS Rating: Relative Strength Rating',
+      make: () => ({ type: 'field', name: 'rs_rating' }),
+    })
+  }
   for (const stat of catalog.window_stats)
     out.push({
       section: 'Math',
-      label: `${wordLabel(stat)} over n days`,
+      label: wordLabel(stat),
       make: () => ({
         type: 'window',
         stat: stat as WindowStat,

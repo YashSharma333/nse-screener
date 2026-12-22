@@ -15,13 +15,13 @@ type TrueFalse = CompareNode | GroupNode
 /** The backend's field order per type, so a key added later lands where the backend would dump it. */
 const KEY_ORDER: Record<string, string[]> = {
   compare: ['type', 'op', 'left', 'right', 'enabled', 'note'],
-  group: ['type', 'mode', 'children', 'enabled', 'label', 'note'],
+  group: ['type', 'mode', 'children', 'enabled', 'label', 'note', 'negate'],
 }
 
 /** Copy of a node with one key set (or deleted when value is undefined), keeping the key order stable. */
 function withKey<N extends TrueFalse>(
   node: N,
-  key: 'enabled' | 'note' | 'label',
+  key: 'enabled' | 'note' | 'label' | 'negate',
   value: unknown,
 ): N {
   const order = KEY_ORDER[node.type] ?? []
@@ -84,10 +84,16 @@ export function setLabel(root: Node, path: Path, label: string | null): Node {
   )
 }
 
-/** Changes how a group combines its children (all, any, any_1, any_2); groups only. */
+/** Changes how a group combines its children (all, any_1..any_5, legacy any); groups only. */
 export function setGroupMode(root: Node, path: Path, mode: GroupMode): Node {
   if (getAt(root, path)?.type !== 'group') return root
   return editNode(root, path, (n) => (n.type === 'group' && n.mode !== mode ? { ...n, mode } : n))
+}
+
+/** Sets a group's pass/fail polarity (`true` = fails, `false` removes the key = passes). */
+export function setGroupNegate(root: Node, path: Path, negate: boolean): Node {
+  if (getAt(root, path)?.type !== 'group') return root
+  return editNode(root, path, (n) => withKey(n, 'negate', negate ? true : undefined))
 }
 
 /** Splits a path into its parent path and the index in the parent; null for the root or a bad path. */

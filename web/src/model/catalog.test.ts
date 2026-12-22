@@ -1,4 +1,10 @@
-import { daysAgoText, defaultIndicator, describeOperand, operandChoices } from './catalog'
+import {
+  daysAgoText,
+  defaultIndicator,
+  describeOperand,
+  indicatorLabel,
+  operandChoices,
+} from './catalog'
 import type { CatalogResponse } from '@/api/types'
 import { parseTree } from './tree'
 import { sampleCatalog } from './samples/catalog'
@@ -18,7 +24,7 @@ describe('against the real catalog answer', () => {
     for (const ind of real.indicators) {
       const node = defaultIndicator(ind.name, real)
       const text = describeOperand(node, real)
-      expect(text.startsWith(`${ind.name.toUpperCase()}(`)).toBe(true)
+      expect(text.startsWith(`${indicatorLabel(ind.name)}(`)).toBe(true)
       if (ind.parameters.some((p) => p.name === 'source')) expect(text).toContain('Close')
     }
     expect(describeOperand({ type: 'indicator', name: 'sma' }, real)).toBe('SMA(Close, 20)')
@@ -60,14 +66,14 @@ describe('small catalogs and edge cases', () => {
     expect(describeOperand({ type: 'index', index: 'NIFTY 50' }, empty)).toBe('NIFTY 50')
     expect(describeOperand({ type: 'field', name: 'close' }, empty)).toBe('Close')
   })
-  it('reads a window of one day as "1 day"', () => {
+  it('reads a window of one day as "Max(1, High)"', () => {
     const win = {
       type: 'window',
       stat: 'max',
       length: 1,
       source: { type: 'field', name: 'high' },
     } as const
-    expect(describeOperand(win, catalog)).toBe('Max(High, 1 day)')
+    expect(describeOperand(win, catalog)).toBe('Max(1, High)')
   })
 })
 
@@ -95,7 +101,7 @@ describe('describeOperand', () => {
       length: 20,
       source: { type: 'field', name: 'high' },
     }
-    expect(describeOperand(win, catalog)).toBe('Max(High, 20 days)')
+    expect(describeOperand(win, catalog)).toBe('Max(20, High)')
     expect(describeOperand({ type: 'number', value: 2.5 }, catalog)).toBe('2.5')
   })
 })
