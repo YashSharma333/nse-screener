@@ -72,11 +72,20 @@ export default function Backtests() {
   const list = runs.data ?? []
   const loading = runs.isPending
   const failed = runs.isError
+  const authRequired = failed && runs.error instanceof ApiError && runs.error.status === 401
   const empty = !loading && !failed && list.length === 0
   return (
     <div className="grid gap-4">
       <h1 className="text-xl font-semibold">Backtests</h1>
-      {failed && (
+      {authRequired && (
+        <div role="alert" className="grid justify-items-start gap-2 rounded-lg border p-4 text-sm">
+          <p>Sign in with Google to view backtests.</p>
+          <Button asChild size="sm">
+            <a href="/api/auth/google?next=%2Fbacktests">Sign in with Google</a>
+          </Button>
+        </div>
+      )}
+      {failed && !authRequired && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
           <p>
             {runs.error instanceof ApiError

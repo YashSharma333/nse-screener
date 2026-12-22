@@ -16,6 +16,7 @@ import Dashboard from '@/pages/Dashboard'
 import Landing from '@/pages/Landing'
 
 vi.mock('@/api/hooks', () => ({
+  useAuthMe: () => ({ data: null, isPending: false, isError: false }),
   useScans: () => ({
     data: [
       {

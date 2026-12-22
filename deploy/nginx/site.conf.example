@@ -25,8 +25,9 @@ map $host $site_noindex {
         scanner.example.com     "noindex, nofollow, noarchive";
 }
 
-# Rate limits per client address. "/" also slows password guessing (every page asks for the login).
+# Rate limits per client address.
 limit_req_zone $binary_remote_addr zone=nse_page:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=nse_auth:10m rate=5r/s;
 limit_req_zone $binary_remote_addr zone=nse_scan:10m rate=1r/s;
 
 server {
@@ -49,10 +50,9 @@ server {
         # below count each visitor on their own. Remove this line if the site is not behind Cloudflare.
         include /etc/nginx/cloudflare-real-ip.conf;
 
-        # The login: HTTP Basic auth over HTTPS, set once for the whole server. Create the file
-        # with: sudo htpasswd -B -c /etc/nginx/.htpasswd-nse <user>   (see deploy/README.md).
-        auth_basic           "NSE screener";
-        auth_basic_user_file /etc/nginx/.htpasswd-nse;
+        # Phase 3 cutover: HTTP Basic auth removed after personal scans moved to owner account
+        # and Google OAuth 2.0 + API gating were enabled. Guests can browse public pages and run
+        # scans; saving scans and /api/backtests* require a valid Google session cookie (401).
 
         # A request over a rate limit gets 429 (nginx's default is 503, which looks like an outage).
         limit_req_status 429;
@@ -63,9 +63,7 @@ server {
         # Add only after HTTPS works on every device you use (browsers remember it for a year):
         # add_header Strict-Transport-Security "max-age=31536000" always;
 
-        # The only place without the login.
         location = /robots.txt {
-                auth_basic off;
                 default_type text/plain;
                 return 200 "User-agent: *\nDisallow: /\n";
         }
@@ -82,9 +80,21 @@ server {
                 proxy_read_timeout 150;
         }
 
+        # OAuth endpoints: rate limited per visitor address.
+        location /api/auth/ {
+                limit_req zone=nse_auth burst=10 nodelay;
+                proxy_pass http://127.0.0.1:8000;
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_read_timeout 150;
+        }
+
         # The calls that can run for minutes of CPU: one per second per address (burst 10).
         # A regex location wins over the prefix location above, so it repeats the proxy lines.
-        location ~ ^/api/(scan|explain)(/|$) {
+        location ~ ^/api/(scan|explain|history)(/|$) {
                 limit_req zone=nse_scan burst=10 nodelay;
                 proxy_pass http://127.0.0.1:8000;
                 proxy_http_version 1.1;

@@ -13,8 +13,11 @@ import {
   Upload,
   UserCircle2,
 } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { apiPost } from '@/api/client'
+import { useAuthMe } from '@/api/hooks'
 import { ImportDialog } from '@/components/scans/ImportDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -46,7 +49,7 @@ export interface HeaderUser {
 }
 
 interface Props {
-  /** Signed-in user profile (always null until Google OAuth lands in Phase 3). */
+  /** Optional override (primarily for tests); otherwise loaded from `GET /api/auth/me`. */
   user?: HeaderUser | null
 }
 
@@ -92,12 +95,33 @@ function BrandMark() {
 }
 
 /** Sticky top navigation bar with desktop dropdowns and a mobile sheet menu. */
-export function Header({ user = null }: Props) {
+export function Header({ user: userProp }: Props) {
   const { pathname } = useLocation()
+  const queryClient = useQueryClient()
+  const auth = useAuthMe()
+  const user: HeaderUser | null =
+    userProp !== undefined
+      ? userProp
+      : auth.data
+        ? {
+            name: auth.data.name,
+            email: auth.data.email,
+            avatarUrl: auth.data.avatar_url ?? null,
+          }
+        : null
   const [importOpen, setImportOpen] = useState(false)
   const [signInOpen, setSignInOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [chartsOpen, setChartsOpen] = useState(false)
+
+  async function signOut() {
+    try {
+      await apiPost('/api/auth/logout', {})
+    } finally {
+      queryClient.setQueryData(['auth-me'], null)
+      await queryClient.invalidateQueries({ queryKey: ['backtests'] })
+    }
+  }
 
   const isScreener = pathname.startsWith('/scan/')
   const isCharts = pathname.startsWith('/stock/') || pathname === '/watchlist'
@@ -392,6 +416,14 @@ export function Header({ user = null }: Props) {
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link to="/backtests">Backtester</Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void signOut()
+                    }}
+                  >
+                    Sign out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

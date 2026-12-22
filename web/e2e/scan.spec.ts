@@ -40,6 +40,8 @@ async function serveApi(
       const key = `${request.method()} ${url.pathname}${url.search}`
       const json = (name: string) => route.fulfill({ json: fixture(name) })
       switch (key) {
+        case 'GET /api/auth/me':
+          return route.fulfill({ status: 401, json: { detail: 'Sign in with Google to continue.' } })
         case 'GET /api/health':
           return json('health')
         case 'GET /api/meta':

@@ -1,12 +1,15 @@
 import { Download, Upload } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useHealth, useScans } from '@/api/hooks'
+import { apiPost } from '@/api/client'
+import { useAuthMe, useHealth, useScans } from '@/api/hooks'
+import type { UserScanImportResponse } from '@/api/types'
 import { ApiError } from '@/api/errors'
 import { ImportDialog } from '@/components/scans/ImportDialog'
 import { NewScanButton } from '@/components/scans/NewScanButton'
 import { ScanList } from '@/components/scans/ScanList'
 import type { CardScan } from '@/components/scans/types'
 import { Button } from '@/components/ui/button'
+import { useMessages } from '@/hooks/useMessages'
 import { downloadText } from '@/lib/download'
 import { parseTree } from '@/model/tree'
 import { useMyScans } from '@/store/myScans'
@@ -29,8 +32,38 @@ function SkeletonCards() {
 export default function Dashboard() {
   const library = useScans()
   const health = useHealth()
+  const auth = useAuthMe()
+  const messages = useMessages()
   const { scans: mine, problem, exportAll } = useMyScans()
   const [importing, setImporting] = useState(false)
+  const [migrating, setMigrating] = useState(false)
+
+  async function migrateLocalScans() {
+    setMigrating(true)
+    try {
+      const payload = {
+        scans: mine.map((s) => ({
+          source_key: s.id,
+          name: s.name,
+          description: s.description,
+          condition: s.condition,
+          series_default: 'EQ',
+        })),
+      }
+      const res = await apiPost<UserScanImportResponse>('/api/scans/import', payload)
+      messages.push(
+        'success',
+        `Saved ${String(res.imported)} scan${res.imported === 1 ? '' : 's'} to your account (${String(res.skipped)} already saved).`,
+      )
+    } catch (error) {
+      messages.push(
+        'error',
+        error instanceof ApiError ? error.detail : 'Could not import browser scans.',
+      )
+    } finally {
+      setMigrating(false)
+    }
+  }
 
   const { cards, skipped } = useMemo(() => {
     const out: CardScan[] = []
@@ -93,6 +126,19 @@ export default function Dashboard() {
           <Download aria-hidden="true" />
           Download all (backup)
         </Button>
+        {auth.data != null && mine.length > 0 && (
+          <Button
+            variant="secondary"
+            disabled={migrating}
+            onClick={() => {
+              void migrateLocalScans()
+            }}
+          >
+            {migrating
+              ? 'Saving…'
+              : `Save browser scans (${String(mine.length)})`}
+          </Button>
+        )}
       </div>
       {problem !== null && (
         <p

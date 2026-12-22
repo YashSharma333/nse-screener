@@ -116,6 +116,22 @@ export default function Backtest() {
     )
   }
   if (run.isError) {
+    const unauthorized = run.error instanceof ApiError && run.error.status === 401
+    if (unauthorized) {
+      return (
+        <div className="grid gap-3">
+          <h1 className="text-xl font-semibold">Backtest</h1>
+          <div role="alert" className="grid justify-items-start gap-2 rounded-lg border p-4 text-sm">
+            <p>Sign in with Google to view backtests.</p>
+            <Button asChild size="sm">
+              <a href={`/api/auth/google?next=${encodeURIComponent(`/backtests/${id}`)}`}>
+                Sign in with Google
+              </a>
+            </Button>
+          </div>
+        </div>
+      )
+    }
     const unknown = run.error instanceof ApiError && run.error.status === 404
     if (unknown) {
       return (

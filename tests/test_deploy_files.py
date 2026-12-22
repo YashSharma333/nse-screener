@@ -172,27 +172,22 @@ def test_nginx_reader_finds_nested_locations() -> None:
     assert [b.name for b in _locations(root.children[0])] == names
 
 
-def test_every_serving_server_block_has_a_login() -> None:
+def test_every_serving_server_block_removed_basic_auth_for_phase_3() -> None:
     serving = [s for s in _servers() if any(b.has("proxy_pass") or b.has("root") for b in s.walk())]
     assert serving, "the example has no server block that serves anything"
     for server in serving:
-        assert server.has("auth_basic"), "auth_basic must be set at server level"
-        assert server.value("auth_basic") != "off"
-        assert server.has("auth_basic_user_file")
-        assert server.value("auth_basic_user_file") == "/etc/nginx/.htpasswd-nse"
+        assert not server.has("auth_basic"), "Phase 3 cutover removes nginx auth_basic"
+        assert not server.has("auth_basic_user_file"), "Phase 3 removes auth_basic_user_file"
 
 
-def test_only_robots_txt_is_open() -> None:
-    for server in _servers():
-        if any(b.has("proxy_pass") or b.has("root") for b in server.walk()):
-            assert server.value("auth_basic") != "off", "the login must not be off server-wide"
-    for _, loc in _all_locations():
-        off = loc.value("auth_basic") == "off"
-        if loc.name == "location = /robots.txt":
-            assert off, "robots.txt must be reachable without a login"
-        else:
-            assert not off, f"{loc.name} must not turn the login off"
-    assert "location = /robots.txt" in [loc.name for _, loc in _all_locations()]
+def test_auth_and_scan_routes_are_rate_limited() -> None:
+    locs = {loc.name: loc for _, loc in _all_locations()}
+    assert "location /api/auth/" in locs
+    assert locs["location /api/auth/"].has("limit_req")
+    scan_loc = next(loc for name, loc in locs.items() if name.startswith("location ~ ^/api/"))
+    assert "history" in scan_loc.name
+    assert scan_loc.has("limit_req")
+    assert "location = /robots.txt" in locs
 
 
 def test_nginx_example_has_no_password_or_hash() -> None:

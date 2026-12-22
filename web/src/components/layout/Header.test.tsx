@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -10,6 +11,7 @@ const health = vi.hoisted(() => ({
 }))
 vi.mock('@/api/hooks', () => ({
   useHealth: () => ({ data: health.data, isError: health.isError }),
+  useAuthMe: () => ({ data: null, isPending: false, isError: false }),
 }))
 
 function Where() {
@@ -19,12 +21,14 @@ function Where() {
 
 function renderHeader(path = '/', user?: HeaderUser | null) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Header user={user} />
-      <Routes>
-        <Route path="*" element={<Where />} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <Header user={user} />
+        <Routes>
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 
@@ -120,13 +124,17 @@ describe('top navigation', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/stock/INFY')
   })
 
-  it('opens Sign in with Google stub dialog when logged out', async () => {
+  it('opens Sign in with Google dialog pointing to /api/auth/google when logged out', async () => {
     health.data = { ok: true, stale: false, data_date: '2026-12-08' }
     const user = userEvent.setup()
     renderHeader()
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(screen.getByRole('dialog', { name: 'Sign in with Google' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Got it' }))
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      '/api/auth/google?next=%2Fdashboard',
+    )
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog', { name: 'Sign in with Google' })).not.toBeInTheDocument()
   })
 
