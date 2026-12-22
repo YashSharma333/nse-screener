@@ -220,3 +220,32 @@ def test_013_drops_dead_columns_and_symbol_indexes_and_the_downgrade_restores_th
     with engine.connect() as conn:  # every stored event was material, so it comes back so
         assert conn.execute(text("SELECT ratio_kind FROM adj_factors")).scalar() == "material"
     command.upgrade(cfg, "e1f2a3b4c5d6")  # upgrade -> downgrade -> upgrade works
+
+
+def test_015_creates_backtest_jobs_and_downgrade_drops_it(tmp_path):
+    cfg, url = _alembic_config(tmp_path, "test_015.db")
+    command.upgrade(cfg, "a1b2c3d4e5f6")  # 014
+    engine = create_engine(url)
+    assert "backtest_jobs" not in inspect(engine).get_table_names()
+
+    command.upgrade(cfg, "b2c3d4e5f6a7")  # 015
+    assert "backtest_jobs" in inspect(engine).get_table_names()
+    cols = {c["name"] for c in inspect(engine).get_columns("backtest_jobs")}
+    assert {
+        "id",
+        "user_id",
+        "name",
+        "strategy_json",
+        "params_json",
+        "status",
+        "run_id",
+        "error_message",
+        "created_at",
+        "started_at",
+        "finished_at",
+    } <= cols
+
+    command.downgrade(cfg, "a1b2c3d4e5f6")
+    assert "backtest_jobs" not in inspect(engine).get_table_names()
+    command.upgrade(cfg, "b2c3d4e5f6a7")
+    assert "backtest_jobs" in inspect(engine).get_table_names()

@@ -279,3 +279,26 @@ class UserWatchlist(Base):
     created_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
 
     __table_args__ = (UniqueConstraint("user_id", "symbol", name="uq_user_watchlists_user_symbol"),)
+
+
+class BacktestJob(Base):
+    """Queued backtest job submitted by a signed-in user (Phase 7B, accessed via nse_web)."""
+
+    __tablename__ = "backtest_jobs"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    user_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(200), nullable=False)
+    strategy_json = Column(Text, nullable=False)
+    params_json = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="queued", server_default=text("'queued'"))
+    run_id = Column(String(12), nullable=True)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
