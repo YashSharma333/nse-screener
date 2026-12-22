@@ -6,6 +6,8 @@ import { NoteEditor } from './NoteEditor'
 import { PassBadge } from './PassBadge'
 import { RuleLine } from './RuleLine'
 import { RuleRow } from './RuleRow'
+import { WordButton } from './WordButton'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -26,20 +28,20 @@ import {
   replaceAt,
   setEnabled,
   setGroupMode,
+  setGroupNegate,
   setNote,
 } from '@/model/edit'
-import { MODE_LABELS } from '@/model/groupModes'
+import { DISPLAY_GROUP_MODES, MODE_LABELS, normalizeGroupMode } from '@/model/groupModes'
 import { childPath, effectiveOnMap, getAt, parsePath, type Path } from '@/model/paths'
-import {
-  countParts,
-  GROUP_MODES,
-  MAX_PARTS,
-  type GroupMode,
-  type GroupNode,
-  type Node,
-} from '@/model/tree'
+import { countParts, MAX_PARTS, type GroupMode, type GroupNode, type Node } from '@/model/tree'
 
 export { MODE_LABELS }
+
+export interface SeriesControl {
+  available: string[]
+  selected: string[]
+  onToggle: (series: string) => void
+}
 
 export interface GroupViewProps {
   tree: Node
@@ -49,6 +51,8 @@ export interface GroupViewProps {
   /** `part_counts` of the last run; undefined before the first run. */
   partCounts: Record<string, Record<string, number>> | undefined
   selectedSeries: string[]
+  /** Optional segment picker rendered inside the root group header (`in [EQ] segment:`). */
+  seriesControl?: SeriesControl
   /** The tree was edited after the run the counts belong to. */
   outdated: boolean
   /** Messages from the live check per rule path: the rule is outlined and the text shows under it. */
@@ -61,17 +65,14 @@ export interface GroupViewProps {
 
 interface Ctx extends Omit<GroupViewProps, 'tree' | 'onChange' | 'rootErrors'> {
   root: Node
-  /** Applies a changed tree: refuses more than 300 parts (with a message), otherwise calls onChange. */
   apply: (next: Node, adding?: boolean) => void
   say: (text: string | null) => void
-  /** Reads the clipboard and inserts the rule at the end of the group at this path. */
   paste: (path: Path) => void
   pasting: boolean
   on: ReadonlyMap<Path, boolean>
   titles: ReadonlyMap<Path, string>
 }
 
-/** "Group 1", "Group 1.1": numbers follow the group nodes in tree order; a label replaces the number. */
 function groupTitles(root: Node): Map<Path, string> {
   const titles = new Map<Path, string>()
   const stack: Array<{ path: Path; node: Node; number: string }> = [
@@ -96,6 +97,42 @@ function groupTitles(root: Node): Map<Path, string> {
     for (let i = found.length - 1; i >= 0; i--) stack.push(found[i] as (typeof stack)[number])
   }
   return titles
+}
+
+function SegmentSelector({ control }: { control: SeriesControl }) {
+  const list = control.available.length > 0 ? control.available : control.selected
+  const label = control.selected.length > 0 ? control.selected.join(', ') : 'Select segment'
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <WordButton aria-label={`Segment filter: ${label}`}>{label}</WordButton>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-40 p-1.5">
+        <div role="group" aria-label="Series" className="grid gap-0.5">
+          {list.map((s) => {
+            const on = control.selected.includes(s)
+            return (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  control.onToggle(s)
+                }}
+                className={cn(
+                  'flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
+                  on && 'bg-muted font-medium',
+                )}
+              >
+                <span>{s}</span>
+                {on && <span aria-hidden="true">✓</span>}
+              </button>
+            )
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 function RowButtons({ ctx, path, name }: { ctx: Ctx; path: Path; name: string }) {
@@ -230,16 +267,20 @@ const GroupItem = memo(function GroupItem({
   const title = ctx.titles.get(path) ?? 'Group'
   const own = node.enabled !== false
   const effective = ctx.on.get(path) ?? own
+  const isRoot = path === ''
+  const polarity = node.negate === true ? 'fails' : 'passes'
+  const displayMode = normalizeGroupMode(node.mode)
+
   return (
     <section
       aria-label={title}
       className={cn(
-        'grid gap-1 rounded-md border p-2',
-        path === '' ? 'border-transparent p-0' : 'bg-muted/20',
+        'grid gap-1.5 rounded-md border p-2',
+        isRoot ? 'border-transparent p-0' : 'bg-muted/20',
       )}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {path !== '' && (
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+        {!isRoot && (
           <Switch
             size="sm"
             checked={own}
@@ -249,32 +290,73 @@ const GroupItem = memo(function GroupItem({
             }}
           />
         )}
-        <h2
-          className={cn(
-            'text-sm font-medium',
-            !effective && 'text-muted-foreground line-through opacity-60',
-          )}
-        >
-          {title}
-        </h2>
-        {!effective && <span className="text-sm text-muted-foreground">(off)</span>}
+        {isRoot ? (
+          <>
+            <h2 className="sr-only">{title}</h2>
+            <span className="font-medium">Stock</span>
+          </>
+        ) : (
+          <h2
+            className={cn(
+              'text-sm font-medium',
+              !effective && 'text-muted-foreground line-through opacity-60',
+            )}
+          >
+            {title}
+          </h2>
+        )}
+        {!effective && <span className="text-muted-foreground">(off)</span>}
+
+        {/* Dropdown 1: passes | fails */}
         <Select
-          value={node.mode}
+          value={polarity}
+          onValueChange={(value) => {
+            ctx.apply(setGroupNegate(ctx.root, path, value === 'fails'))
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={`${title} polarity`} className="w-auto min-w-20">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="passes">passes</SelectItem>
+            <SelectItem value="fails">fails</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Dropdown 2: all | any 1 | any 2 | any 3 | any 4 | any 5 */}
+        <Select
+          value={displayMode}
           onValueChange={(mode) => {
             ctx.apply(setGroupMode(ctx.root, path, mode as GroupMode))
           }}
         >
-          <SelectTrigger size="sm" aria-label={`${title} mode`} className="w-auto min-w-44">
+          <SelectTrigger size="sm" aria-label={`${title} mode`} className="w-auto min-w-20">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {GROUP_MODES.map((m) => (
+            {DISPLAY_GROUP_MODES.map((m) => (
               <SelectItem key={m} value={m}>
                 {MODE_LABELS[m]}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+
+        {isRoot ? (
+          <>
+            <span>of the below filters</span>
+            {ctx.seriesControl !== undefined && (
+              <>
+                <span>in</span>
+                <SegmentSelector control={ctx.seriesControl} />
+                <span>segment:</span>
+              </>
+            )}
+          </>
+        ) : (
+          <span>of:</span>
+        )}
+
         <PassBadge
           counts={ctx.partCounts?.[path]}
           series={ctx.selectedSeries}
@@ -294,7 +376,7 @@ const GroupItem = memo(function GroupItem({
       {node.note !== undefined && node.note !== '' && (
         <p className="text-xs italic text-muted-foreground">Note: {node.note}</p>
       )}
-      <div className={cn('grid gap-1', path !== '' && 'pl-3')}>
+      <div className={cn('grid gap-1', !isRoot && 'pl-3')}>
         {node.children.map((child, i) => (
           <Part key={childPath(path, i)} ctx={ctx} path={childPath(path, i)} node={child} />
         ))}
@@ -335,20 +417,20 @@ function Part({ ctx, path, node }: { ctx: Ctx; path: Path; node: Node }) {
   return null
 }
 
-/** Keeps the first value while later ones are equal in content, so equal props do not look new. */
 function useSameContent<T>(value: T): T {
   const [kept, setKept] = useState(value)
   if (kept !== value && JSON.stringify(kept) !== JSON.stringify(value)) setKept(value)
   return kept
 }
 
-/** The condition tree as numbered groups and rules, each with an on/off switch and a pass badge. */
+/** The condition tree as nested groups and rules with 2-part headers and root segment filter. */
 export function GroupView({
   tree,
   onChange,
   rootErrors,
   errorsByPath,
   selectedSeries,
+  seriesControl,
   lines,
   partCounts,
   outdated,
@@ -358,8 +440,6 @@ export function GroupView({
   const titles = useMemo(() => groupTitles(tree), [tree])
   const [notice, setNotice] = useState<string | null>(null)
   const [pasting, setPasting] = useState(false)
-  // The page re-renders for unrelated reasons (results search, filters) and hands over new but equal
-  // objects and functions; the rows only re-render when something they show really changed.
   const stableErrors = useSameContent(errorsByPath)
   const stableSeries = useSameContent(selectedSeries)
   const latest = useRef({ tree, onChange })
@@ -390,14 +470,13 @@ export function GroupView({
     },
     [tree],
   )
-  // The clipboard is read asynchronously: paste onto the tree as it is then, not as it was at the click.
   const paste = useCallback((path: Path) => {
-    if (busy.current) return // a second click in the same tick, before the button is disabled
+    if (busy.current) return
     busy.current = true
     setPasting(true)
     void pasteNode().then((result) => {
       busy.current = false
-      if (!mounted.current) return // the page moved on (another scan): nothing may be written
+      if (!mounted.current) return
       setPasting(false)
       if (!result.ok) {
         setNotice(result.message)
@@ -426,6 +505,7 @@ export function GroupView({
       edit,
       errorsByPath: stableErrors,
       selectedSeries: stableSeries,
+      seriesControl,
       root: tree,
       on,
       titles,
@@ -441,6 +521,7 @@ export function GroupView({
       edit,
       stableErrors,
       stableSeries,
+      seriesControl,
       tree,
       on,
       titles,

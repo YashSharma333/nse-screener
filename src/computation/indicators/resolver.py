@@ -48,7 +48,21 @@ REGISTRY: dict[str, Callable[..., pd.Series]] = {
 # window_stat has its own days_ago; the resolver's days_ago means the same for every indicator.
 _HIDDEN = {"df", "days_ago"}
 
-# Allowed values for parameters that are a fixed list (the rest are free numbers or columns).
+# Short display names for the API catalog (no formula or source explanation prose).
+_FULL_NAMES: dict[str, str] = {
+    "sma": "Simple Moving Average",
+    "ema": "Exponential Moving Average",
+    "wma": "Weighted Moving Average",
+    "rsi": "Relative Strength Index",
+    "macd": "Moving Average Convergence Divergence",
+    "bollinger_bands": "Bollinger Bands",
+    "atr": "Average True Range",
+    "true_range": "True Range",
+    "volatility": "Volatility",
+    "percent_change": "%Change",
+    "window": "Window",
+    "value": "Value",
+}
 _CHOICES = {
     "stat": price_helpers.STATS,
 }
@@ -146,6 +160,6 @@ def _describe(name: str) -> dict[str, Any]:
         if param_name in _CHOICES:
             item["choices"] = list(_CHOICES[param_name])
         parameters.append(item)
-    summary = (inspect.getdoc(REGISTRY[name]) or "").split("\n")[0]
+    summary = _FULL_NAMES.get(name) or (inspect.getdoc(REGISTRY[name]) or "").split("\n")[0]
     outputs = list(calculator.OUTPUT_CHOICES.get(name, ()))
     return {"name": name, "summary": summary, "parameters": parameters, "outputs": outputs}

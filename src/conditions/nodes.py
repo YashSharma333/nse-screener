@@ -33,12 +33,14 @@ from pydantic import (
 from config import settings
 from src.computation.indicators.resolver import REGISTRY, ind, indicator_parameters
 
-FIELD_NAMES = ("open", "high", "low", "close", "volume", "market_cap")
+FIELD_NAMES = ("open", "high", "low", "close", "volume", "market_cap", "rs_rating")
 INDEX_FIELD_NAMES = ("open", "high", "low", "close")
 MATH_OPS = ("+", "-", "*", "/")
 FUNCTION_NAMES = ("abs", "sqrt", "log", "log10", "floor", "ceil", "round", "square")
 COMPARE_OPS = (">", ">=", "<", "<=", "=", "!=", "crossed_above", "crossed_below")
-GROUP_MODES = ("all", "any", "any_1", "any_2")  # every / at least 1 / exactly 1 / at least 2
+# every / at least 1..5 / legacy alias "any" (at least 1)
+GROUP_MODES = ("all", "any_1", "any_2", "any_3", "any_4", "any_5", "any")
+_MIN_CHILDREN_BY_MODE = {"any_2": 2, "any_3": 3, "any_4": 4, "any_5": 5}
 WINDOW_STATS = ("max", "min", "sum", "count", "mean")
 
 # window and value are the window and field parts; the rest are indicators a user can pick
@@ -177,7 +179,7 @@ class _Switchable(_Part):
     @model_serializer(mode="wrap")
     def _drop_unset_extras(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = handler(self)
-        for key in ("enabled", "note", "label"):
+        for key in ("enabled", "note", "label", "negate"):
             if key in data and data[key] is None:
                 del data[key]
         return data
@@ -202,22 +204,27 @@ class CompareNode(_Switchable):
 
 
 class GroupNode(_Switchable):
-    """True/false parts combined: all, any (at least 1), any_1 (exactly 1), any_2 (at least 2)."""
+    """True/false parts combined: all, any_1..any_5 (at least k), or legacy any (at least 1)."""
 
     kind: ClassVar[str] = TRUE_FALSE
     type: Literal["group"]
-    mode: Literal["all", "any", "any_1", "any_2"]
+    mode: Literal["all", "any_1", "any_2", "any_3", "any_4", "any_5", "any"]
     children: list[Node] = Field(min_length=1)
     enabled: bool | None = None  # False = switched off (None = on)
     label: str | None = Field(default=None, max_length=settings.CONDITION_TEXT_MAX)
     note: str | None = Field(default=None, max_length=settings.CONDITION_TEXT_MAX)
+    negate: bool | None = None  # True = "fails" (None/False = "passes")
 
     @model_validator(mode="after")
     def _children_are_true_false(self) -> GroupNode:
         for child in self.children:
             _need(child, TRUE_FALSE, "group children must be true/false parts")
-        if self.mode == "any_2" and len(self.children) < 2:
-            raise ValueError("mode 'any_2' (at least two true) needs at least 2 children")
+        min_needed = _MIN_CHILDREN_BY_MODE.get(self.mode)
+        if min_needed is not None and len(self.children) < min_needed:
+            raise ValueError(
+                f"mode {self.mode!r} (at least {min_needed} true) "
+                f"needs at least {min_needed} children"
+            )
         return self
 
 

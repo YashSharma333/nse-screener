@@ -80,15 +80,15 @@ def _prune_inside(node: Node, path: str) -> Node:
 def _rebuild(group: GroupNode, children: list[Node], path: str) -> GroupNode:
     """The same group with fewer children, checked by the group's own rules."""
     try:
-        return GroupNode.model_validate(
-            {
-                "type": "group",
-                "mode": group.mode,
-                "children": children,
-                "label": group.label,
-                "note": group.note,
-            }
-        )
+        data = {
+            "type": "group",
+            "mode": group.mode,
+            "children": children,
+            "label": group.label,
+            "note": group.note,
+            "negate": group.negate,
+        }
+        return GroupNode.model_validate(data)
     except ValidationError as error:
         message = error.errors()[0]["msg"].removeprefix("Value error, ")
         raise ConditionError(f"Group {path}: {message}") from error

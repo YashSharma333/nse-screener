@@ -248,7 +248,7 @@ def test_every_catalog_entry_is_valid(
     for op in catalog["compare_ops"]:
         compare(close, op)
     for mode in catalog["group_modes"]:
-        children = [_compare(1), _compare(2)]
+        children = [_compare(i) for i in range(1, 6)]
         parse_condition({"type": "group", "mode": mode, "children": children})
 
 

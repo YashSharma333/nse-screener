@@ -8,6 +8,7 @@ import {
   describeOperand,
   editableParams,
   hasSource,
+  indicatorLabel,
   paramChoices,
   renameIndicator,
   wordLabel,
@@ -19,34 +20,41 @@ export interface IndicatorParamsProps {
   node: IndicatorNode
   onChange: (node: IndicatorNode) => void
   side: string
+  /** Optional custom renderer for a non-field source expression. */
+  renderSource?: (node: IndicatorNode['source']) => ReactNode
 }
 
-/** An indicator as words: its name (a menu), its source, its numbers and choices, written like a call: "Daily SMA(Close, 50)". */
-export function IndicatorParams({ catalog, node, onChange, side }: IndicatorParamsProps) {
-  const label = node.name.toUpperCase()
+/** An indicator call with snug spacing around parentheses and commas: "Daily SMA(Volume, 20)". */
+export function IndicatorParams({
+  catalog,
+  node,
+  onChange,
+  side,
+  renderSource,
+}: IndicatorParamsProps) {
+  const label = indicatorLabel(node.name)
   const setParam = (name: string, value: number | string) => {
     onChange({ ...node, params: { ...node.params, [name]: value } })
   }
-  // no source on the node means the engine default, which the catalog states
   const source =
     node.source === undefined
       ? defaultSourceName(catalog, node.name)
       : node.source.type === 'field'
         ? node.source.name
         : null
-  // a value the editors cannot take (null, text where a number belongs) stays visible, read-only
   const odd = (name: string, raw: unknown) => (
-    <span className="min-w-0 whitespace-normal break-words px-1.5 text-sm">
+    <span className="min-w-0 whitespace-normal break-words px-0.5 text-sm">
       {name}: {typeof raw === 'string' || typeof raw === 'number' ? String(raw) : 'not set'}
     </span>
   )
-  // everything inside the brackets, in order; brackets and commas are plain text, not buttons
   const inside: { key: string; el: ReactNode }[] = []
   if (hasSource(node.name, catalog) && source === null && node.source !== undefined) {
     inside.push({
       key: 'source',
-      el: (
-        <span className="min-w-0 whitespace-normal break-words px-1.5 text-sm">
+      el: renderSource ? (
+        renderSource(node.source)
+      ) : (
+        <span className="min-w-0 whitespace-normal break-words px-0.5 text-sm">
           {describeOperand(node.source, catalog)}
         </span>
       ),
@@ -62,7 +70,6 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
           text={wordLabel(source)}
           options={catalog.fields.map((f) => ({ value: f, label: wordLabel(f) }))}
           onSelect={(name) => {
-            // keep days_ago when the source is already a price
             const keep = node.source?.type === 'field' ? node.source : { type: 'field' as const }
             onChange({ ...node, source: { ...keep, name: name as FieldName } })
           }}
@@ -109,40 +116,33 @@ export function IndicatorParams({ catalog, node, onChange, side }: IndicatorPara
     inside.push({ key: p.name, el })
   }
   return (
-    <>
-      {/* the call wraps only between units: [NAME(] [item,] [item,] [item)]; each unit never breaks inside itself */}
-      <span
-        data-testid="indicator-call"
-        className="inline-flex max-w-full flex-wrap items-center gap-x-0.5"
-      >
-        <span data-testid="call-unit" className="inline-flex items-center whitespace-nowrap">
-          {/* the day word is part of the first unit, so it can never sit alone on a line */}
-          <DayEditor node={node} side={side} onChange={onChange} />{' '}
-          <WordMenu
-            label={`${side} indicator`}
-            value={node.name}
-            text={label}
-            options={catalog.indicators.map((i) => ({
-              value: i.name,
-              label: i.name.toUpperCase(),
-            }))}
-            onSelect={(name) => {
-              onChange(renameIndicator(node, name, catalog))
-            }}
-          />
-          {inside.length > 0 && <span>(</span>}
-        </span>
-        {inside.map((item, i) => (
-          <span
-            key={item.key}
-            data-testid="call-unit"
-            className="inline-flex items-center whitespace-nowrap"
-          >
-            {item.el}
-            {i < inside.length - 1 ? <span className="mr-1">, </span> : <span>)</span>}
-          </span>
-        ))}
+    <span data-testid="indicator-call" className="inline-flex max-w-full flex-wrap items-center">
+      <span data-testid="call-unit" className="inline-flex items-center whitespace-nowrap">
+        <DayEditor node={node} side={side} onChange={onChange} />{' '}
+        <WordMenu
+          label={`${side} indicator`}
+          value={node.name}
+          text={label}
+          options={catalog.indicators.map((i) => ({
+            value: i.name,
+            label: indicatorLabel(i.name),
+          }))}
+          onSelect={(name) => {
+            onChange(renameIndicator(node, name, catalog))
+          }}
+        />
+        {inside.length > 0 && <span aria-hidden="true">(</span>}
       </span>
-    </>
+      {inside.map((item, i) => (
+        <span
+          key={item.key}
+          data-testid="call-unit"
+          className="inline-flex items-center whitespace-nowrap"
+        >
+          {item.el}
+          {i < inside.length - 1 ? <span aria-hidden="true">, </span> : <span aria-hidden="true">)</span>}
+        </span>
+      ))}
+    </span>
   )
 }

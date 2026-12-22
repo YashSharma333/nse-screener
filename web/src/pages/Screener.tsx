@@ -13,7 +13,7 @@ import { StockDrawer } from '@/components/stock/StockDrawer'
 import type { SavedChoice } from '@/components/rules/AddMenu'
 import { GroupView } from '@/components/rules/GroupView'
 import { JsonEditor } from '@/components/rules/JsonEditor'
-import { UniverseFilters, type SeriesChip } from '@/components/rules/UniverseFilters'
+import { UniverseFilters } from '@/components/rules/UniverseFilters'
 import { LeaveGuard } from '@/components/LeaveGuard'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -339,9 +339,9 @@ function Workspace({
     [result, series, url.minCap],
   )
 
-  const chips: SeriesChip[] = useMemo(() => {
-    if (result) return seriesCounts(result.rows, result.series_stocks)
-    return (apiMeta.data?.series ?? []).map((s) => ({ series: s.code }))
+  const availableSeries = useMemo(() => {
+    if (result) return seriesCounts(result.rows, result.series_stocks).map((c) => c.series)
+    return (apiMeta.data?.series ?? []).map((s) => s.code)
   }, [result, apiMeta.data])
 
   const explanation = useMemo(() => {
@@ -497,17 +497,15 @@ function Workspace({
         lines={texts}
         partCounts={result?.part_counts}
         selectedSeries={series}
+        seriesControl={{
+          available: availableSeries,
+          selected: series,
+          onToggle: toggleSeries,
+        }}
         outdated={outdated}
       />
 
-      <UniverseFilters
-        chips={chips}
-        selected={series}
-        onToggleSeries={toggleSeries}
-        minCapText={capText}
-        onMinCapChange={changeCap}
-        minCapError={capError}
-      />
+      <UniverseFilters minCapText={capText} onMinCapChange={changeCap} minCapError={capError} />
 
       <RunBar
         phase={state.phase}

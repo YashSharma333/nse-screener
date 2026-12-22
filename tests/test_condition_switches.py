@@ -182,8 +182,8 @@ def test_describe_label_and_off() -> None:
 
     assert describe_line(group) == "Trend: all of 2 parts"
     assert describe_line(off) == "close > 1 (off)"
-    assert describe(plain) == "any of 1 parts"
-    assert describe_line(plain) == "any of 1 parts"
+    assert describe(plain) == "any 1 of 1 parts"
+    assert describe_line(plain) == "any 1 of 1 parts"
 
 
 DAY = date(2025, 1, 3)

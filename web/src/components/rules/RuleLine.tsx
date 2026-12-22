@@ -1,12 +1,14 @@
+import { FuncEditor, MathEditor, OperationMenu } from './ExpressionEditor'
 import { FieldMenu } from './FieldMenu'
 import { IndicatorParams } from './IndicatorParams'
 import { NumberEditor } from './NumberEditor'
 import { OperatorMenu } from './OperatorMenu'
 import { SourceSwitch } from './SourceSwitch'
+import { WindowEditor } from './WindowEditor'
 import type { CatalogResponse } from '@/api/types'
 import { describeOperand } from '@/model/catalog'
 import type { Path } from '@/model/paths'
-import type { CompareNode, Node } from '@/model/tree'
+import type { CompareNode, CompareOp, MathOp, Node } from '@/model/tree'
 
 export interface RuleLineProps {
   catalog: CatalogResponse
@@ -24,6 +26,10 @@ interface OperandProps {
 }
 
 function OperandBody({ catalog, node, side, onChange }: OperandProps) {
+  const renderChild = (child: Node, childSide: string, onChangeChild: (next: Node) => void) => (
+    <OperandBody catalog={catalog} node={child} side={childSide} onChange={onChangeChild} />
+  )
+
   switch (node.type) {
     case 'number':
       return (
@@ -47,38 +53,101 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
         />
       )
     case 'indicator':
-      return <IndicatorParams catalog={catalog} node={node} side={side} onChange={onChange} />
-    default:
-      // window, math and func are shown as text for now; editing them comes with the "+" picker
-      // text may wrap (and break a long word) inside its own operand group, so nothing is clipped
       return (
-        <span className="min-w-0 max-w-full whitespace-normal break-words px-1.5 text-sm">
+        <IndicatorParams
+          catalog={catalog}
+          node={node}
+          side={side}
+          onChange={onChange}
+          renderSource={(src) =>
+            src ? (
+              renderChild(src, `${side} source`, (source) => {
+                onChange({ ...node, source })
+              })
+            ) : null
+          }
+        />
+      )
+    case 'window':
+      return (
+        <WindowEditor
+          catalog={catalog}
+          node={node}
+          side={side}
+          onChange={onChange}
+          renderSource={renderChild}
+        />
+      )
+    case 'math':
+      return (
+        <MathEditor
+          catalog={catalog}
+          node={node}
+          side={side}
+          onChange={onChange}
+          renderOperand={renderChild}
+        />
+      )
+    case 'func':
+      return (
+        <FuncEditor
+          catalog={catalog}
+          node={node}
+          side={side}
+          onChange={onChange}
+          renderOperand={renderChild}
+        />
+      )
+    default:
+      return (
+        <span className="min-w-0 max-w-full whitespace-normal break-words px-1 text-sm">
           {describeOperand(node, catalog)}
         </span>
       )
   }
 }
 
-/**
- * One side of a rule as a group. Its words never break between each other (`whitespace-nowrap`), so a
- * day word stays next to its subject; only when the whole operand is wider than the screen may its
- * parts wrap onto the next line (`flex-wrap` with `max-w-full`) instead of being clipped.
- */
 function Operand(props: OperandProps) {
   return (
     <span
       data-testid="operand"
       role="group"
       aria-label={`${props.side} operand`}
-      className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-0.5 gap-y-1 whitespace-nowrap"
+      className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-0 gap-y-0.5 whitespace-nowrap"
     >
       <OperandBody {...props} />
     </span>
   )
 }
 
-/** One compare as a line of clickable words: left operand, operator, right operand (wraps at 375 px). */
+/** One compare as a compact line of clickable words with ±= operation selectors and Bracket(...) nesting. */
 export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
+  const wrapMath = (target: 'left' | 'right', op: MathOp) => {
+    const current = node[target]
+    const wrapped: Node = {
+      type: 'math',
+      op,
+      left: current,
+      right: { type: 'number', value: 1 },
+    }
+    onChange(path, { ...node, [target]: wrapped })
+  }
+
+  const wrapBracket = (target: 'left' | 'right') => {
+    const current = node[target]
+    const wrapped: Node = {
+      type: 'math',
+      op: '+',
+      left: current,
+      right: { type: 'number', value: 0 },
+    }
+    onChange(path, { ...node, [target]: wrapped })
+  }
+
+  const setCompare = (op: CompareOp) => {
+    onChange(path, { ...node, op })
+  }
+
   return (
     <span
       className="inline-flex max-w-full flex-wrap items-center gap-x-0.5 gap-y-1 max-sm:gap-x-1"
@@ -93,13 +162,18 @@ export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
           onChange(path, { ...node, left })
         }}
       />
-      <OperatorMenu
+      <OperationMenu
         catalog={catalog}
-        op={node.op}
-        onChange={(op) => {
-          onChange(path, { ...node, op })
+        label="Left operand"
+        onMath={(op) => {
+          wrapMath('left', op)
         }}
+        onWrapBracket={() => {
+          wrapBracket('left')
+        }}
+        onCompare={setCompare}
       />
+      <OperatorMenu catalog={catalog} op={node.op} onChange={setCompare} />
       <Operand
         catalog={catalog}
         node={node.right}
@@ -107,6 +181,24 @@ export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
         onChange={(right) => {
           onChange(path, { ...node, right })
         }}
+      />
+      <OperationMenu
+        catalog={catalog}
+        label="Right operand"
+        onMath={(op) => {
+          wrapMath('right', op)
+        }}
+        onWrapBracket={() => {
+          wrapBracket('right')
+        }}
+        onCompare={setCompare}
+        onRemoveRight={
+          node.right.type === 'math'
+            ? () => {
+                onChange(path, { ...node, right: node.right.type === 'math' ? node.right.left : node.right })
+              }
+            : undefined
+        }
       />
     </span>
   )

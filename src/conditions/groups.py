@@ -1,8 +1,8 @@
 """
 Group modes (CL-24C): how many of the children must be true
 ===========================================================
-``all`` = every child, ``any`` = at least 1, ``any_1`` = exactly 1, ``any_2`` = at least 2
-(owner decision 26 Nov).
+``all`` = every child, ``any_1``..``any_5`` = at least 1..5 true, ``any`` = legacy alias for
+``any_1`` (at least 1).
 
 A child can be *unknown* (not enough history yet). Unknown counts as "could be true or false".
 The group answers True or False only when that cannot change the answer, otherwise it is
@@ -22,13 +22,17 @@ def combine(mode: str, children: list[pd.Series]) -> pd.Series:
     unknown_count = sum(child.isna().to_numpy(dtype=int) for child in children)
     fewest, most = true_count, true_count + unknown_count  # the true count is somewhere between
 
-    if mode == "any_1":  # exactly one true
-        yes = (fewest == 1) & (most == 1)
-        no = (fewest > 1) | (most < 1)
-    else:  # "at least k true"
-        k = {"all": len(children), "any": 1, "any_2": 2}[mode]
-        yes = fewest >= k
-        no = most < k
+    k = {
+        "all": len(children),
+        "any": 1,
+        "any_1": 1,
+        "any_2": 2,
+        "any_3": 3,
+        "any_4": 4,
+        "any_5": 5,
+    }[mode]
+    yes = fewest >= k
+    no = most < k
 
     answer = np.full(len(yes), pd.NA, dtype=object)
     answer[yes] = True

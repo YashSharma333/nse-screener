@@ -163,7 +163,8 @@ def _compute(node: Node, data: _Data) -> pd.Series:
             return _compare(node, data)
         case GroupNode():
             children = [_value(child, data) for child in node.children]
-            return combine(node.mode, children)
+            result = combine(node.mode, children)
+            return ~result if node.negate else result
     raise ConditionError(f"unknown part {node!r}")  # unreachable: the tree was checked on load
 
 

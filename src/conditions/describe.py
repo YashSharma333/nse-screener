@@ -34,9 +34,12 @@ _COMPARE_WORDS = {
 }
 _GROUP_WORDS = {
     "all": "all of",
-    "any": "any of",
-    "any_1": "exactly one of",
-    "any_2": "at least two of",
+    "any": "any 1 of",
+    "any_1": "any 1 of",
+    "any_2": "any 2 of",
+    "any_3": "any 3 of",
+    "any_4": "any 4 of",
+    "any_5": "any 5 of",
 }
 
 
@@ -61,7 +64,8 @@ def describe(node: Node) -> str:
             op = _COMPARE_WORDS.get(node.op, node.op)
             return f"{describe(node.left)} {op} {describe(node.right)}"
         case GroupNode():
-            words = f"{_GROUP_WORDS[node.mode]} {len(node.children)} parts"
+            prefix = "fails " if node.negate else ""
+            words = f"{prefix}{_GROUP_WORDS[node.mode]} {len(node.children)} parts"
             return f"{node.label}: {words}" if node.label else words
     return str(node)
 

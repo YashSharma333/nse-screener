@@ -30,9 +30,12 @@
   ],
   "group_modes": [
     "all",
-    "any",
     "any_1",
-    "any_2"
+    "any_2",
+    "any_3",
+    "any_4",
+    "any_5",
+    "any"
   ],
   "index_fields": [
     "open",
@@ -57,7 +60,7 @@
           "type": "str"
         }
       ],
-      "summary": "Simple moving average of ``source`` over ``length`` rows."
+      "summary": "Simple Moving Average"
     },
     {
       "name": "ema",
@@ -74,7 +77,7 @@
           "type": "str"
         }
       ],
-      "summary": "Exponential moving average (span = ``length``)."
+      "summary": "Exponential Moving Average"
     },
     {
       "name": "wma",
@@ -91,7 +94,7 @@
           "type": "str"
         }
       ],
-      "summary": "Weighted moving average with linear weights (the newest row weighs most)."
+      "summary": "Weighted Moving Average"
     },
     {
       "name": "rsi",
@@ -108,7 +111,7 @@
           "type": "str"
         }
       ],
-      "summary": "Relative strength index with Wilder's smoothing."
+      "summary": "Relative Strength Index"
     },
     {
       "name": "macd",
@@ -144,7 +147,7 @@
           "type": "str"
         }
       ],
-      "summary": "MACD; ``output`` is \"line\", \"signal\" or \"histogram\"."
+      "summary": "Moving Average Convergence Divergence"
     },
     {
       "name": "bollinger_bands",
@@ -175,7 +178,7 @@
           "type": "str"
         }
       ],
-      "summary": "One Bollinger band: ``output`` is \"upper\", \"middle\" or \"lower\"."
+      "summary": "Bollinger Bands"
     },
     {
       "name": "atr",
@@ -195,13 +198,13 @@
           "type": "str"
         }
       ],
-      "summary": "Average true range, Wilder smoothing (alpha = 1/length, like RSI) so it matches charting"
+      "summary": "Average True Range"
     },
     {
       "name": "true_range",
       "outputs": [],
       "parameters": [],
-      "summary": "True range: the largest of high-low, |high-previous close|, |low-previous close|."
+      "summary": "True Range"
     },
     {
       "name": "volatility",
@@ -218,7 +221,7 @@
           "type": "str"
         }
       ],
-      "summary": "Standard deviation of the 1-day fractional change of ``source`` over ``length`` rows."
+      "summary": "Volatility"
     },
     {
       "name": "percent_change",
@@ -235,7 +238,7 @@
           "type": "str"
         }
       ],
-      "summary": "Percent change of ``source`` over ``length`` rows (10.0 means +10%)."
+      "summary": "%Change"
     }
   ],
   "math_ops": [

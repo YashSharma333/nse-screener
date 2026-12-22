@@ -18,6 +18,69 @@ function setup(node: CompareNode = emaSma) {
   return { onChange, user: userEvent.setup() }
 }
 
+describe('RuleLine (Phase 5B WindowEditor, ±= & Bracket)', () => {
+  it('edits WindowNode days_ago, stat and period length inline', async () => {
+    const winNode: CompareNode = {
+      type: 'compare',
+      op: '>',
+      left: { type: 'field', name: 'close' },
+      right: {
+        type: 'window',
+        stat: 'max',
+        length: 20,
+        source: { type: 'field', name: 'high' },
+      },
+    }
+    const { onChange, user } = setup(winNode)
+    await user.click(screen.getByRole('button', { name: /Right window length: 20/ }))
+    const input = screen.getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, '252{Enter}')
+    expect(onChange).toHaveBeenLastCalledWith('1.0', {
+      ...winNode,
+      right: {
+        type: 'window',
+        stat: 'max',
+        length: 252,
+        source: { type: 'field', name: 'high' },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /Right window stat: Max/ }))
+    await user.click(screen.getByRole('menuitemradio', { name: 'Min' }))
+    expect(onChange).toHaveBeenLastCalledWith('1.0', {
+      ...winNode,
+      right: {
+        type: 'window',
+        stat: 'min',
+        length: 20,
+        source: { type: 'field', name: 'high' },
+      },
+    })
+  })
+
+  it('wraps an operand in Bracket( ... ) via ±= operation selector and unwraps on Remove all on right', async () => {
+    const base: CompareNode = {
+      type: 'compare',
+      op: '<=',
+      left: { type: 'field', name: 'close' },
+      right: { type: 'number', value: 40 },
+    }
+    const { onChange, user } = setup(base)
+    await user.click(screen.getByRole('button', { name: 'Select an operation for Left operand' }))
+    expect(screen.getByText('Select an operation')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Arithmetic -' }))
+    expect(onChange).toHaveBeenCalledWith('1.0', {
+      ...base,
+      left: {
+        type: 'math',
+        op: '-',
+        left: { type: 'field', name: 'close' },
+        right: { type: 'number', value: 1 },
+      },
+    })
+  })
+})
+
 describe('RuleLine', () => {
   it('edits a number inside an indicator', async () => {
     const { onChange, user } = setup()
@@ -90,8 +153,7 @@ describe('RuleLine', () => {
       left: { type: 'field', name: 'volume' },
     })
     await user.click(screen.getByRole('button', { name: /Left days ago: Daily/ }))
-    await user.clear(screen.getByRole('textbox'))
-    await user.type(screen.getByRole('textbox'), '3{Enter}')
+    await user.click(screen.getByRole('button', { name: '3 days ago' }))
     expect(onChange).toHaveBeenLastCalledWith('1.0', {
       ...node,
       left: { type: 'field', name: 'close', days_ago: 3 },
@@ -179,14 +241,15 @@ describe('RuleLine', () => {
         <RuleLine catalog={catalog} path="1" node={node} onChange={onChange} />,
       )
       await user.click(screen.getByRole('button', { name: /Left days ago/ }))
-      await user.clear(screen.getByRole('textbox'))
-      await user.type(screen.getByRole('textbox'), '10{Enter}')
+      await user.click(screen.getByRole('button', { name: 'n days ago…' }))
+      const custom = screen.getByLabelText('Number of trading days ago')
+      await user.clear(custom)
+      await user.type(custom, '10{Enter}')
       const set = onChange.mock.lastCall?.[1] as CompareNode
       rerender(<RuleLine catalog={catalog} path="1" node={set} onChange={onChange} />)
       expect(text()).toMatch(/^10 day ago Close/)
       await user.click(screen.getByRole('button', { name: /Left days ago: 10 day ago/ }))
-      await user.clear(screen.getByRole('textbox'))
-      await user.type(screen.getByRole('textbox'), '0{Enter}')
+      await user.click(screen.getByRole('button', { name: 'Daily' }))
       const back = onChange.mock.lastCall?.[1] as CompareNode
       expect('days_ago' in back.left).toBe(false)
       rerender(<RuleLine catalog={catalog} path="1" node={back} onChange={onChange} />)
@@ -301,13 +364,13 @@ describe('RuleLine', () => {
       expect(operands[0]?.textContent).toMatch(/^1 day ago\s*SMA\(Close, 50\)$/)
       expect(operands[1]?.textContent).toMatch(/^Daily\s*Close/)
     })
-    it('lets the three parts of the rule wrap between each other', () => {
+    it('lets the parts of the rule wrap between each other', () => {
       setup(mixed)
       const rule = screen.getByRole('group', { name: /^Rule/ })
       expect(rule).toHaveClass('flex-wrap', 'max-w-full')
-      expect(rule.children).toHaveLength(3)
+      expect(rule.children).toHaveLength(5) // Left, Left ±=, Operator, Right, Right ±=
       expect(rule.children[0]).toBe(screen.getByRole('group', { name: 'Left operand' }))
-      expect(rule.children[2]).toBe(screen.getByRole('group', { name: 'Right operand' }))
+      expect(rule.children[3]).toBe(screen.getByRole('group', { name: 'Right operand' }))
     })
     it('never scrolls or clips the indicator call, so the focus ring is always visible', () => {
       setup(mixed)
@@ -323,7 +386,7 @@ describe('RuleLine', () => {
       })
       expect(screen.getByText('length: not set')).toHaveClass('break-words', 'min-w-0')
     })
-    it('lets text-only parts wrap and break long words inside their operand', () => {
+    it('renders math expressions as wrapping interactive Bracket( ... ) editors', () => {
       setup({
         type: 'compare',
         op: '>',
@@ -341,9 +404,10 @@ describe('RuleLine', () => {
         right: { type: 'field', name: 'close' },
       })
       const left = screen.getByRole('group', { name: 'Left operand' })
-      const text = left.firstElementChild
-      expect(text).toHaveClass('min-w-0', 'break-words', 'whitespace-normal')
-      expect(text?.textContent).toMatch(/SMA/)
+      const bracket = left.firstElementChild
+      expect(bracket).toHaveAttribute('data-testid', 'bracket-expr')
+      expect(bracket).toHaveClass('flex-wrap', 'max-w-full')
+      expect(bracket?.textContent).toMatch(/Bracket\(.*SMA/)
     })
     it('makes word buttons at least 40 px tall on phones and keeps 32 px on desktop', () => {
       setup(mixed)

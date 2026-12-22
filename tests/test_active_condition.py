@@ -131,6 +131,15 @@ def test_disabled_child_is_ignored_by_evaluate() -> None:
     assert not evaluate(without_switch, TABLE).any()
 
 
+def test_pruning_preserves_negate() -> None:
+    tree = parse_condition(
+        {**_group([_compare(">"), _compare("<", enabled=False)]), "negate": True}
+    )
+    pruned = active_condition(tree)
+    assert pruned.negate is True
+    assert not evaluate(tree, TABLE).any()
+
+
 def test_disabled_group_is_ignored_by_evaluate() -> None:
     off_group = _group([_compare("<")], enabled=False)  # would be false on every row
     tree = parse_condition(_group([_compare(">"), off_group]))

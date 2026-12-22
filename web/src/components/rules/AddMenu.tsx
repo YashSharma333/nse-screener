@@ -12,23 +12,13 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { operandChoices, starterRule } from '@/model/catalog'
-import { MODE_LABELS } from '@/model/groupModes'
-import {
-  isTrueFalse,
-  MAX_TEXT,
-  parseTree,
-  type CompareOp,
-  type GroupMode,
-  type GroupNode,
-  type Node,
-} from '@/model/tree'
+import type { CompareOp, GroupNode, Node } from '@/model/tree'
 
-/** A scan from the library or My scans that can be inserted as a group. */
+/** Retained for prop compatibility; saved scans are no longer listed in the + picker (Phase 5B). */
 export interface SavedChoice {
   id: string
   name: string
   source: 'Library' | 'My scans'
-  /** Untrusted until parseTree has read it. */
   condition: unknown
 }
 
@@ -37,7 +27,7 @@ export interface AddMenuProps {
   /** The group's name for the button's accessible name: "Add to Group 1". */
   title: string
   catalog: CatalogResponse
-  saved: readonly SavedChoice[]
+  saved?: readonly SavedChoice[]
   onAdd: (node: Node) => void
 }
 
@@ -47,60 +37,23 @@ interface AddEntry extends PickerEntry {
 
 const SECTIONS = ['Build', 'Price', 'Index', 'Indicators', 'Math'] as const
 
-function clip(text: string): string {
-  // by code points, so an emoji is never cut in half
-  return Array.from(text).slice(0, MAX_TEXT).join('')
-}
-
-/** Everything the picker offers; only true/false parts can live in a group, so a number-kind pick becomes "<pick> > 0". */
-function buildEntries(catalog: CatalogResponse, saved: readonly SavedChoice[]): AddEntry[] {
+/** Clean rule picker: single Sub-group entry, Price, Index (names only), Indicators, and Math. */
+function buildEntries(catalog: CatalogResponse): AddEntry[] {
   const entries: AddEntry[] = [
     {
-      id: 'build-rule',
+      id: 'build-subgroup',
       section: 'Build',
-      label: 'New rule: Price > 0 (a starting point)',
-      make: () => starterRule(catalog),
+      label: 'Sub-group',
+      make: (): GroupNode => ({
+        type: 'group',
+        mode: 'all',
+        children: [starterRule(catalog)],
+      }),
     },
   ]
-  for (const mode of catalog.group_modes as GroupMode[]) {
-    // a mode this app has no words for is left out rather than shown as "undefined"
-    if (!Object.hasOwn(MODE_LABELS, mode)) continue
-    entries.push({
-      id: `build-group-${mode}`,
-      section: 'Build',
-      label: `Sub-group: ${MODE_LABELS[mode]}`,
-      make: () => {
-        // the engine refuses "at least 2" with fewer than two children: start with two rules
-        const need = mode === 'any_2' ? 2 : 1
-        const group: GroupNode = {
-          type: 'group',
-          mode,
-          children: Array.from({ length: need }, () => starterRule(catalog)),
-        }
-        return group
-      },
-    })
-  }
-  for (const scan of saved) {
-    // never run here: only copied into the tree as a group, after the same shape check as an import
-    const parsed = parseTree(scan.condition)
-    if (!parsed.ok || !isTrueFalse(parsed.tree)) continue
-    entries.push({
-      id: `saved-${scan.source}-${scan.id}`,
-      section: 'Build',
-      label: `Saved scan: ${scan.name} (${scan.source})`,
-      make: () => {
-        const copy = parseTree(scan.condition)
-        if (!copy.ok || !isTrueFalse(copy.tree)) return null
-        const label = clip(scan.name)
-        if (copy.tree.type === 'group') return { ...copy.tree, label }
-        return { type: 'group', mode: 'all', label, children: [copy.tree] }
-      },
-    })
-  }
   const op = (catalog.compare_ops[0] ?? '>') as CompareOp
   operandChoices(catalog).forEach((choice, i) => {
-    if (choice.section === 'Build') return // "Number" alone is not a rule; "New rule" above is
+    if (choice.section === 'Build') return
     entries.push({
       id: `operand-${String(i)}`,
       section: choice.section,
@@ -118,13 +71,11 @@ function buildEntries(catalog: CatalogResponse, saved: readonly SavedChoice[]): 
 
 interface PickerProps {
   catalog: CatalogResponse
-  saved: readonly SavedChoice[]
   onPick: (node: Node) => void
 }
 
-/** The search and its choices; mounted only while the dialog is open, so a closed menu costs nothing. */
-function AddPicker({ catalog, saved, onPick }: PickerProps) {
-  const entries = useMemo(() => buildEntries(catalog, saved), [catalog, saved])
+function AddPicker({ catalog, onPick }: PickerProps) {
+  const entries = useMemo(() => buildEntries(catalog), [catalog])
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
   return (
     <PickerSearch
@@ -139,8 +90,8 @@ function AddPicker({ catalog, saved, onPick }: PickerProps) {
   )
 }
 
-/** The "+" button at the end of a group: a searchable dialog that adds a rule, a sub-group or a saved scan. */
-export function AddMenu({ groupPath, title, catalog, saved, onAdd }: AddMenuProps) {
+/** The "+" button at the end of a group: neutral "Add new rule" searchable dialog. */
+export function AddMenu({ groupPath, title, catalog, onAdd }: AddMenuProps) {
   const [open, setOpen] = useState(false)
 
   return (
@@ -160,7 +111,6 @@ export function AddMenu({ groupPath, title, catalog, saved, onAdd }: AddMenuProp
       <DialogContent
         className="sm:max-w-md"
         onOpenAutoFocus={(e) => {
-          // the search box gets focus, not the close button
           e.preventDefault()
           const box = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(
             '[role="combobox"]',
@@ -169,12 +119,11 @@ export function AddMenu({ groupPath, title, catalog, saved, onAdd }: AddMenuProp
         }}
       >
         <DialogHeader>
-          <DialogTitle>Add to {title}</DialogTitle>
-          <DialogDescription>Pick a rule, a sub-group or a saved scan.</DialogDescription>
+          <DialogTitle>Add new rule</DialogTitle>
+          <DialogDescription>Pick a field, index, indicator, math part, or sub-group.</DialogDescription>
         </DialogHeader>
         <AddPicker
           catalog={catalog}
-          saved={saved}
           onPick={(node) => {
             setOpen(false)
             onAdd(node)

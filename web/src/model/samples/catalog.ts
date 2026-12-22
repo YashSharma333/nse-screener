@@ -8,7 +8,7 @@ export function sampleCatalog(): CatalogResponse {
     compare_ops: ['>', '>=', '<', '<=', '=', '!=', 'crossed_above', 'crossed_below'],
     fields: ['open', 'high', 'low', 'close', 'volume', 'market_cap', 'rs_rating'],
     functions: ['abs', 'sqrt', 'log', 'log10', 'floor', 'ceil', 'round', 'square'],
-    group_modes: ['all', 'any', 'any_1', 'any_2'],
+    group_modes: ['all', 'any_1', 'any_2', 'any_3', 'any_4', 'any_5', 'any'],
     index_fields: ['open', 'high', 'low', 'close'],
     indexes: ['NIFTY 500', 'NIFTY 50'],
     math_ops: ['+', '-', '*', '/'],
@@ -16,25 +16,25 @@ export function sampleCatalog(): CatalogResponse {
     indicators: [
       {
         name: 'sma',
-        summary: 'Simple moving average.',
+        summary: 'Simple Moving Average',
         outputs: [],
         parameters: [length(20), source],
       },
       {
         name: 'ema',
-        summary: 'Exponential moving average.',
+        summary: 'Exponential Moving Average',
         outputs: [],
         parameters: [length(20), source],
       },
       {
         name: 'rsi',
-        summary: 'Relative strength index.',
+        summary: 'Relative Strength Index',
         outputs: [],
         parameters: [length(14), source],
       },
       {
         name: 'macd',
-        summary: 'MACD.',
+        summary: 'Moving Average Convergence Divergence',
         outputs: ['line', 'signal', 'histogram'],
         parameters: [
           { name: 'fast', type: "<class 'int'>", default: 12 },
@@ -46,7 +46,7 @@ export function sampleCatalog(): CatalogResponse {
       },
       {
         name: 'atr',
-        summary: 'Average true range.',
+        summary: 'Average True Range',
         outputs: ['value', 'percent'],
         parameters: [length(14), { name: 'output', type: "<class 'str'>", default: 'value' }],
       },

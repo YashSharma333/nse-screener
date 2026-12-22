@@ -363,10 +363,29 @@ def test_group_modes_on_a_truth_table() -> None:
     for mode, expected in {
         "all": [False, False, False, True],
         "any": [False, True, True, True],
-        "any_1": [False, True, False, False],  # exactly one true
-        "any_2": [False, False, True, True],  # at least two true
+        "any_1": [False, True, True, True],  # at least 1 true
+        "any_2": [False, False, True, True],  # at least 2 true
+        "any_3": [False, False, False, True],  # at least 3 true
     }.items():
         assert run(group(mode, t1, t2, t3), table).tolist() == expected, mode
+
+    # any_4 and any_5 validate minimum child counts and work like any_k
+    extra = [cmp(">=", field(), num(k)) for k in (1, 2, 3, 4, 5)]
+    table5 = make_table(AAA=[0, 3, 4, 5])
+    assert run(group("any_4", *extra), table5).tolist() == [False, False, True, True]
+    assert run(group("any_5", *extra), table5).tolist() == [False, False, False, True]
+    with pytest.raises(ConditionError, match="at least 4"):
+        parse_condition(group("any_4", t1, t2, t3))
+
+
+def test_group_negate_fails_mode() -> None:
+    table = make_table(AAA=[0, 1, 2, 3])
+    g = {**group("all", cmp(">=", field(), num(1)), cmp(">=", field(), num(3))), "negate": True}
+    assert run(g, table).tolist() == [True, True, True, False]
+    # negate=None/unset is omitted when dumping (preserves existing spec hashes)
+    plain = parse_condition(group("all", cmp(">=", field(), num(1))))
+    assert "negate" not in plain.model_dump()
+    assert parse_condition(g).model_dump()["negate"] is True
 
 
 def test_group_with_one_unknown_child() -> None:
@@ -378,9 +397,12 @@ def test_group_with_one_unknown_child() -> None:
     assert run(group("all", true, unknown), table).tolist() == [False] * 3  # undecided -> false
     assert run(group("all", false, unknown), table).tolist() == [False] * 3  # decided false
     assert run(group("any", true, unknown), table).tolist() == [True] * 3  # decided true
-    assert run(group("any_1", true, unknown), table).tolist() == [False] * 3  # undecided
-    assert run(group("any_1", true, false), table).tolist() == [True] * 3
+    assert run(group("any_1", true, unknown), table).tolist() == [True] * 3  # at least 1 true
+    assert run(group("any_1", false, unknown), table).tolist() == [False] * 3  # undecided
     assert run(group("any_2", true, true, unknown), table).tolist() == [True] * 3
+    # negating an undecided group stays unknown -> False at the top level
+    assert run({**group("all", true, unknown), "negate": True}, table).tolist() == [False] * 3
+    assert run({**group("all", false, unknown), "negate": True}, table).tolist() == [True] * 3
 
 
 def test_group_needs_true_false_children_and_at_least_one() -> None:
