@@ -205,7 +205,7 @@ def test_013_drops_dead_columns_and_symbol_indexes_and_the_downgrade_restores_th
         )
         conn.execute(text("INSERT INTO securities (symbol, status) VALUES ('T', 'active')"))
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "e1f2a3b4c5d6")  # 013
     assert not {"first_seen", "last_seen"} & columns("securities")
     assert "ratio_kind" not in columns("adj_factors")
     assert "ix_daily_prices_symbol" not in indexes("daily_prices")
@@ -214,9 +214,9 @@ def test_013_drops_dead_columns_and_symbol_indexes_and_the_downgrade_restores_th
         assert conn.execute(text("SELECT close FROM daily_prices")).scalar() == 100
         assert conn.execute(text("SELECT factor FROM adj_factors")).scalar() == 0.5
 
-    command.downgrade(cfg, "-1")
+    command.downgrade(cfg, "cb677f447f7b")  # back to 012
     assert {"first_seen", "last_seen"} <= columns("securities")
     assert "ix_daily_prices_symbol" in indexes("daily_prices")
     with engine.connect() as conn:  # every stored event was material, so it comes back so
         assert conn.execute(text("SELECT ratio_kind FROM adj_factors")).scalar() == "material"
-    command.upgrade(cfg, "head")  # upgrade -> downgrade -> upgrade works (the CI sequence)
+    command.upgrade(cfg, "e1f2a3b4c5d6")  # upgrade -> downgrade -> upgrade works

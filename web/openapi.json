@@ -1972,7 +1972,7 @@
     },
     "/api/scans": {
       "get": {
-        "description": "The scans of the strategy library (each strategy's entry condition), ordered by file name.\n\nA broken file is skipped with a warning. ``last_count`` stays None until nightly results\nare stored (roadmap N-2b).",
+        "description": "Generic public starter scans (ordered by file name).\n\nPrivate owner strategies live in ``strategies/library/`` and are seeded into ``user_scans``\n(never served publicly). A broken file is skipped with a warning. ``last_count`` stays None\nuntil nightly results are stored (roadmap N-2b).",
         "operationId": "get_scans_api_scans_get",
         "responses": {
           "200": {
