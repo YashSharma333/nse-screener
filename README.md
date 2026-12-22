@@ -61,6 +61,7 @@ password in the unattended nightly run cannot change or drop tables.
 | `nse_app` | SELECT, INSERT, UPDATE, DELETE | `run_pipeline.py`, `scripts/nightly_update.sh` | `MYSQL_USER`, `MYSQL_PASSWORD` |
 | `nse_readonly` | SELECT | `scripts/backup_db.sh`, the `mysql` MCP server | `MYSQL_READONLY_USER`, `MYSQL_READONLY_PASSWORD` |
 | `nse_agent` | SELECT, INSERT, UPDATE, DELETE | the `mysql_write` MCP server | `MYSQL_AGENT_USER`, `MYSQL_AGENT_PASSWORD` |
+| `nse_web` | SELECT, INSERT, UPDATE, DELETE on `users`, `user_scans`, `user_watchlists` only | web auth/scans/watchlists (`scripts/provision_nse_web.sql`) | `MYSQL_WEB_USER`, `MYSQL_WEB_PASSWORD` |
 
 Create them once as the MySQL root user (`mysql -u root -p`, or `sudo mysql` on Ubuntu). Make each
 password with `openssl rand -hex 24`; use the host your MySQL accounts already use
@@ -87,6 +88,17 @@ Create the tables (as `nse_admin`), then load the history (the full first-build 
 alembic upgrade head
 python run_pipeline.py --load-prices
 python run_pipeline.py --update
+```
+
+Phase 2 adds `users`, `user_scans`, and `user_watchlists` (migration `014`, revision `a1b2c3d4e5f6`).
+Provision the scoped `nse_web` user from `scripts/provision_nse_web.sql` (replace `WEB_PASSWORD`)
+and seed the owner's 3 private scans into `user_scans`:
+
+```bash
+bash scripts/backup_db.sh
+alembic upgrade head
+python -m scripts.seed_owner_scans --dry-run
+python -m scripts.seed_owner_scans
 ```
 
 ## Match history

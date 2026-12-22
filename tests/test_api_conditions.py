@@ -271,7 +271,7 @@ def test_scans_lists_library_with_lines(
     _write_strategy(tmp_path, "b_second", "Second Scan", "Another idea")
     _write_strategy(tmp_path, "a_first", "First Scan", "An idea")
     (tmp_path / "broken.json").write_text("{not json")
-    monkeypatch.setattr(settings, "STRATEGY_LIBRARY_DIR", tmp_path)
+    monkeypatch.setattr(settings, "STRATEGY_PUBLIC_DIR", tmp_path)
 
     response = client.get("/api/scans")
 
@@ -291,6 +291,12 @@ def test_scans_lists_library_with_lines(
 def test_scans_of_a_missing_library_is_empty(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    monkeypatch.setattr(settings, "STRATEGY_LIBRARY_DIR", tmp_path / "nope")
+    monkeypatch.setattr(settings, "STRATEGY_PUBLIC_DIR", tmp_path / "nope")
 
     assert client.get("/api/scans").json() == []
+
+
+def test_scans_excludes_private_owner_library(client: TestClient) -> None:
+    ids = {s["id"] for s in client.get("/api/scans").json()}
+    assert ids == {"golden_cross", "near_52w_high", "rsi_oversold_bounce", "volume_surge"}
+    assert ids.isdisjoint({"rsi_momentum_trail", "swing_momentum_2r", "swing_volume_atr_trail"})
