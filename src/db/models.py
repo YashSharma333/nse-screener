@@ -14,9 +14,11 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    ForeignKey,
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -212,3 +214,68 @@ class SymbolChange(Base):
     new_symbol = Column(String(50), primary_key=True)
     effective_date = Column(Date, primary_key=True)
     company = Column(String(255), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# User accounts, saved scans and watchlists (Phase 2, accessed via nse_web)
+# ---------------------------------------------------------------------------
+class User(Base):
+    """Registered user authenticated via Google OAuth 2.0 (Phase 3)."""
+
+    __tablename__ = "users"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    google_sub = Column(String(255), nullable=False)
+    email = Column(String(255), nullable=False)
+    name = Column(String(200), nullable=False)
+    avatar_url = Column(String(500), nullable=True)
+    role = Column(String(20), nullable=False, default="user", server_default=text("'user'"))
+    created_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    last_login_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("google_sub", name="uq_users_google_sub"),
+        UniqueConstraint("email", name="uq_users_email"),
+    )
+
+
+class UserScan(Base):
+    """A saved condition tree owned by one user (private; editable and deletable)."""
+
+    __tablename__ = "user_scans"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    user_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(200), nullable=False)
+    description = Column(String(1000), nullable=False, default="", server_default=text("''"))
+    condition_json = Column(Text, nullable=False)
+    series_default = Column(String(50), nullable=False, default="EQ", server_default=text("'EQ'"))
+    source_key = Column(String(100), nullable=True)
+    created_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    updated_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_key", name="uq_user_scans_user_source_key"),
+    )
+
+
+class UserWatchlist(Base):
+    """A starred symbol in one user's watchlist."""
+
+    __tablename__ = "user_watchlists"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    user_id = Column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    symbol = Column(String(20), nullable=False)
+    created_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+
+    __table_args__ = (UniqueConstraint("user_id", "symbol", name="uq_user_watchlists_user_symbol"),)
