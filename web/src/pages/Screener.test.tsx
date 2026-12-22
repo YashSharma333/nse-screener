@@ -357,7 +357,7 @@ describe('Screener sources', () => {
   it('says it cannot find an unknown id and links back', () => {
     renderAt('/scan/nope')
     expect(screen.getByText('We cannot find that scan.')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Back to Scans' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: 'Back to Scans' })).toHaveAttribute('href', '/dashboard')
     renderAt('/scan/my-missing')
     expect(screen.getAllByText('We cannot find that scan.')).toHaveLength(2)
   })
