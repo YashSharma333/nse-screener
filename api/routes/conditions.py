@@ -76,10 +76,11 @@ def _failed(*errors: CheckError) -> CheckResponse:
 
 @router.get("/scans", response_model=list[SavedScan])
 def get_scans() -> list[SavedScan]:
-    """The scans of the strategy library (each strategy's entry condition), ordered by file name.
+    """Generic public starter scans (ordered by file name).
 
-    A broken file is skipped with a warning. ``last_count`` stays None until nightly results
-    are stored (roadmap N-2b).
+    Private owner strategies live in ``strategies/library/`` and are seeded into ``user_scans``
+    (never served publicly). A broken file is skipped with a warning. ``last_count`` stays None
+    until nightly results are stored (roadmap N-2b).
     """
     return [
         SavedScan(
@@ -90,7 +91,7 @@ def get_scans() -> list[SavedScan]:
             lines=condition_lines(spec.entry.condition),
             last_count=None,
         )
-        for stem, spec in read_library(Path(settings.STRATEGY_LIBRARY_DIR))
+        for stem, spec in read_library(Path(settings.STRATEGY_PUBLIC_DIR))
     ]
 
 

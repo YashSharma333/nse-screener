@@ -60,9 +60,13 @@ RUNS_DIR: Path = PROJECT_ROOT / "data" / "runs"
 # The matches of a scan on each of its last N days (one Parquet file per condition).
 HISTORY_DIR: Path = PROJECT_ROOT / "data" / "history"
 HISTORY_MAX_DAYS: int = 250
-# Strategy files (StrategySpec JSON); the CLI lists them and the scanner page offers their
-# entry conditions as saved scans.
+# Private strategy files (StrategySpec JSON): CLI tools and owner seeding only; never served
+# publicly by GET /api/scans after Phase 2 scan separation.
 STRATEGY_LIBRARY_DIR: Path = PROJECT_ROOT / "strategies" / "library"
+# Generic public starter scans served by GET /api/scans (visible to guests and signed-in users).
+STRATEGY_PUBLIC_DIR: Path = PROJECT_ROOT / "strategies" / "public"
+# Owner account email (gets role='owner' in Phase 3 OAuth and owns seeded private scans).
+OWNER_EMAIL: str = os.environ.get("OWNER_EMAIL", "yashvant333@gmail.com")
 # Rows read per batch when a scan streams the cache (whole stocks only, so a batch can be a
 # little bigger). Measured on the server: 40,000 is ~15% faster than one row group (~19,000)
 # and larger batches only add memory (each 100,000 rows add roughly 60 MB at a scan's peak).

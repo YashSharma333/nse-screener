@@ -89,7 +89,7 @@ def test_migration_has_single_head():
     script = ScriptDirectory.from_config(config)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "e1f2a3b4c5d6"  # 013: drop dead columns and duplicate symbol indexes
+    assert heads[0] == "a1b2c3d4e5f6"  # 014: users, user_scans, user_watchlists
 
 
 def test_downgrade_exists():

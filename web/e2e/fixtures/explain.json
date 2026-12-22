@@ -6,87 +6,23 @@
       "passed": false,
       "path": "",
       "right": null,
-      "text": "RSI momentum entry: all of 10 parts"
-    },
-    {
-      "left": 389.5,
-      "on": true,
-      "passed": true,
-      "path": "0",
-      "right": 374.5,
-      "text": "EMA(close, 20) > SMA(close, 50)"
+      "text": "Golden Cross: all of 2 parts"
     },
     {
       "left": 374.5,
       "on": true,
-      "passed": true,
-      "path": "1",
-      "right": 299.5,
-      "text": "SMA(close, 50) > SMA(close, 200)"
-    },
-    {
-      "left": 399.0,
-      "on": true,
-      "passed": true,
-      "path": "2",
-      "right": 374.5,
-      "text": "close > SMA(close, 50)"
-    },
-    {
-      "left": 399.0,
-      "on": true,
-      "passed": true,
-      "path": "3",
-      "right": 299.5,
-      "text": "close > SMA(close, 200)"
-    },
-    {
-      "left": 399.0,
-      "on": true,
-      "passed": true,
-      "path": "4",
-      "right": 339.15,
-      "text": "close \u2265 0.85 \u00d7 max(high, 252) [1 day ago]"
-    },
-    {
-      "left": 1299.0,
-      "on": true,
       "passed": false,
-      "path": "5",
-      "right": 1932.75,
-      "text": "volume > 1.5 \u00d7 SMA(volume, 20) [1 day ago]"
+      "path": "0",
+      "right": 299.5,
+      "text": "SMA(close, 50) crosses above SMA(close, 200)"
     },
     {
       "left": 1289.5,
       "on": true,
       "passed": false,
-      "path": "6",
-      "right": 250000.0,
-      "text": "SMA(volume, 20) > 250,000"
-    },
-    {
-      "left": 100.0,
-      "on": true,
-      "passed": false,
-      "path": "7",
-      "right": 101.1,
-      "text": "RSI(close, 9) \u2265 WMA(RSI(close, 9), 21) + 1.1"
-    },
-    {
-      "left": 100.0,
-      "on": true,
-      "passed": true,
-      "path": "8",
-      "right": 45.0,
-      "text": "RSI(close, 9) \u2265 45"
-    },
-    {
-      "left": 100.0,
-      "on": true,
-      "passed": false,
-      "path": "9",
-      "right": 65.0,
-      "text": "RSI(close, 9) \u2264 65"
+      "path": "1",
+      "right": 100000.0,
+      "text": "SMA(volume, 20) > 100,000"
     }
   ]
 }

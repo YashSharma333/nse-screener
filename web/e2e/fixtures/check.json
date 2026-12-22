@@ -4,57 +4,17 @@
     {
       "on": true,
       "path": "",
-      "text": "RSI momentum entry: all of 10 parts"
+      "text": "Golden Cross: all of 2 parts"
     },
     {
       "on": true,
       "path": "0",
-      "text": "EMA(close, 20) > SMA(close, 50)"
+      "text": "SMA(close, 50) crosses above SMA(close, 200)"
     },
     {
       "on": true,
       "path": "1",
-      "text": "SMA(close, 50) > SMA(close, 200)"
-    },
-    {
-      "on": true,
-      "path": "2",
-      "text": "close > SMA(close, 50)"
-    },
-    {
-      "on": true,
-      "path": "3",
-      "text": "close > SMA(close, 200)"
-    },
-    {
-      "on": true,
-      "path": "4",
-      "text": "close \u2265 0.85 \u00d7 max(high, 252) [1 day ago]"
-    },
-    {
-      "on": true,
-      "path": "5",
-      "text": "volume > 1.5 \u00d7 SMA(volume, 20) [1 day ago]"
-    },
-    {
-      "on": true,
-      "path": "6",
-      "text": "SMA(volume, 20) > 250,000"
-    },
-    {
-      "on": true,
-      "path": "7",
-      "text": "RSI(close, 9) \u2265 WMA(RSI(close, 9), 21) + 1.1"
-    },
-    {
-      "on": true,
-      "path": "8",
-      "text": "RSI(close, 9) \u2265 45"
-    },
-    {
-      "on": true,
-      "path": "9",
-      "text": "RSI(close, 9) \u2264 65"
+      "text": "SMA(volume, 20) > 100,000"
     }
   ],
   "ok": true
