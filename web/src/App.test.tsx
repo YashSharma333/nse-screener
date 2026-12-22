@@ -21,6 +21,13 @@ vi.mock('@/api/hooks', () => ({
   }),
   useBacktestEquity: () => ({ data: undefined, isPending: true, isError: false }),
   useBacktestTrades: () => ({ data: undefined, isPending: true, isError: false }),
+  useBacktestJobs: () => ({
+    data: [],
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useBacktests: () => ({
     data: [],
     isPending: false,

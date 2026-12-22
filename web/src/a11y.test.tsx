@@ -34,6 +34,7 @@ vi.mock('@/api/hooks', () => ({
     refetch: vi.fn(),
   }),
   useHealth: () => ({ data: { ok: true, stale: false, data_date: '2026-12-08' } }),
+  useBacktestJobs: () => ({ data: [], isPending: false, isError: false, error: null, refetch: vi.fn() }),
   useBacktests: () => ({
     data: [
       {

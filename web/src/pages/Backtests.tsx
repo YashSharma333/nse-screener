@@ -144,7 +144,7 @@ function LauncherPanel({ onQueued }: { onQueued: () => void }) {
         type: 'compare',
         op: '>',
         left: { type: 'field', name: 'close' },
-        right: { type: 'indicator', name: 'sma', params: { length: 50 } },
+        right: { type: 'field', name: 'open' },
       },
       null,
       2,

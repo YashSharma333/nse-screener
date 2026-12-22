@@ -213,7 +213,7 @@ export function TradesTable({
                     <td
                       className={cn('px-3 py-1.5 text-right tabular-nums', profitTone(remainingPnl))}
                     >
-                      {formatRupees(remainingPnl)}
+                      {(t.partial_shares ?? 0) > 0 ? formatRupees(remainingPnl) : '—'}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{formatRupees(t.costs)}</td>
                     <td className={cn('px-3 py-1.5 text-right tabular-nums', profitTone(t.net_pnl))}>
