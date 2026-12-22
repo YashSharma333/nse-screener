@@ -5,6 +5,7 @@ import { ApiError } from './errors'
 import type {
   AuthUser,
   BacktestEquityResponse,
+  BacktestJobResponse,
   BacktestListItem,
   BacktestRunResponse,
   BacktestTradesResponse,
@@ -68,6 +69,16 @@ export function useBacktests() {
     queryKey: ['backtests'],
     queryFn: ({ signal }) => apiGet<BacktestListItem[]>('/api/backtests', { signal }),
     staleTime: ONE_MINUTE,
+  })
+}
+
+/** Queued and finished backtest jobs owned by the signed-in user. */
+export function useBacktestJobs() {
+  return useQuery({
+    queryKey: ['backtest-jobs'],
+    queryFn: ({ signal }) => apiGet<BacktestJobResponse[]>('/api/backtests/jobs', { signal }),
+    staleTime: 10_000,
+    retry: false,
   })
 }
 

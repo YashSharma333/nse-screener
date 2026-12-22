@@ -2,7 +2,12 @@ import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
 import { useBacktest, useBacktestEquity } from '@/api/hooks'
-import type { BacktestRunResponse } from '@/api/types'
+import type {
+  BacktestRunResponse,
+  BacktestStatsWithMetrics,
+  OverallMetrics,
+  PerformanceAverages,
+} from '@/api/types'
 import { EquityChart } from '@/components/backtest/EquityChart'
 import { TradesTable } from '@/components/backtest/TradesTable'
 import { StockDrawer } from '@/components/stock/StockDrawer'
@@ -31,25 +36,118 @@ function Tile({ label, value, tone = '' }: { label: string; value: string; tone?
   )
 }
 
-function Summary({ run }: { run: BacktestRunResponse }) {
-  const s = run.summary
+function Summary({
+  run,
+  includeDividends,
+}: {
+  run: BacktestRunResponse
+  includeDividends: boolean
+}) {
+  const s = run.summary as BacktestStatsWithMetrics
   const price = formatChange(s.price_return_pct)
   const total = formatChange(s.total_return_pct)
   const drawdown = formatChange(-s.max_drawdown_pct)
+  const shownNet = includeDividends ? s.net_pnl : s.net_pnl - s.dividends
+  const shownFinal = includeDividends ? s.final_equity : s.final_equity - s.dividends
+  const shownReturn = includeDividends ? total : price
   return (
     <dl data-testid="summary" className="grid grid-cols-2 gap-2 md:grid-cols-4">
       <Tile label="Trades" value={formatRupees(s.trades)} />
       <Tile label="Win rate" value={`${String(s.win_rate)}%`} />
-      <Tile label="Net profit" value={money(s.net_pnl)} tone={s.net_pnl < 0 ? TONE.down : ''} />
+      <Tile label="Net profit" value={money(shownNet)} tone={shownNet < 0 ? TONE.down : ''} />
       <Tile label="Costs" value={money(s.costs)} />
-      <Tile label="Dividends" value={money(s.dividends)} />
+      <Tile label="Dividends" value={money(includeDividends ? s.dividends : 0)} />
       <Tile label="Price return" value={price.text} tone={TONE[price.tone]} />
-      <Tile label="Total return" value={total.text} tone={TONE[total.tone]} />
+      <Tile label="Total return" value={shownReturn.text} tone={TONE[shownReturn.tone]} />
       <Tile label="Max drawdown" value={drawdown.text} tone={TONE[drawdown.tone]} />
       <Tile label="Average R" value={formatPlainNumber(s.avg_r)} />
       <Tile label="Average days held" value={formatPlainNumber(s.avg_days_held)} />
-      <Tile label="Final equity" value={money(s.final_equity)} />
+      <Tile label="Final equity" value={money(shownFinal)} />
     </dl>
+  )
+}
+
+function MetricTable({
+  title,
+  rows,
+}: {
+  title: string
+  rows: ReadonlyArray<readonly [string, string]>
+}) {
+  return (
+    <section aria-label={title} className="overflow-hidden rounded-lg border">
+      <h3 className="border-b bg-muted px-3 py-2 text-sm font-semibold">{title}</h3>
+      <table className="w-full text-sm">
+        <tbody>
+          {rows.map(([label, value]) => (
+            <tr key={label} className="border-b last:border-b-0">
+              <th scope="row" className="px-3 py-1.5 text-left font-normal text-muted-foreground">
+                {label}
+              </th>
+              <td className="px-3 py-1.5 text-right font-medium tabular-nums">{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+const optNum = (value: number | null, suffix = '') =>
+  value === null ? '—' : `${formatPlainNumber(value)}${suffix}`
+
+function DetailedMetrics({
+  overall,
+  averages,
+}: {
+  overall: OverallMetrics
+  averages: PerformanceAverages
+}) {
+  const overallRows: ReadonlyArray<readonly [string, string]> = [
+    ['Total Trades', formatRupees(overall.total_trades)],
+    ['Winning Trades', formatRupees(overall.winning_trades)],
+    ['Losing Trades', formatRupees(overall.losing_trades)],
+    ['Win Rate %', `${formatPlainNumber(overall.win_rate_pct)}%`],
+    ['Total Net P&L', money(overall.total_net_pnl)],
+    ['Total Return on Capital (%)', `${formatPlainNumber(overall.total_return_on_capital_pct)}%`],
+    ['Expectancy per Trade (₹)', money(overall.expectancy_per_trade)],
+    ['Max Winning Streak', String(overall.max_winning_streak)],
+    ['Max Losing Streak', String(overall.max_losing_streak)],
+    ['Peak P&L', money(overall.peak_pnl)],
+    ['Max Drawdown (₹)', money(overall.max_drawdown_rs)],
+    ['Max Drawdown (%)', `${formatPlainNumber(overall.max_drawdown_pct)}%`],
+  ]
+  const averageRows: ReadonlyArray<readonly [string, string]> = [
+    ['Average Winner (%)', `${formatPlainNumber(averages.avg_winner_pct)}%`],
+    ['Average Winner (₹)', money(averages.avg_winner_rs)],
+    ['Average Loser (%)', `${formatPlainNumber(averages.avg_loser_pct)}%`],
+    ['Average Loser (₹)', money(averages.avg_loser_rs)],
+    ['Payoff Ratio', optNum(averages.payoff_ratio)],
+    ['Avg Realized R:R (Winners)', formatPlainNumber(averages.avg_realized_rr_winners)],
+    ['Average Holding Period (All Trades)', `${formatPlainNumber(averages.avg_holding_days_all)} d`],
+    [
+      'Average Holding Period (Winners)',
+      `${formatPlainNumber(averages.avg_holding_days_winners)} d`,
+    ],
+    [
+      'Average Holding Period (Losers)',
+      `${formatPlainNumber(averages.avg_holding_days_losers)} d`,
+    ],
+    ['Profit Factor', optNum(averages.profit_factor)],
+    [
+      'Average Initial Risk (₹)',
+      averages.avg_initial_risk_rs === null ? '—' : money(averages.avg_initial_risk_rs),
+    ],
+    ['Average Initial Risk %', optNum(averages.avg_initial_risk_pct, '%')],
+    ['Expectancy in R', `${formatPlainNumber(averages.expectancy_r)}R`],
+    ['Average Realized R (Winners)', `${formatPlainNumber(averages.avg_realized_r_winners)}R`],
+    ['Average Realized R (Losers)', `${formatPlainNumber(averages.avg_realized_r_losers)}R`],
+  ]
+  return (
+    <div data-testid="metrics-27" className="grid gap-4 md:grid-cols-2">
+      <MetricTable title="Overall Metrics" rows={overallRows} />
+      <MetricTable title="Performance Averages" rows={averageRows} />
+    </div>
   )
 }
 
@@ -100,6 +198,7 @@ export default function Backtest() {
   const equity = useBacktestEquity(id)
   const [openSymbol, setOpenSymbol] = useState<string | null>(null)
   const [symbols, setSymbols] = useState<string[]>([])
+  const [includeDividends, setIncludeDividends] = useState(true)
   // The table reports its symbols after every page; an unchanged list must not set state again.
   const rememberSymbols = useCallback((next: string[]) => {
     setSymbols((prev) =>
@@ -182,7 +281,30 @@ export default function Backtest() {
         Survivorship-biased: there is no list of which stocks were tradable on each day, so stocks
         that were later delisted are missing and results look better than they would have been.
       </p>
-      <Summary run={data} />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Return basis:</span>
+        <Button
+          type="button"
+          size="sm"
+          variant={includeDividends ? 'default' : 'outline'}
+          onClick={() => {
+            setIncludeDividends(true)
+          }}
+        >
+          With Dividends
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={includeDividends ? 'outline' : 'default'}
+          onClick={() => {
+            setIncludeDividends(false)
+          }}
+        >
+          Price-Only
+        </Button>
+      </div>
+      <Summary run={data} includeDividends={includeDividends} />
       <section aria-label="Equity curve" className="grid gap-2">
         <h2 className="text-base font-semibold">Equity</h2>
         {equity.isPending && <p className="text-sm text-muted-foreground">Loading equity curve…</p>}
@@ -193,6 +315,18 @@ export default function Backtest() {
         )}
         {equity.data !== undefined && <EquityChart data={equity.data} />}
       </section>
+      {(() => {
+        const stats = data.summary as BacktestStatsWithMetrics
+        if (stats.overall_metrics != null && stats.performance_averages != null) {
+          return (
+            <DetailedMetrics
+              overall={stats.overall_metrics}
+              averages={stats.performance_averages}
+            />
+          )
+        }
+        return null
+      })()}
       <TradesTable
         runId={data.run_id}
         seriesChoices={p.series ?? ALL_SERIES}

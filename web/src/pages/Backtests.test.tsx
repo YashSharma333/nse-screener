@@ -13,10 +13,14 @@ interface State {
   error: unknown
   refetch: () => void
 }
-const api = vi.hoisted((): { runs: State } => ({
+const api = vi.hoisted((): { runs: State; jobs: State } => ({
   runs: { data: [], isPending: false, isError: false, error: null, refetch: () => undefined },
+  jobs: { data: [], isPending: false, isError: false, error: null, refetch: () => undefined },
 }))
-vi.mock('@/api/hooks', () => ({ useBacktests: () => api.runs }))
+vi.mock('@/api/hooks', () => ({
+  useBacktests: () => api.runs,
+  useBacktestJobs: () => api.jobs,
+}))
 
 function run(id: string, over: Partial<BacktestListItem> = {}): BacktestListItem {
   return {
