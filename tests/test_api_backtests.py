@@ -12,7 +12,9 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from api import user_db
 from api.main import create_app
+from api.routes.auth import require_user
 from config import settings
 from src.backtest import results
 from src.backtest.dividends import Dividends
@@ -24,7 +26,28 @@ EMPTY = Dividends(rows=pd.DataFrame(columns=["symbol", "ex_date", "amount"]), un
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(create_app())
+    app = create_app()
+    fake = user_db.AuthUser(
+        id=1,
+        google_sub="sub-test",
+        email="owner@example.com",
+        name="Test Owner",
+        avatar_url=None,
+        role="owner",
+    )
+    app.dependency_overrides[require_user] = lambda: fake
+    return TestClient(app)
+
+
+def test_backtests_require_authentication_for_guests() -> None:
+    guest = TestClient(create_app())
+    for url in (
+        "/api/backtests",
+        "/api/backtests/abcdef123456",
+        "/api/backtests/abcdef123456/trades",
+        "/api/backtests/abcdef123456/equity",
+    ):
+        assert guest.get(url).status_code == 401
 
 
 @pytest.fixture(autouse=True)

@@ -7,6 +7,7 @@ import App from './App'
 
 vi.mock('@/api/hooks', () => ({
   useHealth: () => ({ data: { ok: true, stale: false, data_date: '2026-12-08' } }),
+  useAuthMe: () => ({ data: null, isPending: false, isError: false }),
   useMeta: () => ({ data: { default_series: ['EQ'], series: [], value_columns_max: 8 } }),
   useCatalog: () => ({ data: undefined }),
   useCheckLines: () => ({ data: undefined, isPending: true, isError: false }),

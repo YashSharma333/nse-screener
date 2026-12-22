@@ -24,6 +24,7 @@ const api = vi.hoisted((): { scans: ScansState } => ({
   },
 }))
 vi.mock('@/api/hooks', () => ({
+  useAuthMe: () => ({ data: null, isPending: false, isError: false }),
   useScans: () => api.scans,
   useHealth: () => ({ data: { ok: true, stale: false, data_date: '2026-12-08' } }),
   useCheckLines: () => ({ data: undefined, isError: true, isPending: false }),
