@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from api import backtests
+from api.routes.auth import require_user
 from api.schemas import (
     BacktestEquityResponse,
     BacktestListItem,
@@ -16,7 +17,7 @@ from api.schemas import (
 )
 from config import settings
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_user)])
 
 UNKNOWN_RUN = "Unknown backtest run"
 # 422 is declared because FastAPI adds one to every route with parameters; its body is the same

@@ -67,6 +67,19 @@ STRATEGY_LIBRARY_DIR: Path = PROJECT_ROOT / "strategies" / "library"
 STRATEGY_PUBLIC_DIR: Path = PROJECT_ROOT / "strategies" / "public"
 # Owner account email (gets role='owner' in Phase 3 OAuth and owns seeded private scans).
 OWNER_EMAIL: str = os.environ.get("OWNER_EMAIL", "yashvant333@gmail.com")
+# Google OAuth 2.0 and session cookie settings (Phase 3; values live only in .env).
+GOOGLE_CLIENT_ID: str = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET: str = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI: str = os.environ.get("GOOGLE_REDIRECT_URI", "")
+SESSION_SECRET: str = os.environ.get("SESSION_SECRET", "")
+SESSION_COOKIE_NAME: str = "nse_session"
+OAUTH_STATE_COOKIE_NAME: str = "nse_oauth_state"
+SESSION_MAX_AGE_SECONDS: int = 7 * 24 * 3600
+OAUTH_STATE_MAX_AGE_SECONDS: int = 600
+AUTH_COOKIE_SECURE: bool = os.environ.get("AUTH_COOKIE_SECURE", "1") != "0"
+# Scoped MySQL credentials for user tables only (nse_web has zero market-table privileges).
+MYSQL_WEB_USER: str = os.environ.get("MYSQL_WEB_USER", "nse_web")
+MYSQL_WEB_PASSWORD: str = os.environ.get("MYSQL_WEB_PASSWORD", "")
 # Rows read per batch when a scan streams the cache (whole stocks only, so a batch can be a
 # little bigger). Measured on the server: 40,000 is ~15% faster than one row group (~19,000)
 # and larger batches only add memory (each 100,000 rows add roughly 60 MB at a scan's peak).

@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api import deps
-from api.routes import backtests, conditions, history, meta, scan, stocks
+from api.routes import auth, backtests, conditions, history, meta, scan, stocks, user_scans
 
 
 def _no_data(_request: Request, _exc: deps.NoDataError) -> JSONResponse:
@@ -60,11 +60,13 @@ def create_app() -> FastAPI:
     app.add_exception_handler(deps.NoDataError, _no_data)
     app.add_exception_handler(RequestValidationError, _bad_request)
     app.add_exception_handler(Exception, _unexpected)
+    app.include_router(auth.router, prefix="/api")
     app.include_router(meta.router, prefix="/api")
     app.include_router(scan.router, prefix="/api")
     app.include_router(history.router, prefix="/api")
     app.include_router(backtests.router, prefix="/api")
     app.include_router(conditions.router, prefix="/api")
+    app.include_router(user_scans.router, prefix="/api")
     app.include_router(stocks.router, prefix="/api")
     return app
 

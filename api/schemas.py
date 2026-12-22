@@ -325,3 +325,67 @@ class ExplainResponse(BaseModel):
     """``POST /api/explain``: one line per rule, in the order of ``/api/conditions/check``."""
 
     lines: list[ExplainLine]
+
+
+class AuthUserResponse(BaseModel):
+    """Signed-in user profile returned by ``GET /api/auth/me``."""
+
+    id: int
+    email: str
+    name: str
+    avatar_url: str | None = None
+    role: str
+
+
+class UserScanResponse(BaseModel):
+    """A private saved scan owned by the signed-in user."""
+
+    id: int
+    name: str
+    description: str
+    condition: dict[str, Any]
+    series_default: str
+    lines: list[ConditionLine]
+    created_at: str
+    updated_at: str
+
+
+class UserScanCreateRequest(BaseModel):
+    """Body of ``POST /api/scans``."""
+
+    name: str
+    description: str = ""
+    condition: dict[str, Any]
+    series_default: str = "EQ"
+
+
+class UserScanUpdateRequest(BaseModel):
+    """Body of ``PATCH /api/scans/{scan_id}``."""
+
+    name: str | None = None
+    description: str | None = None
+    condition: dict[str, Any] | None = None
+    series_default: str | None = None
+
+
+class UserScanImportItem(BaseModel):
+    """One browser-local scan submitted to ``POST /api/scans/import``."""
+
+    source_key: str | None = None
+    name: str
+    description: str = ""
+    condition: dict[str, Any]
+    series_default: str = "EQ"
+
+
+class UserScanImportRequest(BaseModel):
+    """Body of ``POST /api/scans/import``."""
+
+    scans: list[UserScanImportItem]
+
+
+class UserScanImportResponse(BaseModel):
+    """Counts returned by ``POST /api/scans/import``."""
+
+    imported: int
+    skipped: int

@@ -13,3 +13,6 @@ fastapi==0.166.0
 uvicorn==0.56.0
 python-dotenv==1.2.3
 pydantic==2.14.3
+# Phase 3 Google OAuth 2.0 ID-token verification and signed HttpOnly session cookies.
+google-auth==2.63.7
+itsdangerous==2.2.0
