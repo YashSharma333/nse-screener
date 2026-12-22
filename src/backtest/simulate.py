@@ -55,6 +55,15 @@ class Bars:
 
 
 @dataclass(frozen=True)
+class PartialFill:
+    """One partial exit fill taken before the final exit."""
+
+    index: int
+    price: float
+    reason: str  # partial_target or gap_partial_target
+
+
+@dataclass(frozen=True)
 class Walk:
     """How one trade ended.
 
@@ -69,6 +78,7 @@ class Walk:
     exit_price: float
     reason: str
     r_multiple: float
+    partial: PartialFill | None = None
 
 
 def _check_supported(exit_spec: ExitSpec) -> None:
@@ -129,8 +139,26 @@ def walk_trade(
         if exit_spec.move_to_breakeven_at_r is None
         else entry_price + exit_spec.move_to_breakeven_at_r * risk
     )
+    partial_spec = exit_spec.partial_exit
+    partial_price = (
+        None
+        if partial_spec is None
+        else target_price(
+            entry_price, first_stop, partial_spec.trigger_type, partial_spec.trigger_value
+        )
+    )
+    partial: PartialFill | None = None
 
     def done(index: int, price: float, reason: str) -> Walk:
+        if partial is None or partial_spec is None:
+            final_r = r_multiple(price, entry_price, first_stop)
+        else:
+            frac = partial_spec.exit_fraction
+            final_r = round(
+                frac * r_multiple(partial.price, entry_price, first_stop)
+                + (1.0 - frac) * r_multiple(price, entry_price, first_stop),
+                2,
+            )
         return Walk(
             entry_index=entry,
             entry_price=entry_price,
@@ -139,17 +167,23 @@ def walk_trade(
             exit_index=index,
             exit_price=price,
             reason=reason,
-            r_multiple=r_multiple(price, entry_price, first_stop),
+            r_multiple=final_r,
+            partial=partial,
         )
 
     highest = -math.inf
     for i in range(entry, n):
         open_, high, low = float(bars.open[i]), float(bars.high[i]), float(bars.low[i])
-        # 1. the bar itself: stop first, then target
+        # 1. the bar itself: stop first, then optional partial exit, then full target
         if open_ <= stop:
             return done(i, open_, "gap_stop")
         if low <= stop:
             return done(i, stop, "stop")
+        if partial is None and partial_price is not None:
+            if open_ >= partial_price:
+                partial = PartialFill(i, open_, "gap_partial_target")
+            elif high >= partial_price:
+                partial = PartialFill(i, partial_price, "partial_target")
         if target is not None:
             if open_ >= target:
                 return done(i, open_, "gap_target")
@@ -158,6 +192,12 @@ def walk_trade(
         # 2. the close: update the stop for the next bar from the highs up to this bar
         highest = max(highest, high)
         if breakeven_at is not None and highest >= breakeven_at:
+            stop = max(stop, entry_price)
+        if (
+            partial is not None
+            and partial_spec is not None
+            and partial_spec.move_sl_to_breakeven_after_partial
+        ):
             stop = max(stop, entry_price)
         bar_atr = float(bars.atr[i])
         if exit_spec.trailing_stop_type != "none" and exit_spec.trailing_stop_value is not None:

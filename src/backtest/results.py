@@ -174,6 +174,9 @@ def run_backtest(
             raise RuntimeError(f"could not read the dividends from the database: {exc}") from exc
 
     found = find_candidates(spec, start=first, end=last, series=series)
+    partial_fraction = (
+        spec.exit.partial_exit.exit_fraction if spec.exit.partial_exit is not None else None
+    )
     portfolio = allocate(
         found.rows,
         sizing=spec.sizing,
@@ -181,6 +184,7 @@ def run_backtest(
         dividends=dividends.rows,
         capital=amount,
         include_stcg=include_stcg,
+        partial_exit_fraction=partial_fraction,
     )
     closes = _closes_of_taken_trades(portfolio.trades, last)
     period = [day for day in dates if first <= day <= last]

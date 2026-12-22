@@ -64,6 +64,32 @@ class EntrySpec(BaseModel):
         return condition
 
 
+class PartialExitSpec(BaseModel):
+    """Specification for a single partial profit-booking exit before the final exit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exit_fraction: float = Field(
+        ...,
+        gt=0,
+        lt=1,
+        description="Fraction of position shares sold at the partial exit (e.g. 0.5 for 50%).",
+    )
+    trigger_type: Literal["rr_multiple", "percentage"] = Field(
+        ...,
+        description="Partial exit trigger model: 'rr_multiple' or 'percentage'.",
+    )
+    trigger_value: float = Field(
+        ...,
+        gt=0,
+        description="Trigger threshold: R-multiple (e.g. 1.5) or percentage gain (e.g. 10.0).",
+    )
+    move_sl_to_breakeven_after_partial: bool = Field(
+        default=False,
+        description="Move stop-loss to entry price from the next bar after the partial exit fills.",
+    )
+
+
 class ExitSpec(BaseModel):
     """Specification for risk containment and trade exit logic."""
 
@@ -97,6 +123,10 @@ class ExitSpec(BaseModel):
     move_to_breakeven_at_r: float | None = Field(
         default=None,
         description="R-multiple gain (e.g. 1.0R) at which the stop moves to breakeven. None = off.",
+    )
+    partial_exit: PartialExitSpec | None = Field(
+        default=None,
+        description="Optional single partial exit rule taken before the final exit.",
     )
     max_holding_days: int = Field(
         default=15,

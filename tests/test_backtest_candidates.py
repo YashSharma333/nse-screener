@@ -114,6 +114,9 @@ def test_the_columns_are_the_ones_the_portfolio_stage_reads() -> None:
         "exit_reason",
         "r_multiple",
         "signal_turnover",
+        "partial_exit_date",
+        "partial_exit_price",
+        "partial_exit_reason",
     ]
 
 
