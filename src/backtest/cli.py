@@ -1,7 +1,7 @@
 """Command line for backtests.
 
     python -m src.backtest.cli run <strategy .json | library id> [--start D] [--end D]
-                                    [--capital N] [--series EQ,BE] [--stcg]
+                                    [--capital N] [--series EQ,BE] [--stcg] [--no-dividends]
     python -m src.backtest.cli list
     python -m src.backtest.cli show <run id>
 
@@ -97,6 +97,7 @@ def _run(args: argparse.Namespace) -> int:
             capital=args.capital,
             series=series,
             include_stcg=args.stcg,
+            include_dividends=not args.no_dividends,
         )
     except (ValueError, ConditionError, RuntimeError, BacktestPricesMissingError) as error:
         return _fail(str(error))
@@ -161,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--capital", type=float, help="starting money in rupees (default 500000)")
     run.add_argument("--series", help="series to trade, e.g. EQ,BE (default: every series)")
     run.add_argument("--stcg", action="store_true", help="take short-term capital gains tax")
+    run.add_argument(
+        "--no-dividends",
+        action="store_true",
+        help="exclude cash dividends (price-only backtest)",
+    )
     run.set_defaults(handler=_run)
     commands.add_parser("list", help="saved runs, newest first").set_defaults(handler=_list)
     show = commands.add_parser("show", help="one saved run")

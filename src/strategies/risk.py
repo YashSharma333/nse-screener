@@ -139,6 +139,39 @@ def risk_reward(entry_price: float, stop_price: float, target: float) -> float:
     return round(r_gain / r_risk, 2)
 
 
+def sizing_equity(
+    equity: float,
+    capital: float,
+    compounding_mode: str = "continuous",
+    step_ratio: float | None = None,
+) -> float:
+    """Equity base used for position sizing under the chosen compounding mode.
+
+    - ``fixed``: always initial ``capital``.
+    - ``continuous``: live book ``equity``.
+    - ``step_ratio``: step up in multiplicative thresholds starting at ``capital``.
+      For ``step_ratio < 1`` (i.e. ``0.5``), each step multiplies by ``1 + step_ratio``
+      (``1.5x``). For ``step_ratio >= 1``, each step multiplies by ``step_ratio``
+      (``1.5`` -> ``1.5x``, ``2.0`` -> ``2.0x``). ``step_ratio == 1.0`` stays at ``capital``.
+    """
+    if compounding_mode == "fixed":
+        return float(capital)
+    if compounding_mode == "continuous":
+        return float(equity)
+    if compounding_mode == "step_ratio":
+        if step_ratio is None or step_ratio <= 0:
+            raise ValueError("step_ratio must be > 0 for compounding_mode='step_ratio'.")
+        if capital <= 0 or equity < capital:
+            return float(capital)
+        factor = 1.0 + step_ratio if step_ratio < 1.0 else step_ratio
+        if factor <= 1.0:
+            return float(capital)
+        # Small epsilon ensures exact threshold hits (e.g. equity == 1.5 * capital) step up.
+        level = math.floor(math.log(equity / capital) / math.log(factor) + 1e-12)
+        return float(capital * (factor ** max(0, level)))
+    raise ValueError(f"Unknown compounding_mode: '{compounding_mode}'")
+
+
 def position_size(
     equity: float,
     risk_percent: float,

@@ -38,7 +38,7 @@ from src.strategies.costs import (
     calculate_round_trip_costs,
     calculate_sell_costs,
 )
-from src.strategies.risk import portfolio_heat, position_size
+from src.strategies.risk import portfolio_heat, position_size, sizing_equity
 from src.strategies.spec import PositionSizingSpec
 
 SKIP_REASONS = ("already_open", "slots_full", "heat_limit", "no_cash", "zero_shares")
@@ -61,6 +61,13 @@ TRADE_COLUMNS = [
     "net_pnl",
     "r_multiple",
     "days_held",
+    "initial_stop",
+    "partial_shares",
+    "partial_exit_date",
+    "partial_exit_price",
+    "partial_exit_reason",
+    "partial_pnl",
+    "remaining_pnl",
 ]
 
 
@@ -81,7 +88,173 @@ class _Open:
     stop: float  # the initial stop
     exit_date: date
     at_open: bool
-    inflow: float  # cash back when it closes: sale proceeds less costs, plus dividends
+    inflow: float  # cash back when remaining closes: sale proceeds less costs, plus dividends
+    partial_date: date | None = None
+    partial_inflow: float = 0.0
+    partial_released: bool = False
+
+
+@dataclass(frozen=True)
+class _Settlement:
+    gross_pnl: float
+    total_friction: float
+    entry_costs: float
+    dividends: float
+    net_pnl: float
+    r_multiple: float
+    partial_shares: int
+    partial_exit_date: date | None
+    partial_exit_price: float | None
+    partial_exit_reason: str | None
+    partial_pnl: float
+    remaining_pnl: float
+    buy_outflow: float
+    partial_inflow: float
+    final_inflow: float
+
+
+def _settle_trade(
+    row: Any,
+    shares: int,
+    *,
+    partial_exit_fraction: float | None,
+    rates: dict[str, Any],
+    symbol_dividends: list[tuple[date, float]],
+    include_stcg: bool,
+) -> _Settlement:
+    """Compute multi-leg costs, dividends, and P&L across buy, partial sell, and final sell."""
+    bps = float(rates["default_slippage_bps"])
+    brokerage = float(rates["default_brokerage_per_order"])
+    dp_charge = float(rates["dp_charge_per_scrip_day"])
+    buy = calculate_buy_costs(row.entry_price, shares, bps, brokerage, rates)
+    raw_partial_date = getattr(row, "partial_exit_date", None)
+    has_partial = (
+        raw_partial_date is not None
+        and not pd.isna(raw_partial_date)
+        and partial_exit_fraction is not None
+        and 0 < partial_exit_fraction < 1
+        and shares >= 2
+    )
+
+    if not has_partial:
+        sell = calculate_sell_costs(row.exit_price, shares, bps, brokerage, dp_charge, rates)
+        trip = calculate_round_trip_costs(
+            row.entry_price,
+            row.exit_price,
+            shares,
+            slippage_bps=bps,
+            brokerage_per_order=brokerage,
+            dp_charge_per_scrip_day=dp_charge,
+            include_stcg=include_stcg,
+            rates=rates,
+        )
+        received = sum(
+            shares * amount
+            for _ex, amount in _credited(symbol_dividends, row.entry_date, row.exit_date)
+        )
+        profit = trip["profit_after_tax"] if include_stcg else trip["net_profit"]
+        return _Settlement(
+            gross_pnl=trip["gross_profit"],
+            total_friction=trip["total_friction"],
+            entry_costs=round(buy.total_friction, 2),
+            dividends=round(received, 2),
+            net_pnl=round(profit + received, 2),
+            r_multiple=row.r_multiple,
+            partial_shares=0,
+            partial_exit_date=None,
+            partial_exit_price=None,
+            partial_exit_reason=None,
+            partial_pnl=0.0,
+            remaining_pnl=round(profit, 2),
+            buy_outflow=buy.turnover + buy.total_cash_outflow,
+            partial_inflow=0.0,
+            final_inflow=sell.turnover - sell.total_cash_outflow + received,
+        )
+
+    partial_date: date = raw_partial_date
+    partial_price = float(row.partial_exit_price)
+    partial_reason = str(row.partial_exit_reason)
+    partial_shares = max(1, min(shares - 1, int(shares * partial_exit_fraction)))
+    remaining_shares = shares - partial_shares
+
+    partial_sell = calculate_sell_costs(
+        partial_price, partial_shares, bps, brokerage, dp_charge, rates
+    )
+    # DP is charged once per scrip per sell day; same-day final leg skips the second DP fee.
+    dp_final = 0.0 if partial_date == row.exit_date else dp_charge
+    final_sell = calculate_sell_costs(
+        row.exit_price, remaining_shares, bps, brokerage, dp_final, rates
+    )
+
+    ratio = partial_shares / shares
+    buy_turnover_partial = buy.turnover * ratio
+    buy_fee_partial = buy.total_cash_outflow * ratio
+    buy_turnover_rem = buy.turnover - buy_turnover_partial
+    buy_fee_rem = buy.total_cash_outflow - buy_fee_partial
+
+    partial_pnl = round(
+        (partial_sell.turnover - buy_turnover_partial)
+        - (buy_fee_partial + partial_sell.total_cash_outflow),
+        2,
+    )
+    remaining_pnl = round(
+        (final_sell.turnover - buy_turnover_rem) - (buy_fee_rem + final_sell.total_cash_outflow),
+        2,
+    )
+    gross_pnl = round(
+        (partial_price - row.entry_price) * partial_shares
+        + (row.exit_price - row.entry_price) * remaining_shares,
+        2,
+    )
+    total_friction = round(
+        buy.total_friction + partial_sell.total_friction + final_sell.total_friction, 2
+    )
+    net_before_tax = round(partial_pnl + remaining_pnl, 2)
+    stcg_tax = (
+        round(net_before_tax * float(rates["stcg_tax_rate"]), 2)
+        if include_stcg and net_before_tax > 0
+        else 0.0
+    )
+    profit = round(net_before_tax - stcg_tax, 2)
+    div_partial = sum(
+        partial_shares * amount
+        for _ex, amount in _credited(symbol_dividends, row.entry_date, partial_date)
+    )
+    div_rem = sum(
+        remaining_shares * amount
+        for _ex, amount in _credited(symbol_dividends, row.entry_date, row.exit_date)
+    )
+    received = round(div_partial + div_rem, 2)
+    initial_risk = shares * (row.entry_price - row.initial_stop)
+    realized_r = (
+        round(
+            (
+                partial_shares * (partial_price - row.entry_price)
+                + remaining_shares * (row.exit_price - row.entry_price)
+            )
+            / initial_risk,
+            2,
+        )
+        if initial_risk > 0
+        else row.r_multiple
+    )
+    return _Settlement(
+        gross_pnl=gross_pnl,
+        total_friction=total_friction,
+        entry_costs=round(buy.total_friction, 2),
+        dividends=received,
+        net_pnl=round(profit + received, 2),
+        r_multiple=realized_r,
+        partial_shares=partial_shares,
+        partial_exit_date=partial_date,
+        partial_exit_price=partial_price,
+        partial_exit_reason=partial_reason,
+        partial_pnl=partial_pnl,
+        remaining_pnl=remaining_pnl,
+        buy_outflow=buy.turnover + buy.total_cash_outflow,
+        partial_inflow=partial_sell.turnover - partial_sell.total_cash_outflow + div_partial,
+        final_inflow=final_sell.turnover - final_sell.total_cash_outflow + div_rem,
+    )
 
 
 def _credited(rows: list[tuple[date, float]], entry: date, exit_: date) -> list[tuple[date, float]]:
@@ -119,6 +292,7 @@ def allocate(
     dividends: pd.DataFrame,
     capital: float,
     include_stcg: bool = False,
+    partial_exit_fraction: float | None = None,
 ) -> Portfolio:
     """Take or skip each candidate trade in entry order; see the module docstring for the rules.
 
@@ -126,8 +300,6 @@ def allocate(
     ``symbol``, ``ex_date`` and ``amount``. Deterministic: the same input gives the same trades.
     """
     bps = float(rates["default_slippage_bps"])
-    brokerage = float(rates["default_brokerage_per_order"])
-    dp_charge = float(rates["dp_charge_per_scrip_day"])
     dividend_rows = _by_symbol(dividends)
     ordered = candidates.sort_values(
         ["entry_date", "signal_turnover", "symbol"], ascending=[True, False, True], kind="stable"
@@ -140,12 +312,21 @@ def allocate(
 
     for row in ordered.itertuples(index=False):
         day = row.entry_date
-        # free what has exited by the open of this day
+        # free what has exited by the open of this day (including completed partial exits)
         still_open = []
         for position in held:
             if position.exit_date < day or (position.exit_date == day and position.at_open):
+                if position.partial_date is not None and not position.partial_released:
+                    cash += position.partial_inflow
                 cash += position.inflow
             else:
+                if (
+                    position.partial_date is not None
+                    and not position.partial_released
+                    and position.partial_date < day
+                ):
+                    cash += position.partial_inflow
+                    position.partial_released = True
                 still_open.append(position)
         held = still_open
 
@@ -157,11 +338,18 @@ def allocate(
             continue
         fill = row.entry_price * (1.0 + bps / 10000.0)
         equity = cash + sum(position.shares * position.fill for position in held)
-        wanted = position_size(
+        sizing_base = sizing_equity(
             equity=equity,
+            capital=capital,
+            compounding_mode=sizing.compounding_mode,
+            step_ratio=sizing.step_ratio,
+        )
+        wanted = position_size(
+            equity=sizing_base,
             risk_percent=sizing.risk_percent,
             entry_price=fill,
             stop_price=row.initial_stop,
+            max_allocation_percent=sizing.max_allocation_percent,
             fixed_amount=sizing.fixed_amount,
         )
         if wanted == 0:
@@ -176,27 +364,16 @@ def allocate(
             skipped["heat_limit"] += 1
             continue
 
-        buy = calculate_buy_costs(row.entry_price, shares, bps, brokerage, rates)
-        sell = calculate_sell_costs(row.exit_price, shares, bps, brokerage, dp_charge, rates)
-        trip = calculate_round_trip_costs(
-            row.entry_price,
-            row.exit_price,
+        settled = _settle_trade(
+            row,
             shares,
-            slippage_bps=bps,
-            brokerage_per_order=brokerage,
-            dp_charge_per_scrip_day=dp_charge,
-            include_stcg=include_stcg,
+            partial_exit_fraction=partial_exit_fraction,
             rates=rates,
+            symbol_dividends=dividend_rows.get(str(row.symbol), []),
+            include_stcg=include_stcg,
         )
-        received = sum(
-            shares * amount
-            for _ex, amount in _credited(
-                dividend_rows.get(str(row.symbol), []), row.entry_date, row.exit_date
-            )
-        )
-        dividends_total += received
-        profit = trip["profit_after_tax"] if include_stcg else trip["net_profit"]
-        cash -= buy.turnover + buy.total_cash_outflow
+        dividends_total += settled.dividends
+        cash -= settled.buy_outflow
         held.append(
             _Open(
                 symbol=str(row.symbol),
@@ -205,7 +382,9 @@ def allocate(
                 stop=row.initial_stop,
                 exit_date=row.exit_date,
                 at_open=row.exit_reason in _EXITS_AT_THE_OPEN,
-                inflow=sell.turnover - sell.total_cash_outflow + received,
+                inflow=settled.final_inflow,
+                partial_date=settled.partial_exit_date,
+                partial_inflow=settled.partial_inflow,
             )
         )
         trades.append(
@@ -218,13 +397,20 @@ def allocate(
                 row.entry_price,
                 row.exit_price,
                 row.exit_reason,
-                trip["gross_profit"],
-                trip["total_friction"],
-                round(buy.total_friction, 2),
-                round(received, 2),
-                round(profit + received, 2),
-                row.r_multiple,
+                settled.gross_pnl,
+                settled.total_friction,
+                settled.entry_costs,
+                settled.dividends,
+                settled.net_pnl,
+                settled.r_multiple,
                 (row.exit_date - row.entry_date).days,
+                row.initial_stop,
+                settled.partial_shares,
+                settled.partial_exit_date,
+                settled.partial_exit_price,
+                settled.partial_exit_reason,
+                settled.partial_pnl,
+                settled.remaining_pnl,
             )
         )
     table = pd.DataFrame(trades, columns=TRADE_COLUMNS)
@@ -270,7 +456,39 @@ def equity_curve(
         known = series_of.get(trade.symbol, pd.Series(dtype=float))
         everything = sorted({*known.index, *span})
         price = known.reindex(everything).ffill().reindex(span).fillna(trade.entry_price)
-        value = trade.shares * price.to_numpy(dtype=float)
+        price_arr = price.to_numpy(dtype=float)
+        partial_shares = int(getattr(trade, "partial_shares", 0) or 0)
+        raw_partial_date = getattr(trade, "partial_exit_date", None)
+        if partial_shares > 0 and raw_partial_date is not None and not pd.isna(raw_partial_date):
+            split_at = bisect.bisect_left(dates, raw_partial_date)
+            mid = min(max(split_at, first), last)
+            remaining_shares = trade.shares - partial_shares
+            if mid > first:
+                val1 = trade.shares * price_arr[: mid - first]
+                unrealised[first:mid] += val1 - trade.shares * trade.entry_price - trade.entry_costs
+                marked[first:mid] += val1
+            if last > mid:
+                rem_ratio = remaining_shares / trade.shares
+                val2 = remaining_shares * price_arr[mid - first :]
+                unrealised[mid:last] += (
+                    val2 - remaining_shares * trade.entry_price - trade.entry_costs * rem_ratio
+                )
+                marked[mid:last] += val2
+            if mid < size:
+                realised[mid] += float(trade.partial_pnl)
+            if last < size:
+                realised[last] += float(trade.remaining_pnl)
+            open_count[first:last] += 1
+            for ex_date, amount in _credited(
+                dividend_rows.get(trade.symbol, []), trade.entry_date, trade.exit_date
+            ):
+                at = bisect.bisect_left(dates, ex_date)
+                if at < size:
+                    div_shares = trade.shares if ex_date <= raw_partial_date else remaining_shares
+                    received[at] += div_shares * amount
+            continue
+
+        value = trade.shares * price_arr
         unrealised[first:last] += value - trade.shares * trade.entry_price - trade.entry_costs
         marked[first:last] += value
         open_count[first:last] += 1

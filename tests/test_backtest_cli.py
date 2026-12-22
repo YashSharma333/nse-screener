@@ -76,6 +76,7 @@ def test_the_options_are_recorded_in_the_run(tmp_path: Path) -> None:
         "capital": 250000.0,
         "series": ["EQ", "SM"],
         "include_stcg": True,
+        "include_dividends": True,
     }
 
 
@@ -151,9 +152,25 @@ def test_the_readme_lists_the_command_and_its_options(capsys: pytest.CaptureFixt
     assert "python -m src.backtest.cli run" in readme
     for word in ("list", "show"):
         assert f"python -m src.backtest.cli {word}" in readme
-    for flag in ("--start", "--end", "--capital", "--series", "--stcg"):
+    for flag in ("--start", "--end", "--capital", "--series", "--stcg", "--no-dividends"):
         assert flag in help_text
         assert flag in readme
+
+
+def test_no_dividends_flag_disables_dividend_crediting(monkeypatch: pytest.MonkeyPatch) -> None:
+    called = False
+
+    def fail_if_called():
+        nonlocal called
+        called = True
+        raise AssertionError("load_dividends should not be called with --no-dividends")
+
+    monkeypatch.setattr("src.backtest.results.load_dividends", fail_if_called)
+    assert run_cli("run", "test_strategy", "--no-dividends") == 0
+    assert not called
+    run = only_run()
+    assert run.params["include_dividends"] is False
+    assert run.summary["dividends"] == 0.0
 
 
 def test_the_saved_run_json_is_valid_json_with_the_flag() -> None:

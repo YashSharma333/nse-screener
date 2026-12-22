@@ -210,6 +210,10 @@ def test_summary_numbers_on_a_known_trade_list() -> None:
         }
     )
     summary = summarize(trades, equity, 10000.0)
+    overall = summary.pop("overall_metrics")
+    averages = summary.pop("performance_averages")
+    assert len(overall) == 12
+    assert len(averages) == 15
     assert summary == {
         "trades": 3,
         "wins": 2,
@@ -227,6 +231,60 @@ def test_summary_numbers_on_a_known_trade_list() -> None:
     }
 
 
+def test_all_27_metrics_on_known_trades() -> None:
+    trades = pd.DataFrame(
+        {
+            "entry_price": [100.0, 100.0, 200.0, 100.0],
+            "initial_stop": [95.0, 95.0, 190.0, 90.0],
+            "shares": [20, 20, 10, 10],
+            "net_pnl": [300.0, 200.0, -100.0, -50.0],
+            "gross_pnl": [320.0, 220.0, -80.0, -30.0],
+            "costs": [20.0, 20.0, 20.0, 20.0],
+            "dividends": [0.0, 0.0, 0.0, 0.0],
+            "r_multiple": [3.0, 2.0, -1.0, -0.5],
+            "days_held": [6, 4, 3, 5],
+        }
+    )
+    equity = pd.DataFrame(
+        {
+            "date": [date(2024, 1, d) for d in (1, 2, 3, 4, 5)],
+            "equity": [10000.0, 10300.0, 10500.0, 10400.0, 10350.0],
+        }
+    )
+    summary = summarize(trades, equity, 10000.0)
+    assert summary["overall_metrics"] == {
+        "total_trades": 4,
+        "winning_trades": 2,
+        "losing_trades": 2,
+        "win_rate_pct": 50.0,
+        "total_net_pnl": 350.0,
+        "total_return_on_capital_pct": 3.5,
+        "expectancy_per_trade": 87.5,
+        "max_winning_streak": 2,
+        "max_losing_streak": 2,
+        "peak_pnl": 500.0,
+        "max_drawdown_rs": 150.0,
+        "max_drawdown_pct": pytest.approx(1.43),
+    }
+    assert summary["performance_averages"] == {
+        "avg_winner_pct": 12.5,
+        "avg_winner_rs": 250.0,
+        "avg_loser_pct": -5.0,
+        "avg_loser_rs": -75.0,
+        "payoff_ratio": pytest.approx(3.33),
+        "avg_realized_rr_winners": 2.5,
+        "avg_holding_days_all": 4.5,
+        "avg_holding_days_winners": 5.0,
+        "avg_holding_days_losers": 4.0,
+        "profit_factor": pytest.approx(3.33),
+        "avg_initial_risk_rs": 100.0,
+        "avg_initial_risk_pct": 6.25,
+        "expectancy_r": pytest.approx(0.88),
+        "avg_realized_r_winners": 2.5,
+        "avg_realized_r_losers": -0.75,
+    }
+
+
 def test_the_summary_of_a_run_with_no_trades_is_zeros() -> None:
     equity = pd.DataFrame({"date": [DAYS[0], DAYS[1]], "equity": [5000.0, 5000.0]})
     summary = summarize(pd.DataFrame(columns=["net_pnl"]), equity, 5000.0)
@@ -235,6 +293,11 @@ def test_the_summary_of_a_run_with_no_trades_is_zeros() -> None:
     assert summary["total_return_pct"] == 0.0
     assert summary["max_drawdown_pct"] == 0.0
     assert summary["final_equity"] == 5000.0
+    assert len(summary["overall_metrics"]) == 12
+    assert len(summary["performance_averages"]) == 15
+    assert summary["overall_metrics"]["total_trades"] == 0
+    assert summary["performance_averages"]["profit_factor"] is None
+    assert summary["performance_averages"]["payoff_ratio"] is None
 
 
 def test_a_missing_price_file_says_what_to_run() -> None:

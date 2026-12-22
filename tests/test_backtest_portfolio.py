@@ -204,6 +204,13 @@ def test_the_trade_columns_are_the_ones_the_summary_reads() -> None:
         "net_pnl",
         "r_multiple",
         "days_held",
+        "initial_stop",
+        "partial_shares",
+        "partial_exit_date",
+        "partial_exit_price",
+        "partial_exit_reason",
+        "partial_pnl",
+        "remaining_pnl",
     ]
 
 
@@ -307,3 +314,54 @@ def test_no_trades_gives_a_flat_curve() -> None:
     assert list(curve["equity"]) == [5.0e5] * 5
     assert list(curve["open_positions"]) == [0] * 5
     assert isinstance(curve["date"].iloc[0], date)
+
+
+def test_partial_exit_charges_separate_dp_and_splits_pnl_and_equity() -> None:
+    row = candidate("AAA", 2, 8, entry_price=100.0, stop=95.0, exit_price=110.0, reason="target")
+    row["partial_exit_date"] = D[5]
+    row["partial_exit_price"] = 105.0
+    row["partial_exit_reason"] = "partial_target"
+    rates = {
+        **ZERO_RATES,
+        "dp_charge_per_scrip_day": 15.93,
+        "default_brokerage_per_order": 0.0,
+    }
+    result = allocate(
+        frame(row),
+        sizing=sizing(risk_percent=1.0, max_positions=5),
+        rates=rates,
+        dividends=NO_DIVIDENDS,
+        capital=100000.0,
+        partial_exit_fraction=0.5,
+    )
+    trade = result.trades.iloc[0]
+    assert int(trade["shares"]) == 200
+    assert int(trade["partial_shares"]) == 100
+    # Two distinct sell days -> 2x DP charge (31.86)
+    assert trade["costs"] == pytest.approx(31.86)
+    assert trade["partial_pnl"] == pytest.approx(500.0 - 15.93)
+    assert trade["remaining_pnl"] == pytest.approx(1000.0 - 15.93)
+    assert trade["net_pnl"] == pytest.approx(1500.0 - 31.86)
+    assert trade["r_multiple"] == pytest.approx(1.5)  # 0.5*1R + 0.5*2R
+
+    closes = closes_for("AAA", {2: 100.0, 3: 102.0, 4: 103.0, 5: 105.0, 6: 107.0, 7: 109.0})
+    curve = equity_curve(result.trades, closes, NO_DIVIDENDS, capital=100000.0, dates=D[:10])
+    assert curve["equity"].iloc[-1] == pytest.approx(100000.0 + trade["net_pnl"])
+
+
+def test_partial_exit_same_day_charges_dp_once() -> None:
+    row = candidate("AAA", 2, 5, entry_price=100.0, stop=95.0, exit_price=110.0, reason="target")
+    row["partial_exit_date"] = D[5]
+    row["partial_exit_price"] = 105.0
+    row["partial_exit_reason"] = "partial_target"
+    rates = {**ZERO_RATES, "dp_charge_per_scrip_day": 15.93}
+    result = allocate(
+        frame(row),
+        sizing=sizing(risk_percent=1.0, max_positions=5),
+        rates=rates,
+        dividends=NO_DIVIDENDS,
+        capital=100000.0,
+        partial_exit_fraction=0.5,
+    )
+    trade = result.trades.iloc[0]
+    assert trade["costs"] == pytest.approx(15.93)

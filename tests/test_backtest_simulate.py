@@ -205,3 +205,50 @@ def test_the_walk_ignores_every_bar_after_its_exit(rows) -> None:
     # and garbage after the exit changes nothing
     garbage = rows[: full.exit_index + 1] + [(1e9, 1e9, 0.0, -1e9)] * 3
     assert walk(garbage, spec) == full
+
+
+def test_partial_exit_and_breakeven_move_from_next_bar() -> None:
+    from src.strategies.spec import PartialExitSpec
+
+    spec = exit_spec(
+        target_type="rr_multiple",
+        target_value=3.0,
+        partial_exit=PartialExitSpec(
+            exit_fraction=0.5,
+            trigger_type="rr_multiple",
+            trigger_value=1.0,
+            move_sl_to_breakeven_after_partial=True,
+        ),
+    )
+    # entry 100, stop 95 (1R = 5), partial 1R = 105, target 3R = 115
+    # bar 2 hits 105 partial; bar 3 drops to 99 -> exits remaining at breakeven (100)
+    result = walk([FLAT, (100, 101, 99, 100), (101, 106, 100.5, 104), (101, 102, 99, 99.5)], spec)
+    assert isinstance(result, Walk)
+    assert result.partial is not None
+    assert (result.partial.index, result.partial.price, result.partial.reason) == (
+        2,
+        105.0,
+        "partial_target",
+    )
+    assert (result.exit_index, result.exit_price, result.reason) == (3, 100.0, "stop")
+    assert result.r_multiple == 0.5  # 0.5 * 1.0R + 0.5 * 0.0R
+
+
+def test_partial_exit_stop_wins_same_bar_tie() -> None:
+    from src.strategies.spec import PartialExitSpec
+
+    spec = exit_spec(
+        target_type="rr_multiple",
+        target_value=3.0,
+        partial_exit=PartialExitSpec(
+            exit_fraction=0.5,
+            trigger_type="rr_multiple",
+            trigger_value=1.0,
+            move_sl_to_breakeven_after_partial=True,
+        ),
+    )
+    # Same bar hits both stop (95) and partial trigger (105): stop always wins
+    result = walk([FLAT, (100, 101, 99, 100), (100, 107, 94, 100)], spec)
+    assert isinstance(result, Walk)
+    assert result.partial is None
+    assert (result.exit_price, result.reason) == (95.0, "stop")

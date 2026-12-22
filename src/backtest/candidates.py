@@ -46,6 +46,9 @@ COLUMNS = [
     "exit_reason",
     "r_multiple",
     "signal_turnover",
+    "partial_exit_date",
+    "partial_exit_price",
+    "partial_exit_reason",
 ]
 
 
@@ -174,6 +177,9 @@ def find_candidates(
                         walk.reason,
                         walk.r_multiple,
                         close[first + index] * volume[first + index],
+                        None if walk.partial is None else dates[first + walk.partial.index],
+                        np.nan if walk.partial is None else walk.partial.price,
+                        None if walk.partial is None else walk.partial.reason,
                     )
                 )
     table = pd.DataFrame(rows, columns=COLUMNS)

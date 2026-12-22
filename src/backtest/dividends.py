@@ -24,7 +24,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.common.db import use_session
-from src.db.models import CorporateAction
+from src.db.models import AdjFactor, CorporateAction
+from src.etl.adjusted_prices import cumulative_factors
 
 DIVIDEND_ACTION_TYPE = "DIVIDEND"
 
@@ -70,15 +71,44 @@ def read_dividend(subject: str) -> DividendText:
 class Dividends:
     """The credit-able dividends and how many rows were left out, and why."""
 
-    rows: pd.DataFrame  # symbol, ex_date (date), amount (rupees per share)
+    rows: pd.DataFrame  # symbol, ex_date (date), amount (rupees per adjusted share)
     unparsed: int  # dividend rows with no readable amount (or a percent without a face value)
     ignored: int  # DIVIDEND-typed rows that are not stock dividends (interest, distributions)
+    absorbed: int = 0  # dividend rows skipped because an adj_factor exists on the same ex_date
+
+
+def _apply_adj_factors(
+    seen: dict[tuple[str, date], set[float]],
+    factors_by_symbol: dict[str, list[tuple[date, float]]],
+) -> tuple[list[tuple[str, date, float]], int]:
+    """Skip ex-dates already absorbed by an adj_factor and scale the rest to adjusted shares."""
+    rows: list[tuple[str, date, float]] = []
+    absorbed = 0
+    for (symbol, ex_date), amounts in sorted(seen.items()):
+        events = factors_by_symbol.get(symbol, [])
+        if any(event_date == ex_date for event_date, _ in events):
+            absorbed += 1
+            continue
+        amount = sum(amounts)
+        if events:
+            events_df = pd.DataFrame(events, columns=["date", "factor"])
+            factor = float(cumulative_factors([ex_date], events_df)[0])
+            amount = round(amount * factor, 6)
+        rows.append((symbol, ex_date, amount))
+    return rows, absorbed
 
 
 def load_dividends(session: Session | None = None) -> Dividends:
-    """Every readable cash dividend: one row per symbol and ex-date, amounts of different
-    dividends on the same day added (final plus special); the same amount listed twice on one day
-    (the AGM and the plain wording of one dividend) counts once. A zero amount is dropped."""
+    """Every readable cash dividend scaled to the adjusted share basis.
+
+    One row per symbol and ex-date; amounts of different dividends on the same day are added
+    (final plus special), while the same amount listed twice on one day (the AGM and plain
+    wording of one dividend) counts once. Rows whose ``(symbol, ex_date)`` already has an
+    ``adj_factors`` entry are skipped (``absorbed``) to avoid double-counting extraordinary
+    payouts already reflected in adjusted prices. Remaining amounts are multiplied by the
+    cumulative backward adjustment factor of all events strictly after ``ex_date``, matching
+    ``src.etl.adjusted_prices.cumulative_factors``.
+    """
     with use_session(session) as db:
         found = db.execute(
             select(
@@ -88,6 +118,7 @@ def load_dividends(session: Session | None = None) -> Dividends:
                 CorporateAction.face_value,
             ).where(CorporateAction.action_type == DIVIDEND_ACTION_TYPE)
         ).all()
+        factor_rows = db.execute(select(AdjFactor.symbol, AdjFactor.date, AdjFactor.factor)).all()
     unparsed = ignored = 0
     seen: dict[tuple[str, date], set[float]] = {}
     for symbol, ex_date, subject, face_value in found:
@@ -105,8 +136,9 @@ def load_dividends(session: Session | None = None) -> Dividends:
             continue
         if amount > 0:
             seen.setdefault((symbol, ex_date), set()).add(round(amount, 6))
-    table = pd.DataFrame(
-        [(symbol, ex_date, sum(amounts)) for (symbol, ex_date), amounts in sorted(seen.items())],
-        columns=["symbol", "ex_date", "amount"],
-    )
-    return Dividends(rows=table, unparsed=unparsed, ignored=ignored)
+    factors_by_symbol: dict[str, list[tuple[date, float]]] = {}
+    for symbol, event_date, factor in factor_rows:
+        factors_by_symbol.setdefault(str(symbol), []).append((event_date, float(factor)))
+    scaled, absorbed = _apply_adj_factors(seen, factors_by_symbol)
+    table = pd.DataFrame(scaled, columns=["symbol", "ex_date", "amount"])
+    return Dividends(rows=table, unparsed=unparsed, ignored=ignored, absorbed=absorbed)

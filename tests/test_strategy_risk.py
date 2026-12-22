@@ -157,3 +157,33 @@ def test_r_multiple_and_portfolio_heat():
 
     # Position size edge cases
     assert position_size(0.0, 1.0, 100.0, 90.0) == 0
+
+
+def test_sizing_equity_compounding_modes():
+    from src.strategies.risk import sizing_equity
+
+    capital = 100_000.0
+    assert sizing_equity(180_000.0, capital, "fixed") == 100_000.0
+    assert sizing_equity(180_000.0, capital, "continuous") == 180_000.0
+
+    # Multiplicative for step_ratio >= 1; 1 + ratio for step_ratio == 0.5
+    assert sizing_equity(149_999.0, capital, "step_ratio", 0.5) == pytest.approx(100_000.0)
+    assert sizing_equity(150_000.0, capital, "step_ratio", 0.5) == pytest.approx(150_000.0)
+    assert sizing_equity(225_000.0, capital, "step_ratio", 0.5) == pytest.approx(225_000.0)
+
+    assert sizing_equity(149_999.0, capital, "step_ratio", 1.5) == pytest.approx(100_000.0)
+    assert sizing_equity(150_000.0, capital, "step_ratio", 1.5) == pytest.approx(150_000.0)
+
+    assert sizing_equity(199_999.0, capital, "step_ratio", 2.0) == pytest.approx(100_000.0)
+    assert sizing_equity(200_000.0, capital, "step_ratio", 2.0) == pytest.approx(200_000.0)
+    assert sizing_equity(400_000.0, capital, "step_ratio", 2.0) == pytest.approx(400_000.0)
+
+    # Below initial capital stays at initial capital base
+    assert sizing_equity(80_000.0, capital, "step_ratio", 2.0) == pytest.approx(100_000.0)
+    # step_ratio == 1.0 stays at initial capital (factor 1.0)
+    assert sizing_equity(250_000.0, capital, "step_ratio", 1.0) == pytest.approx(100_000.0)
+
+    with pytest.raises(ValueError, match="step_ratio"):
+        sizing_equity(150_000.0, capital, "step_ratio", None)
+    with pytest.raises(ValueError, match="compounding_mode"):
+        sizing_equity(150_000.0, capital, "invalid")

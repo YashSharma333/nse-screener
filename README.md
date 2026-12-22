@@ -127,8 +127,9 @@ python -m src.backtest.cli show <run id>
 (signal at the close, fill at the next open, the stop wins a same-bar tie, gaps exit at the open, costs and
 slippage always on, dividends credited as cash) and saves the run in `data/backtests/<run id>/` (`run.json`,
 `trades.parquet`, `equity.parquet`). Options: `--start` and `--end` (dates, default from day 253 of the data to
-the newest day), `--capital` (rupees, default 500000), `--series` (default every series) and `--stcg` (take
-short-term capital gains tax). `list` shows saved runs, `show <run id>` one run. Every run carries
+the newest day), `--capital` (rupees, default 500000), `--series` (default every series), `--stcg` (take
+short-term capital gains tax) and `--no-dividends` (exclude cash dividends for a price-only backtest).
+`list` shows saved runs, `show <run id>` one run. Every run carries
 `survivorship_biased`: there is no per-date list of tradable stocks yet.
 
 ## Daily use
