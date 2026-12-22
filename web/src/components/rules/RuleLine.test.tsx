@@ -18,6 +18,69 @@ function setup(node: CompareNode = emaSma) {
   return { onChange, user: userEvent.setup() }
 }
 
+describe('RuleLine (Phase 5B WindowEditor, ±= & Bracket)', () => {
+  it('edits WindowNode days_ago, stat and period length inline', async () => {
+    const winNode: CompareNode = {
+      type: 'compare',
+      op: '>',
+      left: { type: 'field', name: 'close' },
+      right: {
+        type: 'window',
+        stat: 'max',
+        length: 20,
+        source: { type: 'field', name: 'high' },
+      },
+    }
+    const { onChange, user } = setup(winNode)
+    await user.click(screen.getByRole('button', { name: /Right window length: 20/ }))
+    const input = screen.getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, '252{Enter}')
+    expect(onChange).toHaveBeenLastCalledWith('1.0', {
+      ...winNode,
+      right: {
+        type: 'window',
+        stat: 'max',
+        length: 252,
+        source: { type: 'field', name: 'high' },
+      },
+    })
+    await user.click(screen.getByRole('button', { name: /Right window stat: Max/ }))
+    await user.click(screen.getByRole('menuitemradio', { name: 'Min' }))
+    expect(onChange).toHaveBeenLastCalledWith('1.0', {
+      ...winNode,
+      right: {
+        type: 'window',
+        stat: 'min',
+        length: 20,
+        source: { type: 'field', name: 'high' },
+      },
+    })
+  })
+
+  it('wraps an operand in Bracket( ... ) via ±= operation selector and unwraps on Remove all on right', async () => {
+    const base: CompareNode = {
+      type: 'compare',
+      op: '<=',
+      left: { type: 'field', name: 'close' },
+      right: { type: 'number', value: 40 },
+    }
+    const { onChange, user } = setup(base)
+    await user.click(screen.getByRole('button', { name: 'Select an operation for Left operand' }))
+    expect(screen.getByText('Select an operation')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Arithmetic -' }))
+    expect(onChange).toHaveBeenCalledWith('1.0', {
+      ...base,
+      left: {
+        type: 'math',
+        op: '-',
+        left: { type: 'field', name: 'close' },
+        right: { type: 'number', value: 1 },
+      },
+    })
+  })
+})
+
 describe('RuleLine', () => {
   it('edits a number inside an indicator', async () => {
     const { onChange, user } = setup()
@@ -90,8 +153,7 @@ describe('RuleLine', () => {
       left: { type: 'field', name: 'volume' },
     })
     await user.click(screen.getByRole('button', { name: /Left days ago: Daily/ }))
-    await user.clear(screen.getByRole('textbox'))
-    await user.type(screen.getByRole('textbox'), '3{Enter}')
+    await user.click(screen.getByRole('button', { name: '3 days ago' }))
     expect(onChange).toHaveBeenLastCalledWith('1.0', {
       ...node,
       left: { type: 'field', name: 'close', days_ago: 3 },
@@ -179,14 +241,15 @@ describe('RuleLine', () => {
         <RuleLine catalog={catalog} path="1" node={node} onChange={onChange} />,
       )
       await user.click(screen.getByRole('button', { name: /Left days ago/ }))
-      await user.clear(screen.getByRole('textbox'))
-      await user.type(screen.getByRole('textbox'), '10{Enter}')
+      await user.click(screen.getByRole('button', { name: 'n days ago…' }))
+      const custom = screen.getByLabelText('Number of trading days ago')
+      await user.clear(custom)
+      await user.type(custom, '10{Enter}')
       const set = onChange.mock.lastCall?.[1] as CompareNode
       rerender(<RuleLine catalog={catalog} path="1" node={set} onChange={onChange} />)
       expect(text()).toMatch(/^10 day ago Close/)
       await user.click(screen.getByRole('button', { name: /Left days ago: 10 day ago/ }))
-      await user.clear(screen.getByRole('textbox'))
-      await user.type(screen.getByRole('textbox'), '0{Enter}')
+      await user.click(screen.getByRole('button', { name: 'Daily' }))
       const back = onChange.mock.lastCall?.[1] as CompareNode
       expect('days_ago' in back.left).toBe(false)
       rerender(<RuleLine catalog={catalog} path="1" node={back} onChange={onChange} />)

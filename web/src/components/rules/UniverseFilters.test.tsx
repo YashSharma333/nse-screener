@@ -5,12 +5,6 @@ import { UniverseFilters, type UniverseFiltersProps } from './UniverseFilters'
 
 function setup(over: Partial<UniverseFiltersProps> = {}) {
   const props: UniverseFiltersProps = {
-    chips: [
-      { series: 'EQ', matches: 42, scanned: 2433 },
-      { series: 'SM', matches: 0, scanned: 383 },
-    ],
-    selected: ['EQ'],
-    onToggleSeries: vi.fn(),
     minCapText: '',
     onMinCapChange: vi.fn(),
     ...over,
@@ -20,18 +14,9 @@ function setup(over: Partial<UniverseFiltersProps> = {}) {
 }
 
 describe('UniverseFilters', () => {
-  it('shows matches / scanned with Indian grouping and aria-pressed', () => {
-    setup({ chips: [{ series: 'EQ', matches: 42, scanned: 250000 }, { series: 'SM' }] })
-    expect(screen.getByRole('button', { name: 'EQ 42 / 2,50,000' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    expect(screen.getByRole('button', { name: 'SM' })).toHaveAttribute('aria-pressed', 'false')
-  })
-  it('toggles a chip', async () => {
-    const props = setup()
-    await userEvent.click(screen.getByRole('button', { name: 'SM 0 / 383' }))
-    expect(props.onToggleSeries).toHaveBeenCalledWith('SM')
+  it('no longer renders the series pill bar (moved to root group header)', () => {
+    setup()
+    expect(screen.queryByRole('group', { name: 'Series' })).not.toBeInTheDocument()
   })
   it('reports typed market cap text and shows an error', async () => {
     const props = setup({ minCapError: 'Enter a number' })

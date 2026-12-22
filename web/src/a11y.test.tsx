@@ -168,7 +168,7 @@ describe('accessibility (axe, plus the checks axe cannot make)', { timeout: 6000
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(plus).toHaveFocus()
     await user.click(plus)
-    await user.keyboard('new rule{Enter}')
+    await user.keyboard('close{Enter}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(plus).toHaveFocus()
   }, 30000)

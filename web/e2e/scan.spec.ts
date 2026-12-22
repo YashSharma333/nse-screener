@@ -84,8 +84,10 @@ test('run a scan, filter by series without a new request, open a stock', async (
   expect(api.scanBodies).toHaveLength(1)
   expect(api.scanBodies[0]).toEqual({ condition: scans[0]?.condition })
 
-  // Adding a series chip only filters the rows already received.
+  // Adding a series in the root segment selector only filters the rows already received.
+  await page.getByRole('button', { name: /^Segment filter:/ }).click()
   await page.getByRole('group', { name: 'Series' }).getByRole('button', { name: /^SM/ }).click()
+  await page.keyboard.press('Escape')
   await expect(bodyRows(page)).toHaveCount(scan.rows.length)
   await expect(page.getByRole('table')).toContainText('BBB')
   expect(api.scanBodies).toHaveLength(1)

@@ -115,15 +115,23 @@ describe('GroupView', () => {
     expect(screen.getByText('SM 2 · ST 0')).toBeInTheDocument()
     expect(screen.getAllByText('2 pass').length).toBeGreaterThan(0)
   })
-  it('changes the group mode with the labelled select', async () => {
+  it('changes the group mode and polarity with the two header selects', async () => {
     const { onChange } = setup()
     const select = screen.getByRole('combobox', { name: 'Group 1 mode' })
-    expect(select).toHaveTextContent('At least 1 of these')
+    expect(select).toHaveTextContent('any 1')
     await userEvent.click(select)
-    await userEvent.click(await screen.findByRole('option', { name: 'Exactly 1 of these' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'any 2' }))
     expect(
       (onChange.mock.calls[0]?.[0] as GroupNode & { children: GroupNode[] }).children[1]?.mode,
-    ).toBe('any_1')
+    ).toBe('any_2')
+
+    const polarity = screen.getByRole('combobox', { name: 'Group 1 polarity' })
+    expect(polarity).toHaveTextContent('passes')
+    await userEvent.click(polarity)
+    await userEvent.click(await screen.findByRole('option', { name: 'fails' }))
+    expect(
+      (onChange.mock.calls[1]?.[0] as GroupNode & { children: GroupNode[] }).children[1]?.negate,
+    ).toBe(true)
   })
   it('renders a deeply nested tree without failing', () => {
     let node: GroupNode = { type: 'group', mode: 'all', children: [cmp(1)] }

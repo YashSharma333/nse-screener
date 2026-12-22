@@ -923,11 +923,9 @@ describe('Screener results', () => {
     const id = seededMine()
     renderAt(`/scan/${id}`)
     expect(screen.queryByRole('button', { name: 'SMX' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'SM 1 / 383' }))
-    expect(screen.getByRole('button', { name: 'SM 1 / 383' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await userEvent.click(screen.getByRole('button', { name: 'Segment filter: EQ' }))
+    await userEvent.click(screen.getByRole('button', { name: 'SM' }))
+    expect(screen.getByRole('button', { name: 'SM' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'SMX' })).toBeInTheDocument()
     expect(screen.getByTestId('where').textContent).toContain('series=EQ%2CSM')
     await userEvent.type(screen.getByLabelText('Min market cap (₹ cr)'), '100')
@@ -954,11 +952,9 @@ describe('Screener results', () => {
     withResult()
     const id = seededMine()
     renderAt(`/scan/${id}`)
-    await userEvent.click(screen.getByRole('button', { name: 'EQ 3 / 2,433' }))
-    expect(screen.getByRole('button', { name: 'EQ 3 / 2,433' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await userEvent.click(screen.getByRole('button', { name: 'Segment filter: EQ' }))
+    await userEvent.click(screen.getByRole('button', { name: 'EQ' }))
+    expect(screen.getByRole('button', { name: 'EQ' })).toHaveAttribute('aria-pressed', 'true')
   })
   it('Download CSV builds the file name and sends the shown rows', async () => {
     withResult()
@@ -1046,7 +1042,8 @@ describe('Screener results', () => {
     )
     // still the same filtered rows after the URL changed
     expect(filterCalls.n).toBe(before)
-    await userEvent.click(screen.getByRole('button', { name: 'SM 0 / 383' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Segment filter: EQ' }))
+    await userEvent.click(screen.getByRole('button', { name: 'SM' }))
     expect(filterCalls.n).toBe(before + 2) // one recompute: series rows and rows
   })
 
@@ -1054,10 +1051,7 @@ describe('Screener results', () => {
     api.scan = { phase: 'done', elapsedSeconds: 8, attempt: 1, result: result() }
     const id = seededMine()
     renderAt(`/scan/${id}?series=XX`)
-    expect(screen.getByRole('button', { name: 'EQ 3 / 2,433' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(screen.getByRole('button', { name: 'Segment filter: EQ' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ABB' })).toBeInTheDocument()
   })
 
