@@ -44,16 +44,16 @@ All phases obey the locked rules in `CLAUDE.md`, [docs/DECISIONS.md](../../DECIS
 
 ## 2. Execution Order & PR Breakdown
 
-| Order | Phase | Branch (planned) | Security / Gate |
-|---|---|---|---|
-| 0 | Master plan doc + `ROADMAP.md` / `DECISIONS.md` refs | `docs/ui-auth-backtest-master-plan` | Docs only |
-| 1 | **Phase 5A:** Top bar, Landing page, About page, SVG/WebP assets | `feat/web-topbar-landing` | `auth_basic` stays **ON** |
-| 2 | **Phase 5B:** Screener & Rule Builder overhaul (12 changes + `GroupNode` backend) | `feat/rule-builder-overhaul` | `auth_basic` stays **ON** |
-| 3 | **Phase 2:** MySQL user tables (migration `014`), `nse_web` user, scan separation | `feat/user-tables-scan-separation` | Moves personal scans out of public folder |
-| 4 | **Phase 3:** Google OAuth 2.0, privacy gating, nginx cutover | `feat/google-oauth-cutover` | Removes `auth_basic` **after** Phase 2 seed verified |
-| 5 | **Phase 7A:** Backtester engine (dividend fix, sizing/compounding, partial exit, 27 metrics) | `feat/backtest-engine-upgrades` | Confirm `step_ratio >= 1` rule first |
-| 6 | **Phase 7B:** Backtester UI (8 KPIs, 27-metric tables, Builder UI, `backtest_jobs` queue) | `feat/backtest-ui-queue` | Login required for queue |
-| 7 | **Phase 7C:** Pair Trading (`src/pairs/`, API/UI) & `@iArpanK v1.3` RS Line | `feat/pair-trading`, `feat/rs-line` | Split into 2 PRs |
+| Order | Phase | Branch | Status | Security / Gate |
+|---|---|---|---|---|
+| 0 | Master plan doc + `ROADMAP.md` / `DECISIONS.md` refs | `docs/ui-auth-backtest-master-plan` | **Merged (#246)** | Docs only |
+| 1 | **Phase 5A:** Top bar, Landing page, About page, SVG assets | `feat/web-topbar-landing` | **Merged (#247)** | `auth_basic` stayed **ON** |
+| 2 | **Phase 5B:** Screener & Rule Builder overhaul (12 changes + `GroupNode` backend) | `feat/rule-builder-overhaul` | **Merged (#248)** | `auth_basic` stayed **ON** |
+| 3 | **Phase 2:** MySQL user tables (migration `014`), `nse_web` SQL, scan separation | `feat/user-tables-scan-separation` | **Merged (#249)** | Personal scans removed from public API |
+| 4 | **Phase 3:** Google OAuth 2.0, privacy gating, nginx cutover template | `feat/google-oauth-cutover` | **Merged (#250)** | Run prod cutover checklist in `docs/HANDOVER.md` |
+| 5 | **Phase 7A:** Backtester engine (dividend fix, sizing/compounding, partial exit, 27 metrics) | `feat/backtest-engine-upgrades` | Next | Confirm `step_ratio >= 1` rule first |
+| 6 | **Phase 7B:** Backtester UI (8 KPIs, 27-metric tables, Builder UI, `backtest_jobs` queue) | `feat/backtest-ui-queue` | Pending | Login required for queue |
+| 7 | **Phase 7C:** Pair Trading (`src/pairs/`, API/UI) & `@iArpanK v1.3` RS Line | `feat/pair-trading`, `feat/rs-line` | Pending | Split into 2 PRs |
 
 *(Post-launch backlog: `N-2b`, `P4` Chartink CSV reconciliation, `P6` parameter sweeps, `N-4` rolling VWAP, `P10` cached fundamentals.)*
 
