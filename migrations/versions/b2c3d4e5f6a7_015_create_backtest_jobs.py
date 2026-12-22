@@ -70,8 +70,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    existing = _tables()
-    if "backtest_jobs" in existing:
-        op.drop_index("ix_backtest_jobs_status_created", table_name="backtest_jobs")
-        op.drop_index("ix_backtest_jobs_user_id", table_name="backtest_jobs")
+    if "backtest_jobs" in _tables():
+        # Dropping the table drops its FK constraints and indexes cleanly on MySQL 8.0 and SQLite.
         op.drop_table("backtest_jobs")
