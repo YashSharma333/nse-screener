@@ -34,3 +34,74 @@ export interface UserScanImportResponse {
   imported: number
   skipped: number
 }
+
+export interface OverallMetrics {
+  total_trades: number
+  winning_trades: number
+  losing_trades: number
+  win_rate_pct: number
+  total_net_pnl: number
+  total_return_on_capital_pct: number
+  expectancy_per_trade: number
+  max_winning_streak: number
+  max_losing_streak: number
+  peak_pnl: number
+  max_drawdown_rs: number
+  max_drawdown_pct: number
+}
+
+export interface PerformanceAverages {
+  avg_winner_pct: number
+  avg_winner_rs: number
+  avg_loser_pct: number
+  avg_loser_rs: number
+  payoff_ratio: number | null
+  avg_realized_rr_winners: number
+  avg_holding_days_all: number
+  avg_holding_days_winners: number
+  avg_holding_days_losers: number
+  profit_factor: number | null
+  avg_initial_risk_rs: number | null
+  avg_initial_risk_pct: number | null
+  expectancy_r: number
+  avg_realized_r_winners: number
+  avg_realized_r_losers: number
+}
+
+export type BacktestStatsWithMetrics = BacktestStats & {
+  overall_metrics?: OverallMetrics | null
+  performance_averages?: PerformanceAverages | null
+}
+
+export type BacktestTradeWithPartial = BacktestTrade & {
+  initial_stop?: number | null
+  partial_shares?: number
+  partial_exit_date?: string | null
+  partial_exit_price?: number | null
+  partial_exit_reason?: string | null
+  partial_pnl?: number
+  remaining_pnl?: number | null
+}
+
+export interface BacktestJobCreateRequest {
+  name: string
+  strategy: Record<string, unknown>
+  start?: string | null
+  end?: string | null
+  capital?: number | null
+  series?: string[] | null
+  include_stcg?: boolean
+  include_dividends?: boolean
+}
+
+export interface BacktestJobResponse {
+  id: number
+  name: string
+  status: string
+  params: Record<string, unknown>
+  run_id?: string | null
+  error_message?: string | null
+  created_at: string
+  started_at?: string | null
+  finished_at?: string | null
+}

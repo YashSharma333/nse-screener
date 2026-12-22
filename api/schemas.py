@@ -81,10 +81,11 @@ class BacktestParams(BaseModel):
     capital: float
     series: list[str] | None
     include_stcg: bool
+    include_dividends: bool = True
 
 
 class BacktestStats(BaseModel):
-    """The basic numbers of a run. Price return and total return are separate (dividends)."""
+    """The summary numbers of a run, including optional Phase 7A 27-metric dicts."""
 
     trades: int
     wins: int
@@ -99,6 +100,8 @@ class BacktestStats(BaseModel):
     avg_r: float
     avg_days_held: float
     final_equity: float
+    overall_metrics: dict[str, Any] | None = None
+    performance_averages: dict[str, Any] | None = None
 
 
 class BacktestListItem(BaseModel):
@@ -127,6 +130,7 @@ class BacktestRunResponse(BacktestListItem):
     skipped: dict[str, int]
     dividends_unparsed: int
     dividends_ignored: int
+    dividends_absorbed: int = 0
     seconds: float
 
 
@@ -148,6 +152,40 @@ class BacktestTrade(BaseModel):
     net_pnl: float
     r_multiple: float
     days_held: int
+    initial_stop: float | None = None
+    partial_shares: int = 0
+    partial_exit_date: str | None = None
+    partial_exit_price: float | None = None
+    partial_exit_reason: str | None = None
+    partial_pnl: float = 0.0
+    remaining_pnl: float | None = None
+
+
+class BacktestJobCreateRequest(BaseModel):
+    """Body of ``POST /api/backtests/jobs``."""
+
+    name: str
+    strategy: dict[str, Any]
+    start: str | None = None
+    end: str | None = None
+    capital: float | None = None
+    series: list[str] | None = None
+    include_stcg: bool = False
+    include_dividends: bool = True
+
+
+class BacktestJobResponse(BaseModel):
+    """One queued or completed backtest job owned by the signed-in user."""
+
+    id: int
+    name: str
+    status: str
+    params: dict[str, Any]
+    run_id: str | None = None
+    error_message: str | None = None
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
 
 
 class BacktestTradesResponse(BaseModel):

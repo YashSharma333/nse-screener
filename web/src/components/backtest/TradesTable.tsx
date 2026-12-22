@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useBacktestTrades } from '@/api/hooks'
-import type { BacktestTrade } from '@/api/types'
+import type { BacktestTrade, BacktestTradeWithPartial } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { formatDay } from '@/format/dates'
 import { formatPlainNumber, formatPrice, formatRupees } from '@/format/money'
@@ -19,6 +19,9 @@ const COLUMNS = [
   { id: 'entry_price', label: 'Entry price', sortable: false, numeric: true },
   { id: 'exit_price', label: 'Exit price', sortable: false, numeric: true },
   { id: 'exit_reason', label: 'Exit reason', sortable: false, numeric: false },
+  { id: 'partial_pnl', label: 'Partial P&L', sortable: false, numeric: true },
+  { id: 'remaining_pnl', label: 'Remaining P&L', sortable: false, numeric: true },
+  { id: 'costs', label: 'Charges & Taxes', sortable: false, numeric: true },
   { id: 'net_pnl', label: 'Net profit', sortable: true, numeric: true },
   { id: 'r_multiple', label: 'R', sortable: true, numeric: true },
   { id: 'days_held', label: 'Days', sortable: true, numeric: true },
@@ -179,34 +182,50 @@ export function TradesTable({
               </tr>
             </thead>
             <tbody>
-              {trades.map((t) => (
-                <tr key={`${t.symbol}-${t.entry_date}`} className="border-t">
-                  <td className="px-3 py-1.5 whitespace-nowrap">
-                    <SymbolButton
-                      trade={t}
-                      active={activeSymbol === t.symbol}
-                      onOpen={onOpenStock}
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 whitespace-nowrap">{day(t.entry_date)}</td>
-                  <td className="px-3 py-1.5 whitespace-nowrap">{day(t.exit_date)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{formatRupees(t.shares)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">
-                    {formatPrice(t.entry_price)}
-                  </td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">
-                    {formatPrice(t.exit_price)}
-                  </td>
-                  <td className="px-3 py-1.5 whitespace-nowrap">{reason(t.exit_reason)}</td>
-                  <td className={cn('px-3 py-1.5 text-right tabular-nums', profitTone(t.net_pnl))}>
-                    {formatRupees(t.net_pnl)}
-                  </td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">
-                    {formatPlainNumber(t.r_multiple)}
-                  </td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{String(t.days_held)}</td>
-                </tr>
-              ))}
+              {trades.map((raw) => {
+                const t = raw as BacktestTradeWithPartial
+                const partialPnl = t.partial_pnl ?? 0
+                const remainingPnl = t.remaining_pnl ?? t.net_pnl - t.dividends
+                return (
+                  <tr key={`${t.symbol}-${t.entry_date}`} className="border-t">
+                    <td className="px-3 py-1.5 whitespace-nowrap">
+                      <SymbolButton
+                        trade={t}
+                        active={activeSymbol === t.symbol}
+                        onOpen={onOpenStock}
+                      />
+                    </td>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{day(t.entry_date)}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{day(t.exit_date)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{formatRupees(t.shares)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">
+                      {formatPrice(t.entry_price)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">
+                      {formatPrice(t.exit_price)}
+                    </td>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{reason(t.exit_reason)}</td>
+                    <td
+                      className={cn('px-3 py-1.5 text-right tabular-nums', profitTone(partialPnl))}
+                    >
+                      {(t.partial_shares ?? 0) > 0 ? formatRupees(partialPnl) : '—'}
+                    </td>
+                    <td
+                      className={cn('px-3 py-1.5 text-right tabular-nums', profitTone(remainingPnl))}
+                    >
+                      {(t.partial_shares ?? 0) > 0 ? formatRupees(remainingPnl) : '—'}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{formatRupees(t.costs)}</td>
+                    <td className={cn('px-3 py-1.5 text-right tabular-nums', profitTone(t.net_pnl))}>
+                      {formatRupees(t.net_pnl)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">
+                      {formatPlainNumber(t.r_multiple)}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{String(t.days_held)}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

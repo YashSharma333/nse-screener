@@ -6,10 +6,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from api import backtests
+from api import backtests, user_db
 from api.routes.auth import require_user
 from api.schemas import (
     BacktestEquityResponse,
+    BacktestJobCreateRequest,
+    BacktestJobResponse,
     BacktestListItem,
     BacktestRunResponse,
     BacktestTradesResponse,
@@ -20,20 +22,121 @@ from config import settings
 router = APIRouter(dependencies=[Depends(require_user)])
 
 UNKNOWN_RUN = "Unknown backtest run"
+UNKNOWN_JOB = "Unknown backtest job"
 # 422 is declared because FastAPI adds one to every route with parameters; its body is the same
 # one-sentence ErrorResponse as everywhere else.
 _AUTH_ONLY = {401: {"model": ErrorResponse}}
+_AUTH_422 = {code: {"model": ErrorResponse} for code in (401, 422)}
 _NOT_FOUND = {code: {"model": ErrorResponse} for code in (401, 404, 422)}
+_CANCEL_ERRORS = {code: {"model": ErrorResponse} for code in (401, 404, 409, 422)}
+_CURRENT_USER = Depends(require_user)
 
 
 def _unknown() -> HTTPException:
     return HTTPException(status_code=404, detail=UNKNOWN_RUN)
 
 
+def _job_to_response(job: user_db.BacktestJobRow) -> dict[str, Any]:
+    return {
+        "id": job.id,
+        "name": job.name,
+        "status": job.status,
+        "params": job.params,
+        "run_id": job.run_id,
+        "error_message": job.error_message,
+        "created_at": job.created_at,
+        "started_at": job.started_at,
+        "finished_at": job.finished_at,
+    }
+
+
 @router.get("/backtests", response_model=list[BacktestListItem], responses=_AUTH_ONLY)
 def get_backtests() -> list[dict[str, Any]]:
     """Every saved run, newest first, without its strategy and rates. ``[]`` when none."""
     return backtests.list_records()
+
+
+@router.get("/backtests/jobs", response_model=list[BacktestJobResponse], responses=_AUTH_ONLY)
+def get_backtest_jobs(user: user_db.AuthUser = _CURRENT_USER) -> list[dict[str, Any]]:
+    """Backtest queue jobs submitted by the signed-in user, newest first."""
+    return [_job_to_response(job) for job in user_db.list_backtest_jobs(user.id)]
+
+
+@router.post(
+    "/backtests/jobs",
+    response_model=BacktestJobResponse,
+    status_code=201,
+    responses=_AUTH_422,
+)
+def post_backtest_job(
+    body: BacktestJobCreateRequest,
+    user: user_db.AuthUser = _CURRENT_USER,
+) -> dict[str, Any]:
+    """Queue a new backtest job for the single-job worker (login required)."""
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="name must not be empty")
+    if not all(k in body.strategy for k in ("name", "entry", "exit")):
+        raise HTTPException(
+            status_code=422,
+            detail="strategy must include 'name', 'entry', and 'exit'",
+        )
+    if body.capital is not None and body.capital <= 0:
+        raise HTTPException(status_code=422, detail="capital must be above zero")
+    if body.series is not None:
+        unknown = [code for code in body.series if code not in settings.SERIES_LABELS]
+        if unknown:
+            raise HTTPException(status_code=422, detail=f"unknown series code {unknown[0]!r}")
+    params = {
+        "start": body.start,
+        "end": body.end,
+        "capital": body.capital,
+        "series": body.series,
+        "include_stcg": body.include_stcg,
+        "include_dividends": body.include_dividends,
+    }
+    job = user_db.create_backtest_job(
+        user_id=user.id,
+        name=name,
+        strategy=body.strategy,
+        params=params,
+    )
+    return _job_to_response(job)
+
+
+@router.get(
+    "/backtests/jobs/{job_id}",
+    response_model=BacktestJobResponse,
+    responses=_NOT_FOUND,
+)
+def get_backtest_job(
+    job_id: int,
+    user: user_db.AuthUser = _CURRENT_USER,
+) -> dict[str, Any]:
+    """Status of one backtest job owned by the signed-in user."""
+    job = user_db.get_backtest_job(user_id=user.id, job_id=job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=UNKNOWN_JOB)
+    return _job_to_response(job)
+
+
+@router.post(
+    "/backtests/jobs/{job_id}/cancel",
+    response_model=BacktestJobResponse,
+    responses=_CANCEL_ERRORS,
+)
+def cancel_backtest_job(
+    job_id: int,
+    user: user_db.AuthUser = _CURRENT_USER,
+) -> dict[str, Any]:
+    """Cancel a queued backtest job owned by the signed-in user."""
+    existing = user_db.get_backtest_job(user_id=user.id, job_id=job_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=UNKNOWN_JOB)
+    cancelled = user_db.cancel_backtest_job(user_id=user.id, job_id=job_id)
+    if cancelled is None:
+        raise HTTPException(status_code=409, detail="Only queued jobs can be cancelled")
+    return _job_to_response(cancelled)
 
 
 @router.get("/backtests/{run_id}", response_model=BacktestRunResponse, responses=_NOT_FOUND)

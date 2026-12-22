@@ -40,6 +40,15 @@ TRADE_COLUMNS = (
     "r_multiple",
     "days_held",
 )
+_OPTIONAL_TRADE_COLUMNS = (
+    "initial_stop",
+    "partial_shares",
+    "partial_exit_date",
+    "partial_exit_price",
+    "partial_exit_reason",
+    "partial_pnl",
+    "remaining_pnl",
+)
 # What the list shows of a record (the strategy and the rates are one request away).
 _LIST_FIELDS = (
     "run_id",
@@ -115,11 +124,29 @@ def trades_page(
     trades = trades.sort_values(
         keys, ascending=[not descending, *[True] * (len(keys) - 1)], kind="stable"
     )
-    page = trades.iloc[offset : offset + limit][list(TRADE_COLUMNS)].astype(object)
+    present = list(TRADE_COLUMNS) + [c for c in _OPTIONAL_TRADE_COLUMNS if c in trades.columns]
+    page = trades.iloc[offset : offset + limit][present].astype(object)
     rows = page.to_dict("records")
-    for row in rows:  # dates as ISO text
+    for row in rows:  # dates as ISO text and optional Phase 7A defaults for older runs
         row["entry_date"] = row["entry_date"].isoformat()
         row["exit_date"] = row["exit_date"].isoformat()
+        partial_date = row.get("partial_exit_date")
+        if partial_date is None or pd.isna(partial_date):
+            row["partial_exit_date"] = None
+        else:
+            row["partial_exit_date"] = partial_date.isoformat()
+        partial_price = row.get("partial_exit_price")
+        if partial_price is not None and pd.isna(partial_price):
+            row["partial_exit_price"] = None
+        partial_reason = row.get("partial_exit_reason")
+        if partial_reason is not None and pd.isna(partial_reason):
+            row["partial_exit_reason"] = None
+        row.setdefault("initial_stop", None)
+        if row["initial_stop"] is not None and pd.isna(row["initial_stop"]):
+            row["initial_stop"] = None
+        row.setdefault("partial_shares", 0)
+        row.setdefault("partial_pnl", 0.0)
+        row.setdefault("remaining_pnl", round(float(row["net_pnl"]) - float(row["dividends"]), 2))
     return {"total": len(trades), "limit": limit, "offset": offset, "trades": rows}
 
 
