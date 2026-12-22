@@ -38,7 +38,7 @@ from src.strategies.costs import (
     calculate_round_trip_costs,
     calculate_sell_costs,
 )
-from src.strategies.risk import portfolio_heat, position_size
+from src.strategies.risk import portfolio_heat, position_size, sizing_equity
 from src.strategies.spec import PositionSizingSpec
 
 SKIP_REASONS = ("already_open", "slots_full", "heat_limit", "no_cash", "zero_shares")
@@ -157,11 +157,18 @@ def allocate(
             continue
         fill = row.entry_price * (1.0 + bps / 10000.0)
         equity = cash + sum(position.shares * position.fill for position in held)
-        wanted = position_size(
+        sizing_base = sizing_equity(
             equity=equity,
+            capital=capital,
+            compounding_mode=sizing.compounding_mode,
+            step_ratio=sizing.step_ratio,
+        )
+        wanted = position_size(
+            equity=sizing_base,
             risk_percent=sizing.risk_percent,
             entry_price=fill,
             stop_price=row.initial_stop,
+            max_allocation_percent=sizing.max_allocation_percent,
             fixed_amount=sizing.fixed_amount,
         )
         if wanted == 0:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
@@ -129,6 +130,9 @@ class ExitSpec(BaseModel):
         return self
 
 
+CompoundingMode = Literal["fixed", "continuous", "step_ratio"]
+
+
 class PositionSizingSpec(BaseModel):
     """Specification for capital allocation and position sizing."""
 
@@ -140,10 +144,10 @@ class PositionSizingSpec(BaseModel):
         le=5.0,
         description="Percentage of equity risked per trade (e.g. 1.0 = 1%). Normalized in math.",
     )
-    fixed_amount: float = Field(
+    fixed_amount: float | None = Field(
         default=50000.0,
         gt=0,
-        description="Maximum rupee amount allocated to one trade (caps the risk-based size).",
+        description="Optional max rupee amount per trade (caps risk-based size). None = no cap.",
     )
     max_positions: int = Field(
         default=5,
@@ -151,12 +155,53 @@ class PositionSizingSpec(BaseModel):
         le=20,
         description="Maximum concurrent open positions allowed in the portfolio.",
     )
+    max_allocation_percent: float = Field(
+        default=25.0,
+        gt=0,
+        le=100.0,
+        description="Maximum percentage of sizing equity allocated to one position.",
+    )
     max_portfolio_heat_percent: float = Field(
         default=5.0,
         gt=0,
         le=20.0,
         description="Maximum cumulative open portfolio risk percentage (e.g. 5.0 = 5% total heat).",
     )
+    compounding_mode: CompoundingMode = Field(
+        default="continuous",
+        description=(
+            "Sizing equity mode: 'fixed' (always initial capital), 'continuous' (live book "
+            "equity), or 'step_ratio' (step up at capital thresholds)."
+        ),
+    )
+    step_ratio: float | None = Field(
+        default=None,
+        description=(
+            "Step-up ratio for compounding_mode='step_ratio'. Strictly .5 or .0 increments "
+            "(e.g. 0.5, 1, 1.5, 2, 5, 6.5). Multiplicative for >= 1 (2.0 steps at 2x capital); "
+            "0.5 steps at 1.5x capital."
+        ),
+    )
+
+    @field_validator("step_ratio")
+    @classmethod
+    def validate_step_ratio_increment(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
+        if value <= 0:
+            raise ValueError("step_ratio must be > 0.")
+        twice = Decimal(str(value)) * 2
+        if twice != twice.to_integral_value():
+            raise ValueError(
+                f"step_ratio must be in .5 or .0 increments (e.g. 0.5, 1, 1.5, 2), got {value}."
+            )
+        return float(value)
+
+    @model_validator(mode="after")
+    def validate_compounding(self) -> PositionSizingSpec:
+        if self.compounding_mode == "step_ratio" and self.step_ratio is None:
+            raise ValueError("step_ratio is required when compounding_mode is 'step_ratio'.")
+        return self
 
 
 class CostModelSpec(BaseModel):

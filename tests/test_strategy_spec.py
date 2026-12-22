@@ -203,3 +203,30 @@ def test_library_strategies_hold_no_copied_cost_rates():
 
     for path in Path("strategies/library").glob("*.json"):
         assert "costs" not in json.loads(path.read_text(encoding="utf-8")), path.name
+
+
+@pytest.mark.parametrize("ratio", [0.5, 1.0, 1.5, 2.0, 5.0, 6.5])
+def test_step_ratio_accepts_half_and_whole_increments(ratio: float):
+    from src.strategies.spec import PositionSizingSpec
+
+    spec = PositionSizingSpec(compounding_mode="step_ratio", step_ratio=ratio)
+    assert spec.step_ratio == ratio
+
+
+@pytest.mark.parametrize("ratio", [0.0, -0.5, 0.25, 1.25, 3.2, 2.1])
+def test_step_ratio_rejects_invalid_increments(ratio: float):
+    from src.strategies.spec import PositionSizingSpec
+
+    with pytest.raises(ValidationError):
+        PositionSizingSpec(compounding_mode="step_ratio", step_ratio=ratio)
+
+
+def test_step_ratio_mode_requires_step_ratio_and_fixed_amount_is_optional():
+    from src.strategies.spec import PositionSizingSpec
+
+    with pytest.raises(ValidationError, match="step_ratio is required"):
+        PositionSizingSpec(compounding_mode="step_ratio")
+
+    no_cap = PositionSizingSpec(fixed_amount=None, max_allocation_percent=50.0)
+    assert no_cap.fixed_amount is None
+    assert no_cap.max_allocation_percent == 50.0
