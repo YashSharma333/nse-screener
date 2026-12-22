@@ -12,6 +12,7 @@ from api.limits import condition_size_message
 from api.routes.auth import require_user
 from api.routes.conditions import condition_lines
 from api.schemas import (
+    ErrorResponse,
     UserScanCreateRequest,
     UserScanImportRequest,
     UserScanImportResponse,
@@ -51,13 +52,18 @@ def _to_response(row: user_db.UserScanRow) -> UserScanResponse:
 CurrentUser = Annotated[user_db.AuthUser, Depends(require_user)]
 
 
-@router.get("/my-scans", response_model=list[UserScanResponse])
+_AUTH_ERR = {401: {"model": ErrorResponse}}
+_AUTH_422 = {code: {"model": ErrorResponse} for code in (401, 422)}
+_AUTH_404_422 = {code: {"model": ErrorResponse} for code in (401, 404, 422)}
+
+
+@router.get("/my-scans", response_model=list[UserScanResponse], responses=_AUTH_ERR)
 def list_my_scans(user: CurrentUser) -> list[UserScanResponse]:
     """List the signed-in user's private saved scans, newest first."""
     return [_to_response(r) for r in user_db.list_user_scans(user.id)]
 
 
-@router.post("/scans", response_model=UserScanResponse, status_code=201)
+@router.post("/scans", response_model=UserScanResponse, status_code=201, responses=_AUTH_422)
 def create_scan(
     payload: UserScanCreateRequest,
     user: CurrentUser,
@@ -74,7 +80,7 @@ def create_scan(
     return _to_response(row)
 
 
-@router.patch("/scans/{scan_id}", response_model=UserScanResponse)
+@router.patch("/scans/{scan_id}", response_model=UserScanResponse, responses=_AUTH_404_422)
 def update_scan(
     scan_id: int,
     payload: UserScanUpdateRequest,
@@ -96,7 +102,7 @@ def update_scan(
     return _to_response(row)
 
 
-@router.delete("/scans/{scan_id}")
+@router.delete("/scans/{scan_id}", responses=_AUTH_404_422)
 def delete_scan(
     scan_id: int,
     user: CurrentUser,
@@ -108,7 +114,7 @@ def delete_scan(
     return {"ok": True}
 
 
-@router.post("/scans/import", response_model=UserScanImportResponse)
+@router.post("/scans/import", response_model=UserScanImportResponse, responses=_AUTH_422)
 def import_local_scans(
     payload: UserScanImportRequest,
     user: CurrentUser,

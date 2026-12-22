@@ -16,7 +16,7 @@ from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from api import user_db
-from api.schemas import AuthUserResponse
+from api.schemas import AuthUserResponse, ErrorResponse
 from config import settings
 
 logger = logging.getLogger(__name__)
@@ -118,7 +118,11 @@ def require_user(
     return user
 
 
-@router.get("/google", name="google_login")
+@router.get(
+    "/google",
+    name="google_login",
+    responses={code: {"model": ErrorResponse} for code in (422, 503)},
+)
 def google_login(request: Request, next: str | None = None) -> RedirectResponse:
     """Start Google OAuth 2.0 authorization code flow with PKCE and CSRF state."""
     _require_oauth_config()
@@ -150,7 +154,11 @@ def google_login(request: Request, next: str | None = None) -> RedirectResponse:
     return redirect
 
 
-@router.get("/google/callback", name="google_callback")
+@router.get(
+    "/google/callback",
+    name="google_callback",
+    responses={code: {"model": ErrorResponse} for code in (401, 422, 503)},
+)
 def google_callback(
     request: Request,
     code: str | None = None,
@@ -198,7 +206,11 @@ def google_callback(
     return redirect
 
 
-@router.get("/me", response_model=AuthUserResponse)
+@router.get(
+    "/me",
+    response_model=AuthUserResponse,
+    responses={401: {"model": ErrorResponse}},
+)
 def get_me(user: Annotated[user_db.AuthUser, Depends(require_user)]) -> AuthUserResponse:
     """Return the signed-in user profile, or 401 when logged out."""
     return AuthUserResponse(

@@ -7,6 +7,7 @@ import App from '@/App'
 
 vi.mock('@/api/hooks', () => ({
   useHealth: () => ({ data: { ok: true, stale: false, data_date: '2026-12-08' } }),
+  useAuthMe: () => ({ data: null, isPending: false, isError: false }),
 }))
 vi.mock('@/routes', async () => {
   const { useLocation } = await import('react-router-dom')

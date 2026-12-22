@@ -22,14 +22,15 @@ router = APIRouter(dependencies=[Depends(require_user)])
 UNKNOWN_RUN = "Unknown backtest run"
 # 422 is declared because FastAPI adds one to every route with parameters; its body is the same
 # one-sentence ErrorResponse as everywhere else.
-_NOT_FOUND = {code: {"model": ErrorResponse} for code in (404, 422)}
+_AUTH_ONLY = {401: {"model": ErrorResponse}}
+_NOT_FOUND = {code: {"model": ErrorResponse} for code in (401, 404, 422)}
 
 
 def _unknown() -> HTTPException:
     return HTTPException(status_code=404, detail=UNKNOWN_RUN)
 
 
-@router.get("/backtests", response_model=list[BacktestListItem])
+@router.get("/backtests", response_model=list[BacktestListItem], responses=_AUTH_ONLY)
 def get_backtests() -> list[dict[str, Any]]:
     """Every saved run, newest first, without its strategy and rates. ``[]`` when none."""
     return backtests.list_records()
@@ -47,7 +48,7 @@ def get_backtest(run_id: str) -> dict[str, Any]:
 @router.get(
     "/backtests/{run_id}/trades",
     response_model=BacktestTradesResponse,
-    responses={code: {"model": ErrorResponse} for code in (404, 422)},
+    responses=_NOT_FOUND,
 )
 def get_backtest_trades(
     run_id: str,
