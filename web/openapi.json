@@ -82,6 +82,162 @@
         "title": "BacktestEquityResponse",
         "type": "object"
       },
+      "BacktestJobCreateRequest": {
+        "description": "Body of ``POST /api/backtests/jobs``.",
+        "properties": {
+          "capital": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capital"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "include_dividends": {
+            "default": true,
+            "title": "Include Dividends",
+            "type": "boolean"
+          },
+          "include_stcg": {
+            "default": false,
+            "title": "Include Stcg",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "strategy": {
+            "additionalProperties": true,
+            "title": "Strategy",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "strategy"
+        ],
+        "title": "BacktestJobCreateRequest",
+        "type": "object"
+      },
+      "BacktestJobResponse": {
+        "description": "One queued or completed backtest job owned by the signed-in user.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "params",
+          "created_at"
+        ],
+        "title": "BacktestJobResponse",
+        "type": "object"
+      },
       "BacktestListItem": {
         "description": "One saved run in the list: light, without the strategy and the rates.",
         "properties": {
@@ -145,6 +301,11 @@
             "title": "End",
             "type": "string"
           },
+          "include_dividends": {
+            "default": true,
+            "title": "Include Dividends",
+            "type": "boolean"
+          },
           "include_stcg": {
             "title": "Include Stcg",
             "type": "boolean"
@@ -193,6 +354,11 @@
           "data_date": {
             "title": "Data Date",
             "type": "string"
+          },
+          "dividends_absorbed": {
+            "default": 0,
+            "title": "Dividends Absorbed",
+            "type": "integer"
           },
           "dividends_ignored": {
             "title": "Dividends Ignored",
@@ -286,7 +452,7 @@
         "type": "object"
       },
       "BacktestStats": {
-        "description": "The basic numbers of a run. Price return and total return are separate (dividends).",
+        "description": "The summary numbers of a run, including optional Phase 7A 27-metric dicts.",
         "properties": {
           "avg_days_held": {
             "title": "Avg Days Held",
@@ -319,6 +485,30 @@
           "net_pnl": {
             "title": "Net Pnl",
             "type": "number"
+          },
+          "overall_metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Metrics"
+          },
+          "performance_averages": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performance Averages"
           },
           "price_return_pct": {
             "title": "Price Return Pct",
@@ -402,13 +592,78 @@
             "title": "Gross Pnl",
             "type": "number"
           },
+          "initial_stop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Stop"
+          },
           "net_pnl": {
             "title": "Net Pnl",
             "type": "number"
           },
+          "partial_exit_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Exit Date"
+          },
+          "partial_exit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Exit Price"
+          },
+          "partial_exit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Exit Reason"
+          },
+          "partial_pnl": {
+            "default": 0.0,
+            "title": "Partial Pnl",
+            "type": "number"
+          },
+          "partial_shares": {
+            "default": 0,
+            "title": "Partial Shares",
+            "type": "integer"
+          },
           "r_multiple": {
             "title": "R Multiple",
             "type": "number"
+          },
+          "remaining_pnl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Pnl"
           },
           "series": {
             "title": "Series",
@@ -1931,6 +2186,216 @@
           }
         },
         "summary": "Get Backtests"
+      }
+    },
+    "/api/backtests/jobs": {
+      "get": {
+        "description": "Backtest queue jobs submitted by the signed-in user, newest first.",
+        "operationId": "get_backtest_jobs_api_backtests_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BacktestJobResponse"
+                  },
+                  "title": "Response Get Backtest Jobs Api Backtests Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Get Backtest Jobs"
+      },
+      "post": {
+        "description": "Queue a new backtest job for the single-job worker (login required).",
+        "operationId": "post_backtest_job_api_backtests_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacktestJobCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Post Backtest Job"
+      }
+    },
+    "/api/backtests/jobs/{job_id}": {
+      "get": {
+        "description": "Status of one backtest job owned by the signed-in user.",
+        "operationId": "get_backtest_job_api_backtests_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Backtest Job"
+      }
+    },
+    "/api/backtests/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cancel a queued backtest job owned by the signed-in user.",
+        "operationId": "cancel_backtest_job_api_backtests_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Cancel Backtest Job"
       }
     },
     "/api/backtests/{run_id}": {

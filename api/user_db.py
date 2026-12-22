@@ -75,6 +75,22 @@ USER_WATCHLISTS_TABLE = Table(
     Column("created_at", DateTime, nullable=False),
 )
 
+BACKTEST_JOBS_TABLE = Table(
+    "backtest_jobs",
+    USER_METADATA,
+    Column("id", _ID_TYPE, primary_key=True, autoincrement=True),
+    Column("user_id", _ID_TYPE, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("name", String(200), nullable=False),
+    Column("strategy_json", Text, nullable=False),
+    Column("params_json", Text, nullable=False),
+    Column("status", String(20), nullable=False, default="queued"),
+    Column("run_id", String(12), nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("created_at", DateTime, nullable=False),
+    Column("started_at", DateTime, nullable=True),
+    Column("finished_at", DateTime, nullable=True),
+)
+
 _engine: Engine | None = None
 
 
@@ -99,6 +115,21 @@ class UserScanRow:
     source_key: str | None
     created_at: str
     updated_at: str
+
+
+@dataclass(frozen=True)
+class BacktestJobRow:
+    id: int
+    user_id: int
+    name: str
+    strategy: dict[str, Any]
+    params: dict[str, Any]
+    status: str
+    run_id: str | None
+    error_message: str | None
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
 
 
 def _utcnow() -> datetime:
@@ -352,3 +383,92 @@ def import_user_scans(user_id: int, items: list[dict[str, Any]]) -> tuple[int, i
                 existing_keys.add(key)
             imported += 1
     return (imported, skipped)
+
+
+def _to_job(row: Any) -> BacktestJobRow:
+    return BacktestJobRow(
+        id=int(row.id),
+        user_id=int(row.user_id),
+        name=str(row.name),
+        strategy=json.loads(str(row.strategy_json)),
+        params=json.loads(str(row.params_json)),
+        status=str(row.status),
+        run_id=str(row.run_id) if row.run_id is not None else None,
+        error_message=str(row.error_message) if row.error_message is not None else None,
+        created_at=_iso(row.created_at),
+        started_at=_iso(row.started_at) if row.started_at is not None else None,
+        finished_at=_iso(row.finished_at) if row.finished_at is not None else None,
+    )
+
+
+def list_backtest_jobs(user_id: int) -> list[BacktestJobRow]:
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(BACKTEST_JOBS_TABLE)
+            .where(BACKTEST_JOBS_TABLE.c.user_id == user_id)
+            .order_by(BACKTEST_JOBS_TABLE.c.created_at.desc(), BACKTEST_JOBS_TABLE.c.id.desc())
+        ).all()
+        return [_to_job(r) for r in rows]
+
+
+def get_backtest_job(*, user_id: int, job_id: int) -> BacktestJobRow | None:
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(BACKTEST_JOBS_TABLE).where(
+                BACKTEST_JOBS_TABLE.c.id == job_id,
+                BACKTEST_JOBS_TABLE.c.user_id == user_id,
+            )
+        ).first()
+        return _to_job(row) if row is not None else None
+
+
+def create_backtest_job(
+    *,
+    user_id: int,
+    name: str,
+    strategy: dict[str, Any],
+    params: dict[str, Any],
+) -> BacktestJobRow:
+    now = _utcnow()
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        result = conn.execute(
+            insert(BACKTEST_JOBS_TABLE).values(
+                user_id=user_id,
+                name=name[:200],
+                strategy_json=json.dumps(strategy, sort_keys=True),
+                params_json=json.dumps(params, sort_keys=True),
+                status="queued",
+                created_at=now,
+            )
+        )
+        new_id = int(result.inserted_primary_key[0])
+        row = conn.execute(
+            select(BACKTEST_JOBS_TABLE).where(BACKTEST_JOBS_TABLE.c.id == new_id)
+        ).one()
+        return _to_job(row)
+
+
+def cancel_backtest_job(*, user_id: int, job_id: int) -> BacktestJobRow | None:
+    """Cancel a queued job owned by ``user_id``. Returns None if missing or not cancellable."""
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        existing = conn.execute(
+            select(BACKTEST_JOBS_TABLE).where(
+                BACKTEST_JOBS_TABLE.c.id == job_id,
+                BACKTEST_JOBS_TABLE.c.user_id == user_id,
+            )
+        ).first()
+        if existing is None or str(existing.status) != "queued":
+            return None
+        conn.execute(
+            update(BACKTEST_JOBS_TABLE)
+            .where(BACKTEST_JOBS_TABLE.c.id == job_id, BACKTEST_JOBS_TABLE.c.user_id == user_id)
+            .values(status="cancelled", finished_at=_utcnow())
+        )
+        updated = conn.execute(
+            select(BACKTEST_JOBS_TABLE).where(BACKTEST_JOBS_TABLE.c.id == job_id)
+        ).one()
+        return _to_job(updated)

@@ -143,6 +143,13 @@ def test_trades_come_in_pages_with_the_total(client: TestClient) -> None:
         "net_pnl",
         "r_multiple",
         "days_held",
+        "initial_stop",
+        "partial_shares",
+        "partial_exit_date",
+        "partial_exit_price",
+        "partial_exit_reason",
+        "partial_pnl",
+        "remaining_pnl",
     }
     assert trade["entry_date"] == DAYS[11].isoformat()
 
@@ -248,3 +255,62 @@ def test_the_api_imports_nothing_from_the_backtest_package() -> None:
     )
     assert result.returncode == 0, result.stderr[-400:]
     assert result.stdout.strip() == "[]"
+
+
+def test_backtest_jobs_crud_and_cancel(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import create_engine
+
+    from api import user_db
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'jobs.db'}")
+    user_db.USER_METADATA.create_all(engine)
+    monkeypatch.setattr(user_db, "_engine", engine)
+    user = user_db.upsert_google_user(
+        google_sub="sub-jobs-1",
+        email="trader@example.com",
+        name="Trader",
+        avatar_url=None,
+        owner_email="owner@example.com",
+    )
+    assert user.id > 0
+
+    # Ensure client auth dependency resolves to this user
+    from api.routes.auth import require_user
+
+    client.app.dependency_overrides[require_user] = lambda: user
+
+    payload = {
+        "name": "My Swing Test",
+        "strategy": {"name": "My Swing", "entry": {"condition": {}}, "exit": {}},
+        "capital": 250000,
+        "series": ["EQ"],
+        "include_stcg": False,
+        "include_dividends": True,
+    }
+    created = client.post("/api/backtests/jobs", json=payload)
+    assert created.status_code == 201
+    job = created.json()
+    assert job["status"] == "queued"
+    assert job["name"] == "My Swing Test"
+    job_id = job["id"]
+
+    listed = client.get("/api/backtests/jobs").json()
+    assert [j["id"] for j in listed] == [job_id]
+
+    fetched = client.get(f"/api/backtests/jobs/{job_id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["id"] == job_id
+
+    cancelled = client.post(f"/api/backtests/jobs/{job_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+    # Cancelling an already-cancelled job returns 409
+    assert client.post(f"/api/backtests/jobs/{job_id}/cancel").status_code == 409
+    # Bad series returns 422
+    bad = client.post("/api/backtests/jobs", json={**payload, "series": ["ZZ"]})
+    assert bad.status_code == 422
+    # Missing job returns 404
+    assert client.get("/api/backtests/jobs/999999").status_code == 404
