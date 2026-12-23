@@ -216,7 +216,8 @@ def _indicator(node: IndicatorNode, data: _Data) -> pd.Series:
         frame = _source_frame(data, _value(node.source, data))
         numbers["source"] = _SOURCE
     if node.name == "rs_line":
-        index_code = str(numbers.get("index", settings.BENCHMARK_INDEX_CODE))
+        raw_index = str(numbers.get("index", "")).strip()
+        index_code = raw_index or settings.BENCHMARK_INDEX_CODE
         numbers["benchmark_close"] = _index(
             IndexNode(type="index", index=index_code, name="close"), data
         )

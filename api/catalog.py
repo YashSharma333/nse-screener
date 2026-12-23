@@ -11,6 +11,7 @@ from typing import Any, get_args
 
 from pydantic import BaseModel
 
+from config import settings
 from src.computation import cache_reader
 from src.computation.indicators.resolver import describe_indicators
 from src.conditions.nodes import (
@@ -40,13 +41,30 @@ def _indexes() -> list[str]:
     return sorted(str(code) for code in benchmarks["index_code"].unique())
 
 
+def _indicators(indexes: list[str]) -> list[dict[str, Any]]:
+    """Indicator catalog with dynamic benchmark ``index`` choices from ``benchmarks.parquet``."""
+    default_index = (
+        settings.BENCHMARK_INDEX_CODE
+        if settings.BENCHMARK_INDEX_CODE in indexes
+        else (indexes[0] if indexes else settings.BENCHMARK_INDEX_CODE)
+    )
+    items = [item for item in describe_indicators() if item["name"] in INDICATOR_NAMES]
+    for item in items:
+        for param in item["parameters"]:
+            if param["name"] == "index":
+                param["choices"] = indexes
+                param["default"] = default_index
+    return items
+
+
 def build_catalog() -> dict[str, Any]:
     """The whole catalog as plain data."""
+    indexes = _indexes()
     return {
         "fields": _choices(FieldNode, "name"),
-        "indexes": _indexes(),
+        "indexes": indexes,
         "index_fields": _choices(IndexNode, "name"),
-        "indicators": [item for item in describe_indicators() if item["name"] in INDICATOR_NAMES],
+        "indicators": _indicators(indexes),
         "window_stats": _choices(WindowNode, "stat"),
         "functions": _choices(FuncNode, "name"),
         "math_ops": _choices(MathNode, "op"),
