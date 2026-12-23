@@ -154,6 +154,15 @@ API_HISTORY_GRID_ROWS_MAX: int = 500
 # GET /api/backtests/{id}/trades: the default and the largest page of trades.
 API_BACKTEST_TRADES_DEFAULT: int = 100
 API_BACKTEST_TRADES_MAX: int = 500
+# Pair trading scanner (POST /api/pair-trading): capped for 1 GB RAM safety.
+PAIR_UNIVERSE_DEFAULT: int = 100
+PAIR_UNIVERSE_MAX: int = 200
+PAIR_LOOKBACK_DEFAULT: int = 120
+PAIR_LOOKBACK_MIN: int = 30
+PAIR_LOOKBACK_MAX: int = 252
+PAIR_MIN_OBS: int = 30
+PAIR_RESULTS_DEFAULT: int = 50
+PAIR_RESULTS_MAX: int = 200
 # At most this many stock/explain loads read the cache at once (each cold load holds about 10-20 MB
 # for a moment); more requests wait their turn instead of being refused.
 API_STOCK_LOADS_MAX: int = 2
