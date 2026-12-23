@@ -1336,6 +1336,241 @@
         "title": "MetaResponse",
         "type": "object"
       },
+      "PairBandPointResponse": {
+        "description": "One day of a pair's ratio and \u00b12 SD band chart.",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "lower_2sd": {
+            "title": "Lower 2Sd",
+            "type": "number"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "ratio": {
+            "title": "Ratio",
+            "type": "number"
+          },
+          "upper_2sd": {
+            "title": "Upper 2Sd",
+            "type": "number"
+          },
+          "z_score": {
+            "title": "Z Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "ratio",
+          "mean",
+          "upper_2sd",
+          "lower_2sd",
+          "z_score"
+        ],
+        "title": "PairBandPointResponse",
+        "type": "object"
+      },
+      "PairTradingPair": {
+        "description": "Summary statistics for one aligned EQ pair.",
+        "properties": {
+          "adf_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adf Score"
+          },
+          "half_life": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Half Life"
+          },
+          "hedge_ratio": {
+            "title": "Hedge Ratio",
+            "type": "number"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "observations": {
+            "title": "Observations",
+            "type": "integer"
+          },
+          "ratio": {
+            "title": "Ratio",
+            "type": "number"
+          },
+          "return_correlation": {
+            "title": "Return Correlation",
+            "type": "number"
+          },
+          "sd": {
+            "title": "Sd",
+            "type": "number"
+          },
+          "symbol_a": {
+            "title": "Symbol A",
+            "type": "string"
+          },
+          "symbol_b": {
+            "title": "Symbol B",
+            "type": "string"
+          },
+          "z_score": {
+            "title": "Z Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "symbol_a",
+          "symbol_b",
+          "observations",
+          "ratio",
+          "mean",
+          "sd",
+          "z_score",
+          "return_correlation",
+          "hedge_ratio"
+        ],
+        "title": "PairTradingPair",
+        "type": "object"
+      },
+      "PairTradingRequest": {
+        "description": "Body of ``POST /api/pair-trading``.",
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "lookback_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lookback Days"
+          },
+          "min_abs_z": {
+            "default": 0.0,
+            "title": "Min Abs Z",
+            "type": "number"
+          },
+          "min_correlation": {
+            "default": 0.5,
+            "title": "Min Correlation",
+            "type": "number"
+          },
+          "symbol_a": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol A"
+          },
+          "symbol_b": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol B"
+          },
+          "universe_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Universe Size"
+          }
+        },
+        "title": "PairTradingRequest",
+        "type": "object"
+      },
+      "PairTradingResponse": {
+        "description": "Response of ``POST /api/pair-trading``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "band_series": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PairBandPointResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Band Series"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/PairTradingPair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "universe_size": {
+            "title": "Universe Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "universe_size",
+          "pairs"
+        ],
+        "title": "PairTradingResponse",
+        "type": "object"
+      },
       "SavedScan": {
         "description": "One scan of the strategy library: its entry condition, as a tree and as readable lines.",
         "properties": {
@@ -2908,6 +3143,55 @@
         "tags": [
           "user-scans"
         ]
+      }
+    },
+    "/api/pair-trading": {
+      "post": {
+        "description": "Scan the top liquid EQ stocks for mean-reverting pairs (read-only).",
+        "operationId": "post_pair_trading_api_pair_trading_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairTradingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairTradingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Pair Trading"
       }
     },
     "/api/scan": {
