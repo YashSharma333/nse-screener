@@ -82,6 +82,8 @@ def _indicator_rows(node: IndicatorNode) -> int | None:
             return length + 1  # a change needs the day before the window too
         case "true_range":
             return 2
+        case "rs_line":
+            return 1  # divides today's source by today's benchmark close
         case "ema":
             return _smoothing_rows(2.0 / (length + 1), length)
         case "rsi":

@@ -239,6 +239,24 @@
         }
       ],
       "summary": "%Change"
+    },
+    {
+      "name": "rs_line",
+      "outputs": [],
+      "parameters": [
+        {
+          "default": "close",
+          "name": "source",
+          "type": "str"
+        },
+        {
+          "choices": [],
+          "default": "NIFTY 500",
+          "name": "index",
+          "type": "str"
+        }
+      ],
+      "summary": "RS Line"
     }
   ],
   "math_ops": [
