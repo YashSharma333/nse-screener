@@ -427,3 +427,51 @@ class UserScanImportResponse(BaseModel):
 
     imported: int
     skipped: int
+
+
+class PairTradingRequest(BaseModel):
+    """Body of ``POST /api/pair-trading``."""
+
+    lookback_days: int | None = None
+    universe_size: int | None = None
+    min_abs_z: float = 0.0
+    min_correlation: float = 0.5
+    limit: int | None = None
+    symbol_a: str | None = None
+    symbol_b: str | None = None
+
+
+class PairTradingPair(BaseModel):
+    """Summary statistics for one aligned EQ pair."""
+
+    symbol_a: str
+    symbol_b: str
+    observations: int
+    ratio: float
+    mean: float
+    sd: float
+    z_score: float
+    return_correlation: float
+    hedge_ratio: float
+    half_life: float | None = None
+    adf_score: float | None = None
+
+
+class PairBandPointResponse(BaseModel):
+    """One day of a pair's ratio and ±2 SD band chart."""
+
+    date: str
+    ratio: float
+    mean: float
+    upper_2sd: float
+    lower_2sd: float
+    z_score: float
+
+
+class PairTradingResponse(BaseModel):
+    """Response of ``POST /api/pair-trading``."""
+
+    as_of: str | None
+    universe_size: int
+    pairs: list[PairTradingPair]
+    band_series: list[PairBandPointResponse] | None = None

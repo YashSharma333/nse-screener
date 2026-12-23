@@ -19,6 +19,7 @@ ERROR_CODES = {
     ("get", "/api/meta"): {"503"},
     ("post", "/api/scan"): {"408", "422", "429", "503"},
     ("post", "/api/history"): {"408", "422", "429", "503"},
+    ("post", "/api/pair-trading"): {"422", "503"},
     ("get", "/api/backtests"): {"401"},
     ("get", "/api/backtests/jobs"): {"401"},
     ("post", "/api/backtests/jobs"): {"401", "422"},

@@ -9,7 +9,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api import deps
-from api.routes import auth, backtests, conditions, history, meta, scan, stocks, user_scans
+from api.routes import (
+    auth,
+    backtests,
+    conditions,
+    history,
+    meta,
+    pair_trading,
+    scan,
+    stocks,
+    user_scans,
+)
 
 
 def _no_data(_request: Request, _exc: deps.NoDataError) -> JSONResponse:
@@ -64,6 +74,7 @@ def create_app() -> FastAPI:
     app.include_router(meta.router, prefix="/api")
     app.include_router(scan.router, prefix="/api")
     app.include_router(history.router, prefix="/api")
+    app.include_router(pair_trading.router, prefix="/api")
     app.include_router(backtests.router, prefix="/api")
     app.include_router(conditions.router, prefix="/api")
     app.include_router(user_scans.router, prefix="/api")
