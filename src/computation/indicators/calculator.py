@@ -223,3 +223,26 @@ def macd(
     if output == "signal":
         return signal_line
     return line - signal_line
+
+
+def rs_line(
+    df: pd.DataFrame,
+    source: str = "close",
+    index: str = "",
+    benchmark_close: pd.Series | None = None,
+) -> pd.Series:
+    """Relative Strength (RS) line: ``source / benchmark_close`` on aligned dates.
+
+    Computed on demand (never stored in ``PRECOMPUTED_INDICATORS``). ``index`` is chosen
+    dynamically by the user from the benchmark indexes stored in ``benchmarks.parquet``
+    (choices populated by ``api/catalog.py``). The condition evaluator supplies
+    ``benchmark_close`` aligned to ``df.index``; calling without it returns all-NaN.
+    """
+    require(df, source)
+    del index  # used by the condition evaluator to select the benchmark series
+    if benchmark_close is None:
+        return pd.Series(np.nan, index=df.index, dtype=float)
+    left = df[source].astype(float)
+    right = benchmark_close.reindex(df.index).astype(float)
+    denom = right.where(right != 0.0)
+    return left / denom

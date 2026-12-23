@@ -137,5 +137,8 @@ def uses_rs_rating(node: Node) -> bool:
 
 
 def uses_index(node: Node) -> bool:
-    """True when any part reads an index price, so the scan must load the benchmarks."""
-    return any(isinstance(part, IndexNode) for part in iter_parts(node))
+    """True when any part reads an index price (or ``rs_line``), so benchmarks must be loaded."""
+    return any(
+        isinstance(part, IndexNode) or (isinstance(part, IndicatorNode) and part.name == "rs_line")
+        for part in iter_parts(node)
+    )
