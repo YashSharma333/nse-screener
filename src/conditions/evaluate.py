@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from config import settings
 from src.computation.indicators.grouped import shift
 from src.computation.indicators.price_helpers import ratio, window_stat
 from src.computation.indicators.resolver import REGISTRY
@@ -214,6 +215,11 @@ def _indicator(node: IndicatorNode, data: _Data) -> pd.Series:
     if node.source is not None:
         frame = _source_frame(data, _value(node.source, data))
         numbers["source"] = _SOURCE
+    if node.name == "rs_line":
+        index_code = str(numbers.get("index", settings.BENCHMARK_INDEX_CODE))
+        numbers["benchmark_close"] = _index(
+            IndexNode(type="index", index=index_code, name="close"), data
+        )
     try:
         result = REGISTRY[node.name](frame, **numbers)
     except (KeyError, ValueError, TypeError) as error:

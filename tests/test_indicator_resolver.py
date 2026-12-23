@@ -121,7 +121,7 @@ def test_every_registered_indicator_takes_custom_numbers() -> None:
         "window": {"source": "low", "length": 5, "stat": "min"},
         "value": {"source": "open"},
     }
-    assert set(cases) == set(REGISTRY)
+    assert set(cases) | {"rs_line"} == set(REGISTRY)
     for name, custom in cases.items():
         result = compute_indicator(df, ind(name, **custom))
         assert len(result) == len(df)

@@ -42,11 +42,12 @@ REGISTRY: dict[str, Callable[..., pd.Series]] = {
     "percent_change": calculator.percent_change,
     "window": price_helpers.window_stat,
     "value": price_helpers.value,
+    "rs_line": calculator.rs_line,
 }
 
 # Parameters the resolver owns, so the user never passes them to the function.
 # window_stat has its own days_ago; the resolver's days_ago means the same for every indicator.
-_HIDDEN = {"df", "days_ago"}
+_HIDDEN = {"df", "days_ago", "benchmark_close"}
 
 # Short display names for the API catalog (no formula or source explanation prose).
 _FULL_NAMES: dict[str, str] = {
@@ -62,6 +63,7 @@ _FULL_NAMES: dict[str, str] = {
     "percent_change": "%Change",
     "window": "Window",
     "value": "Value",
+    "rs_line": "RS Line",
 }
 _CHOICES = {
     "stat": price_helpers.STATS,
