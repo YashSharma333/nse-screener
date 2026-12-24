@@ -75,6 +75,7 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
               <OperandPicker
                 catalog={catalog}
                 side={side}
+                hideTrigger
                 open={switchOpen}
                 onOpenChange={setSwitchOpen}
                 onPick={onChange}
@@ -105,6 +106,7 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
           <OperandPicker
             catalog={catalog}
             side={side}
+            hideTrigger
             open={switchOpen}
             onOpenChange={setSwitchOpen}
             onPick={onChange}
@@ -127,6 +129,7 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
           <OperandPicker
             catalog={catalog}
             side={side}
+            hideTrigger
             open={switchOpen}
             onOpenChange={setSwitchOpen}
             onPick={onChange}

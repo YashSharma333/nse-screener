@@ -46,6 +46,8 @@ export interface OperandPickerProps {
   side: string
   /** Optional trigger text (e.g. "Number"). When omitted, renders a compact swap icon button. */
   triggerText?: string
+  /** Hide the trigger button when opened strictly from a sibling WordMenu item. */
+  hideTrigger?: boolean
   /** Optional controlled open state so sibling menus (e.g. FieldMenu/WindowEditor) can open this picker. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -57,6 +59,7 @@ export function OperandPicker({
   catalog,
   side,
   triggerText,
+  hideTrigger = false,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onPick,
@@ -69,22 +72,24 @@ export function OperandPicker({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {triggerText !== undefined ? (
-          <WordButton aria-label={`Change ${side} operand (switch to another type)`}>
-            {triggerText}
-          </WordButton>
-        ) : (
-          <button
-            type="button"
-            title={`Change ${side} operand (switch to another type)`}
-            aria-label={`Change ${side} operand (switch to another type)`}
-            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:size-10"
-          >
-            <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-          </button>
-        )}
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          {triggerText !== undefined ? (
+            <WordButton aria-label={`Change ${side} operand (switch to another type)`}>
+              {triggerText}
+            </WordButton>
+          ) : (
+            <button
+              type="button"
+              title={`Change ${side} operand (switch to another type)`}
+              aria-label={`Change ${side} operand (switch to another type)`}
+              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:size-10"
+            >
+              <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
+        </DialogTrigger>
+      )}
       <DialogContent
         className="sm:max-w-md"
         onOpenAutoFocus={(e) => {
