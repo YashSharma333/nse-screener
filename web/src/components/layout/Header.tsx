@@ -130,7 +130,8 @@ export function Header({ user: userProp }: Props) {
     }
   }
 
-  const isScreener = pathname.startsWith('/scan/')
+  const isScans = pathname === '/scan/new'
+  const isScreener = pathname.startsWith('/scan/') && !isScans
   const isCharts = pathname.startsWith('/stock/') || pathname === '/watchlist'
   const isDashboard = pathname === '/dashboard'
   const isBacktests = pathname === '/backtests' || pathname.startsWith('/backtests/')
@@ -188,7 +189,7 @@ export function Header({ user: userProp }: Props) {
                     }}
                   >
                     <Plus className="size-4" aria-hidden="true" />
-                    New Scan
+                    Scans
                   </Link>
                   <Link
                     to="/dashboard"
@@ -361,6 +362,13 @@ export function Header({ user: userProp }: Props) {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            <Link
+              to="/scan/new"
+              aria-current={isScans ? 'page' : undefined}
+              className={navItemClass(isScans)}
+            >
+              Scans
+            </Link>
             <Link
               to="/dashboard"
               aria-current={isDashboard ? 'page' : undefined}

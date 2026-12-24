@@ -1,7 +1,12 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { vi } from 'vitest'
 import { renderAt } from '@/components/scans/testUtils'
 import Landing from './Landing'
+
+vi.mock('@/api/hooks', () => ({
+  useAuthMe: () => ({ data: null, isPending: false, isError: false }),
+}))
 
 describe('Landing', () => {
   it('shows hero, starter scans, features, disclaimer footer and links', () => {

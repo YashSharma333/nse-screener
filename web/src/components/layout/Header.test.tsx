@@ -91,6 +91,7 @@ describe('top navigation', () => {
     renderHeader('/backtests/abcdef123456')
     expect(screen.getByRole('link', { name: 'NSE Screener' })).toHaveAttribute('href', '/')
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Scans' })).toHaveAttribute('href', '/scan/new')
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
     expect(screen.getByRole('link', { name: 'Backtester' })).toHaveAttribute(
       'aria-current',

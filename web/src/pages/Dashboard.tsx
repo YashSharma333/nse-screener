@@ -1,16 +1,13 @@
-import { Download, Upload } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { apiPost } from '@/api/client'
 import { useAuthMe, useHealth, useMyScans, useScans } from '@/api/hooks'
 import type { UserScanImportResponse } from '@/api/types'
 import { ApiError } from '@/api/errors'
-import { ImportDialog } from '@/components/scans/ImportDialog'
 import { NewScanButton } from '@/components/scans/NewScanButton'
 import { ScanList } from '@/components/scans/ScanList'
 import type { CardScan } from '@/components/scans/types'
 import { Button } from '@/components/ui/button'
 import { useMessages } from '@/hooks/useMessages'
-import { downloadText } from '@/lib/download'
 import { parseTree } from '@/model/tree'
 import { useMyScans as useMyScansStore } from '@/store/myScans'
 
@@ -36,8 +33,7 @@ export default function Dashboard() {
   const isSignedIn = auth.data != null
   const serverScans = useMyScans(isSignedIn)
   const messages = useMessages()
-  const { scans: mine, problem, exportAll } = useMyScansStore()
-  const [importing, setImporting] = useState(false)
+  const { scans: mine, problem } = useMyScansStore()
   const [migrating, setMigrating] = useState(false)
 
   async function migrateLocalScans() {
@@ -128,25 +124,6 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-semibold">Scans</h1>
         <NewScanButton />
-        <Button
-          variant="outline"
-          onClick={() => {
-            setImporting(true)
-          }}
-        >
-          <Upload aria-hidden="true" />
-          Import JSON
-        </Button>
-        <Button
-          variant="outline"
-          disabled={mine.length === 0}
-          onClick={() => {
-            downloadText('nse-my-scans-backup.json', exportAll())
-          }}
-        >
-          <Download aria-hidden="true" />
-          Download all (backup)
-        </Button>
         {auth.data != null && mine.length > 0 && (
           <Button
             variant="secondary"
@@ -195,7 +172,7 @@ export default function Dashboard() {
       {loading && <SkeletonCards />}
       {empty && (
         <p className="text-sm text-muted-foreground">
-          No scans yet. Start with + New scan or import a JSON file.
+          No scans yet. Start with + New scan.
         </p>
       )}
       {!isSignedIn && cards.length > 0 && (
@@ -228,7 +205,6 @@ export default function Dashboard() {
           </section>
         </div>
       )}
-      <ImportDialog open={importing} onOpenChange={setImporting} />
     </div>
   )
 }

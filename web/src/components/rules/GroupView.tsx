@@ -3,7 +3,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddMenu, type SavedChoice } from './AddMenu'
 import { DragHandle } from './DragHandle'
 import { NoteEditor } from './NoteEditor'
-import { PassBadge } from './PassBadge'
 import { RuleLine, type RuleStage } from './RuleLine'
 import { RuleRow } from './RuleRow'
 import { WordButton } from './WordButton'
@@ -250,13 +249,6 @@ const RuleItem = memo(function RuleItem({ ctx, path, node }: { ctx: Ctx; path: P
       }
       problems={ctx.errorsByPath?.[path]}
       note={(node as { note?: string }).note}
-      badge={
-        <PassBadge
-          counts={ctx.partCounts?.[path]}
-          series={ctx.selectedSeries}
-          outdated={ctx.outdated}
-        />
-      }
     />
   )
 })
