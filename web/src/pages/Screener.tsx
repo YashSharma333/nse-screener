@@ -12,10 +12,16 @@ import { HistoryPanel } from '@/components/results/HistoryPanel'
 import { StockDrawer } from '@/components/stock/StockDrawer'
 import type { SavedChoice } from '@/components/rules/AddMenu'
 import { GroupView } from '@/components/rules/GroupView'
-import { JsonEditor } from '@/components/rules/JsonEditor'
-import { UniverseFilters } from '@/components/rules/UniverseFilters'
 import { LeaveGuard } from '@/components/LeaveGuard'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { formatDay } from '@/format/dates'
 import { formatRupees } from '@/format/money'
@@ -281,9 +287,6 @@ function Workspace({
     setSort(next)
     writeUrl({ sort: formatSort(next) })
   }
-  const [capText, setCapText] = useState(url.minCap === null ? '' : String(url.minCap))
-  const [capError, setCapError] = useState<string | null>(null)
-
   // The tree each shown result came from, so badges can say "before your last change".
   const [pendingTree, setPendingTree] = useState<Node | null>(null)
   const [ranTree, setRanTree] = useState<Node | null>(null)
@@ -360,23 +363,6 @@ function Workspace({
   function toggleSeries(code: string) {
     const next = series.includes(code) ? series.filter((s) => s !== code) : [...series, code]
     if (next.length > 0) setUrl({ series: next })
-  }
-
-  function changeCap(text: string) {
-    setCapText(text)
-    const t = text.trim()
-    if (t === '') {
-      setCapError(null)
-      setUrl({ minCap: null })
-      return
-    }
-    const n = Number(t)
-    if (!/^\d+(\.\d+)?$/.test(t) || !Number.isFinite(n)) {
-      setCapError('Enter a number')
-      return
-    }
-    setCapError(null)
-    setUrl({ minCap: n })
   }
 
   const [openSymbol, setOpenSymbol] = useState<string | null>(null)
@@ -470,7 +456,6 @@ function Workspace({
         >
           Redo
         </Button>
-        <JsonEditor tree={tree} onApply={onEdit} />
         {check.notice !== null && (
           <span role="status" className="text-sm text-muted-foreground">
             {check.notice}
@@ -497,8 +482,6 @@ function Workspace({
         }}
         outdated={outdated}
       />
-
-      <UniverseFilters minCapText={capText} onMinCapChange={changeCap} minCapError={capError} />
 
       <RunBar
         phase={state.phase}
@@ -694,6 +677,8 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   // The text of the tree this tab last stored, to tell its own writes from another tab's.
   const [lastSaved, setLastSaved] = useState<string | null>(null)
   const [changedElsewhere, setChangedElsewhere] = useState(false)
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false)
+  const [saveName, setSaveName] = useState('')
   const tree = history?.present ?? null
   const setTree = (next: Node) => {
     setHistory((h) => (h ?? createHistory(next)).push(next))
@@ -738,20 +723,29 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
     }
   }
 
-  const copyWith = (next: Node) => {
+  const copyWith = (next: Node, customName?: string) => {
     if (copiedId.current !== null) {
       setTree(next)
       persist(next, copiedId.current)
       return
     }
     if (meta === null || meta.kind === 'mine') return
-    const name = meta.kind === 'library' ? clip(`Copy of ${meta.name}`, MAX_NAME) : meta.name
+    const fallbackName = meta.kind === 'library' ? clip(`Copy of ${meta.name}`, MAX_NAME) : meta.name
+    const chosen = customName?.trim() ?? ''
+    const name = clip(chosen !== '' ? chosen : fallbackName, MAX_NAME)
     const created = add(name, meta.description, next, meta.kind === 'library' ? id : undefined)
     copiedId.current = created.id
     setLastSaved(JSON.stringify(next))
     onAdopt(created.id)
     setTree(next)
     void navigate(`/scan/${created.id}${location.search}`, { replace: true })
+  }
+
+  function openSaveDialog() {
+    if (meta === null) return
+    const suggested = meta.kind === 'library' ? clip(`Copy of ${meta.name}`, MAX_NAME) : ''
+    setSaveName(suggested)
+    setSaveDialogOpen(true)
   }
 
   /** Stores a tree in the open My scan; false (and a message) when it could not be stored. */
@@ -821,36 +815,77 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
     return <Message title="Scan cannot be opened" text="This scan cannot be opened by this page." />
   if (tree === null || meta === null) return <Message title="Scan" text="Loading scan…" />
   return (
-    <Workspace
-      tree={tree}
-      meta={meta}
-      onEdit={onEdit}
-      onSaveCopy={() => {
-        copyWith(tree)
-      }}
-      history={{
-        canUndo: history?.canUndo === true,
-        canRedo: history?.canRedo === true,
-        onUndo,
-        onRedo,
-      }}
-      notice={
-        changedElsewhere
-          ? 'This scan was changed in another tab. Showing the latest version.'
-          : null
-      }
-      unsaved={shouldWarnOnLeave(problem !== null || saveFailed ? opened : tree, tree)}
-      onSaveNow={() => {
-        if (meta.kind !== 'mine') {
-          // a new or library scan: store the copy now (nothing to do while it is still untouched)
-          if (opened === null || JSON.stringify(opened) === JSON.stringify(tree)) return true
-          copyWith(tree)
-          return retrySave()
+    <>
+      <Workspace
+        tree={tree}
+        meta={meta}
+        onEdit={onEdit}
+        onSaveCopy={openSaveDialog}
+        history={{
+          canUndo: history?.canUndo === true,
+          canRedo: history?.canRedo === true,
+          onUndo,
+          onRedo,
+        }}
+        notice={
+          changedElsewhere
+            ? 'This scan was changed in another tab. Showing the latest version.'
+            : null
         }
-        // a My scan: update it, then write the list to storage again if the last write failed
-        return persist(tree) && (problem === null && !saveFailed ? true : retrySave())
-      }}
-    />
+        unsaved={shouldWarnOnLeave(problem !== null || saveFailed ? opened : tree, tree)}
+        onSaveNow={() => {
+          if (meta.kind !== 'mine') {
+            // a new or library scan: store the copy now (nothing to do while it is still untouched)
+            if (opened === null || JSON.stringify(opened) === JSON.stringify(tree)) return true
+            copyWith(tree)
+            return retrySave()
+          }
+          // a My scan: update it, then write the list to storage again if the last write failed
+          return persist(tree) && (problem === null && !saveFailed ? true : retrySave())
+        }}
+      />
+      <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Save scan</DialogTitle>
+            <DialogDescription>Enter a name for your saved scan.</DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setSaveDialogOpen(false)
+              copyWith(tree, saveName)
+            }}
+          >
+            <label className="grid gap-1 text-sm">
+              <span>Scan name</span>
+              <Input
+                autoFocus
+                maxLength={MAX_NAME}
+                value={saveName}
+                placeholder="e.g. Momentum Breakout"
+                onChange={(e) => {
+                  setSaveName(e.target.value)
+                }}
+              />
+            </label>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSaveDialogOpen(false)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 

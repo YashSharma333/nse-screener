@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useEffect, useState } from 'react'
 import {
@@ -545,11 +545,12 @@ describe('Screener sources', () => {
     expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(JSON.stringify(twoRules))
   })
   it('does not steal Ctrl+Z from a text box', async () => {
+    withResult({ rows: [row('ABB')] })
     const id = seededMine()
     renderAt(`/scan/${id}`)
     await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
     const after = JSON.stringify(currentStore().scans[0]?.condition)
-    await userEvent.click(screen.getByRole('textbox', { name: /Min market cap/ }))
+    await userEvent.click(screen.getByRole('textbox', { name: /Search symbol/ }))
     await userEvent.keyboard('{Control>}z{/Control}')
     expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
   })
@@ -630,21 +631,6 @@ describe('Screener sources', () => {
       expect(JSON.stringify(currentStore().scans[0]?.condition)).not.toBe(after)
     })
   })
-  it('edits the scan as JSON through the same save path', async () => {
-    const id = seededMine()
-    renderAt(`/scan/${id}`)
-    await userEvent.click(screen.getByRole('button', { name: 'Edit as JSON' }))
-    const box = screen.getByRole('textbox', { name: 'Scan as JSON' })
-    fireEvent.change(box, {
-      target: { value: JSON.stringify({ type: 'group', mode: 'any', children: [cmp(9)] }) },
-    })
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(currentStore().scans[0]?.condition).toEqual({
-      type: 'group',
-      mode: 'any',
-      children: [cmp(9)],
-    })
-  })
   it('asks the browser to confirm leaving only while an edit could not be saved', async () => {
     const id = seededMine()
     renderAt(`/scan/${id}`)
@@ -660,18 +646,23 @@ describe('Screener sources', () => {
     expect(warned.defaultPrevented).toBe(true)
     spy.mockRestore()
   })
-  it('Save as my scan copies without an edit', async () => {
+  it('Save as my scan opens the name dialog and copies without an edit', async () => {
     api.library = [lib('lib-1', 'Library 1')]
     renderAt('/scan/lib-1')
     await userEvent.click(screen.getByRole('button', { name: 'Save as my scan' }))
+    const dialog = screen.getByRole('dialog', { name: 'Save scan' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(currentStore().scans).toHaveLength(1)
     expect(screen.getByTestId('where').textContent).toMatch(/^\/scan\/my-/)
   })
-  it('keeps a new scan unsaved until Save scan is clicked', async () => {
+  it('keeps a new scan unsaved until Save scan is confirmed with a name', async () => {
     renderAt('/scan/new')
     expect(currentStore().scans).toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: 'Save scan' }))
-    expect(currentStore().scans[0]?.name).toBe('Untitled scan')
+    const dialog = screen.getByRole('dialog', { name: 'Save scan' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Scan name' }), 'My Breakout')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(currentStore().scans[0]?.name).toBe('My Breakout')
   })
   it('auto-saves edits of a My scan and reports a failed save', async () => {
     const id = seededMine()
@@ -916,7 +907,7 @@ describe('Screener results', () => {
     expect(run).not.toHaveBeenCalled()
     fetchSpy.mockRestore()
   })
-  it('changing a series chip or the market cap never runs a scan', async () => {
+  it('changing a series chip never runs a scan', async () => {
     withResult({ rows: [row('ABB'), row('SMX', { series: 'SM', market_cap_crore: 50 })] })
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const id = seededMine()
@@ -927,25 +918,9 @@ describe('Screener results', () => {
     expect(screen.getByRole('button', { name: 'SM' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'SMX' })).toBeInTheDocument()
     expect(screen.getByTestId('where').textContent).toContain('series=EQ%2CSM')
-    await userEvent.type(screen.getByLabelText('Min market cap (₹ cr)'), '100')
-    expect(screen.queryByRole('button', { name: 'SMX' })).not.toBeInTheDocument()
-    expect(screen.getByTestId('where').textContent).toContain('minCap=100')
     expect(run).not.toHaveBeenCalled()
     expect(fetchSpy).not.toHaveBeenCalled()
     fetchSpy.mockRestore()
-  })
-  it('keeps the old market cap and says "Enter a number" for bad text', async () => {
-    withResult()
-    const id = seededMine()
-    renderAt(`/scan/${id}?minCap=100`)
-    const box = screen.getByLabelText('Min market cap (₹ cr)')
-    expect(box).toHaveValue('100')
-    await userEvent.type(box, 'x')
-    expect(screen.getByText('Enter a number')).toBeInTheDocument()
-    expect(screen.getByTestId('where').textContent).toContain('minCap=100')
-    await userEvent.clear(box)
-    expect(screen.queryByText('Enter a number')).not.toBeInTheDocument()
-    expect(screen.getByTestId('where').textContent).not.toContain('minCap')
   })
   it('never lets the last series be switched off', async () => {
     withResult()
