@@ -16,7 +16,12 @@ from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from api import user_db
-from api.schemas import AuthUserResponse, ErrorResponse
+from api.schemas import (
+    AuthUserResponse,
+    EmailLoginRequest,
+    EmailRegisterRequest,
+    ErrorResponse,
+)
 from config import settings
 
 logger = logging.getLogger(__name__)
@@ -116,6 +121,86 @@ def require_user(
     if user is None:
         raise HTTPException(status_code=401, detail=AUTH_REQUIRED)
     return user
+
+
+def require_owner(
+    user: Annotated[user_db.AuthUser, Depends(require_user)],
+) -> user_db.AuthUser:
+    """FastAPI dependency restricting admin endpoints to ``role == 'owner'`` (HTTP 403)."""
+    if user.role != "owner":
+        raise HTTPException(status_code=403, detail="Admin access required.")
+    return user
+
+
+def _set_session_cookie(response: Response, user_id: int) -> None:
+    session_token = _serializer().dumps({"uid": user_id})
+    response.set_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        value=session_token,
+        max_age=settings.SESSION_MAX_AGE_SECONDS,
+        httponly=True,
+        secure=settings.AUTH_COOKIE_SECURE,
+        samesite="lax",
+        path="/",
+    )
+
+
+@router.post(
+    "/register",
+    response_model=AuthUserResponse,
+    status_code=201,
+    responses={code: {"model": ErrorResponse} for code in (409, 422, 503)},
+)
+def register(body: EmailRegisterRequest, response: Response) -> AuthUserResponse:
+    """Create a built-in email/password account and sign the user in."""
+    if not settings.SESSION_SECRET:
+        raise HTTPException(status_code=503, detail=AUTH_NOT_CONFIGURED)
+    email = body.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    if len(body.password) < 8:
+        raise HTTPException(status_code=422, detail="Password must be at least 8 characters.")
+    try:
+        user = user_db.create_email_user(
+            email=email,
+            password=body.password,
+            name=body.name,
+            owner_email=settings.OWNER_EMAIL,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409, detail="An account with that email already exists."
+        ) from exc
+    _set_session_cookie(response, user.id)
+    return AuthUserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        avatar_url=user.avatar_url,
+        role=user.role,
+    )
+
+
+@router.post(
+    "/login",
+    response_model=AuthUserResponse,
+    responses={code: {"model": ErrorResponse} for code in (401, 422, 503)},
+)
+def login(body: EmailLoginRequest, response: Response) -> AuthUserResponse:
+    """Sign in with email and password."""
+    if not settings.SESSION_SECRET:
+        raise HTTPException(status_code=503, detail=AUTH_NOT_CONFIGURED)
+    user = user_db.authenticate_email_user(email=body.email, password=body.password)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    _set_session_cookie(response, user.id)
+    return AuthUserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        avatar_url=user.avatar_url,
+        role=user.role,
+    )
 
 
 @router.get(

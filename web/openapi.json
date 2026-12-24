@@ -1,6 +1,93 @@
 {
   "components": {
     "schemas": {
+      "AdminOverviewResponse": {
+        "description": "Owner-only overview returned by ``GET /api/admin/overview``.",
+        "properties": {
+          "total_jobs": {
+            "title": "Total Jobs",
+            "type": "integer"
+          },
+          "total_scans": {
+            "title": "Total Scans",
+            "type": "integer"
+          },
+          "total_users": {
+            "title": "Total Users",
+            "type": "integer"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserItem"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total_users",
+          "total_scans",
+          "total_jobs",
+          "users"
+        ],
+        "title": "AdminOverviewResponse",
+        "type": "object"
+      },
+      "AdminUserItem": {
+        "description": "One user row in the owner-only admin overview.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "job_count": {
+            "title": "Job Count",
+            "type": "integer"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "scan_count": {
+            "title": "Scan Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role",
+          "created_at",
+          "scan_count",
+          "job_count"
+        ],
+        "title": "AdminUserItem",
+        "type": "object"
+      },
       "AuthUserResponse": {
         "description": "Signed-in user profile returned by ``GET /api/auth/me``.",
         "properties": {
@@ -1027,6 +1114,49 @@
           "on"
         ],
         "title": "ConditionLine",
+        "type": "object"
+      },
+      "EmailLoginRequest": {
+        "description": "Body of ``POST /api/auth/login``.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "EmailLoginRequest",
+        "type": "object"
+      },
+      "EmailRegisterRequest": {
+        "description": "Body of ``POST /api/auth/register``.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "EmailRegisterRequest",
         "type": "object"
       },
       "ErrorResponse": {
@@ -2196,6 +2326,48 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/overview": {
+      "get": {
+        "description": "Return user list and aggregate scan/job counts for the owner.",
+        "operationId": "get_admin_overview_api_admin_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Get Admin Overview",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/auth/google": {
       "get": {
         "description": "Start Google OAuth 2.0 authorization code flow with PKCE and CSRF state.",
@@ -2354,6 +2526,68 @@
         ]
       }
     },
+    "/api/auth/login": {
+      "post": {
+        "description": "Sign in with email and password.",
+        "operationId": "login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/logout": {
       "post": {
         "description": "Clear the session cookie.",
@@ -2412,10 +2646,84 @@
         ]
       }
     },
+    "/api/auth/register": {
+      "post": {
+        "description": "Create a built-in email/password account and sign the user in.",
+        "operationId": "register_api_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/backtests": {
       "get": {
-        "description": "Every saved run, newest first, without its strategy and rates. ``[]`` when none.",
+        "description": "Saved runs visible to the signed-in user (owner sees legacy CLI runs and optional all).",
         "operationId": "get_backtests_api_backtests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "show_all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Show All",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2440,6 +2748,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           }
         },
         "summary": "Get Backtests"

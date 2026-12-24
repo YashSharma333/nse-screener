@@ -50,10 +50,26 @@ def _job_to_response(job: user_db.BacktestJobRow) -> dict[str, Any]:
     }
 
 
-@router.get("/backtests", response_model=list[BacktestListItem], responses=_AUTH_ONLY)
-def get_backtests() -> list[dict[str, Any]]:
-    """Every saved run, newest first, without its strategy and rates. ``[]`` when none."""
-    return backtests.list_records()
+def _can_view_run(user: user_db.AuthUser, run_id: str) -> bool:
+    if user.role == "owner":
+        return True
+    return run_id in user_db.user_run_ids(user.id)
+
+
+@router.get("/backtests", response_model=list[BacktestListItem], responses=_AUTH_422)
+def get_backtests(
+    show_all: bool = False,
+    user: user_db.AuthUser = _CURRENT_USER,
+) -> list[dict[str, Any]]:
+    """Saved runs visible to the signed-in user (owner sees legacy CLI runs and optional all)."""
+    records = backtests.list_records()
+    if user.role == "owner" and show_all:
+        return records
+    owned = user_db.user_run_ids(user.id)
+    if user.role == "owner":
+        assigned = user_db.all_assigned_run_ids()
+        return [r for r in records if r["run_id"] in owned or r["run_id"] not in assigned]
+    return [r for r in records if r["run_id"] in owned]
 
 
 @router.get("/backtests/jobs", response_model=list[BacktestJobResponse], responses=_AUTH_ONLY)
@@ -140,8 +156,13 @@ def cancel_backtest_job(
 
 
 @router.get("/backtests/{run_id}", response_model=BacktestRunResponse, responses=_NOT_FOUND)
-def get_backtest(run_id: str) -> dict[str, Any]:
+def get_backtest(
+    run_id: str,
+    user: user_db.AuthUser = _CURRENT_USER,
+) -> dict[str, Any]:
     """One saved run: the strategy, the resolved cost rates, parameters, skips and the summary."""
+    if not _can_view_run(user, run_id):
+        raise _unknown()
     try:
         return backtests.read_record(run_id)
     except backtests.UnknownRunError as exc:
@@ -160,9 +181,12 @@ def get_backtest_trades(
     sort: str = "entry_date",
     descending: bool = False,
     series: str | None = None,
+    user: user_db.AuthUser = _CURRENT_USER,
 ) -> dict[str, Any]:
     """A page of the run's trades. 422: ``limit`` outside 1..``API_BACKTEST_TRADES_MAX``, a
     negative ``offset``, an unknown ``sort`` column or ``series`` code. 404: no such run."""
+    if not _can_view_run(user, run_id):
+        raise _unknown()
     if limit is None:
         limit = settings.API_BACKTEST_TRADES_DEFAULT
     if not 1 <= limit <= settings.API_BACKTEST_TRADES_MAX:
@@ -189,8 +213,13 @@ def get_backtest_trades(
 @router.get(
     "/backtests/{run_id}/equity", response_model=BacktestEquityResponse, responses=_NOT_FOUND
 )
-def get_backtest_equity(run_id: str) -> dict[str, Any]:
+def get_backtest_equity(
+    run_id: str,
+    user: user_db.AuthUser = _CURRENT_USER,
+) -> dict[str, Any]:
     """The run's daily equity, cash and open positions as parallel lists."""
+    if not _can_view_run(user, run_id):
+        raise _unknown()
     try:
         return backtests.equity(run_id)
     except backtests.UnknownRunError as exc:
