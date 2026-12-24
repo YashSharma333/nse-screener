@@ -31,7 +31,7 @@ describe('Landing', () => {
   it('validates and jumps to a stock chart', async () => {
     const user = userEvent.setup()
     renderAt(<Landing />)
-    const input = screen.getByRole('textbox', { name: 'Stock symbol' })
+    const input = screen.getByRole('combobox', { name: 'Stock symbol' })
     await user.type(input, 'bad symbol!')
     await user.click(screen.getByRole('button', { name: 'Open chart' }))
     expect(screen.getByRole('alert')).toHaveTextContent(/valid NSE symbol/i)
