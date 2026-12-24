@@ -419,9 +419,9 @@ function Workspace({
       <header className="grid gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="mr-auto text-xl font-semibold">{meta.name}</h1>
-          {meta.kind === 'library' && (
+          {(meta.kind === 'library' || meta.kind === 'new') && (
             <Button variant="outline" onClick={onSaveCopy}>
-              Save as my scan
+              {meta.kind === 'new' ? 'Save scan' : 'Save as my scan'}
             </Button>
           )}
         </div>

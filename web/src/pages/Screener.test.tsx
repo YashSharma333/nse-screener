@@ -667,10 +667,10 @@ describe('Screener sources', () => {
     expect(currentStore().scans).toHaveLength(1)
     expect(screen.getByTestId('where').textContent).toMatch(/^\/scan\/my-/)
   })
-  it('keeps a new scan unsaved until Save as my scan is clicked', async () => {
+  it('keeps a new scan unsaved until Save scan is clicked', async () => {
     renderAt('/scan/new')
     expect(currentStore().scans).toHaveLength(0)
-    await userEvent.click(screen.getByRole('button', { name: 'Save as my scan' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save scan' }))
     expect(currentStore().scans[0]?.name).toBe('Untitled scan')
   })
   it('auto-saves edits of a My scan and reports a failed save', async () => {
@@ -845,6 +845,7 @@ describe('Screener run', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
   it('?run=1 runs once (also under StrictMode), removes the param and does not rerun on edits', async () => {
+    api.library = [lib('lib-1', 'Library 1')]
     renderAt('/scan/lib-1?run=1&series=EQ', true)
     await waitFor(() => {
       expect(screen.getByTestId('where').textContent).toBe('/scan/lib-1?series=EQ')
