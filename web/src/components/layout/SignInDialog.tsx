@@ -1,6 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { QueryClientContext } from '@tanstack/react-query'
 import { LogIn, ShieldCheck } from 'lucide-react'
-import { useState, type SyntheticEvent } from 'react'
+import { useContext, useState, type SyntheticEvent } from 'react'
 import { apiPost } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import type { AuthUser } from '@/api/types'
@@ -26,7 +26,7 @@ type Mode = 'login' | 'register'
 
 /** Built-in email/password sign-in & sign-up dialog alongside Google OAuth 2.0. */
 export function SignInDialog({ open, onOpenChange, nextPath = '/dashboard' }: Props) {
-  const queryClient = useQueryClient()
+  const queryClient = useContext(QueryClientContext)
   const [mode, setMode] = useState<Mode>('login')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -52,12 +52,14 @@ export function SignInDialog({ open, onOpenChange, nextPath = '/dashboard' }: Pr
           ? { email: email.trim(), password }
           : { email: email.trim(), password, name: name.trim() }
       const user = await apiPost<AuthUser>(endpoint, body)
-      queryClient.setQueryData(['auth-me'], user)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['my-scans'] }),
-        queryClient.invalidateQueries({ queryKey: ['backtests'] }),
-        queryClient.invalidateQueries({ queryKey: ['backtest-jobs'] }),
-      ])
+      if (queryClient) {
+        queryClient.setQueryData(['auth-me'], user)
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['my-scans'] }),
+          queryClient.invalidateQueries({ queryKey: ['backtests'] }),
+          queryClient.invalidateQueries({ queryKey: ['backtest-jobs'] }),
+        ])
+      }
       setPassword('')
       onOpenChange(false)
     } catch (err) {
