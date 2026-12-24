@@ -867,29 +867,19 @@ describe('Screener results', () => {
   function withResult(over: Partial<ScanResponse> = {}) {
     api.scan = { phase: 'done', elapsedSeconds: 8, attempt: 1, result: result(over) }
   }
-  it('shows the header, pass badges (sum of selected series) and the warning chip', () => {
+  it('shows the results header without pass badges', () => {
     withResult()
     const id = seededMine()
     renderAt(`/scan/${id}?series=EQ,SM`)
     expect(
       screen.getByText('3 matches · 3,101 stocks scanned · 8.2 s · Tue 8 Dec 2026'),
     ).toBeInTheDocument()
-    expect(screen.getByText('1,004 pass')).toBeInTheDocument()
-    expect(screen.getByText('EQ 900 · SM 0')).toBeInTheDocument()
+    expect(screen.queryByText(/ pass$/)).not.toBeInTheDocument()
   })
   it('hides badges before the first run', () => {
     const id = seededMine()
     renderAt(`/scan/${id}`)
     expect(screen.queryByText(/ pass$/)).not.toBeInTheDocument()
-  })
-  it('dims badges after an edit made since the run', async () => {
-    api.runResult = result()
-    const id = seededMine()
-    renderAt(`/scan/${id}`)
-    await userEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(screen.queryByText('(before your last change)')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
-    expect(screen.getAllByText('(before your last change)').length).toBeGreaterThan(0)
   })
   it('zero matches shows the explanation and no table', () => {
     withResult({ rows: [], part_counts: { '': { EQ: 0 }, '0': { EQ: 0 }, '1': { EQ: 40 } } })
