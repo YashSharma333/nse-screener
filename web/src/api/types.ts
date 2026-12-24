@@ -30,9 +30,38 @@ export interface AuthUser {
   role: string
 }
 
+export interface UserScanResponse {
+  id: number
+  name: string
+  description: string
+  condition: Record<string, unknown>
+  series_default: string
+  lines: { path: string; text: string; on: boolean }[]
+  created_at: string
+  updated_at: string
+}
+
 export interface UserScanImportResponse {
   imported: number
   skipped: number
+}
+
+export interface AdminUserItem {
+  id: number
+  email: string
+  name: string
+  role: string
+  created_at: string
+  last_login_at?: string | null
+  scan_count: number
+  job_count: number
+}
+
+export interface AdminOverviewResponse {
+  total_users: number
+  total_scans: number
+  total_jobs: number
+  users: AdminUserItem[]
 }
 
 export interface OverallMetrics {

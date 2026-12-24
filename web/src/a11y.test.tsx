@@ -17,6 +17,13 @@ import Landing from '@/pages/Landing'
 
 vi.mock('@/api/hooks', () => ({
   useAuthMe: () => ({ data: null, isPending: false, isError: false }),
+  useMyScans: () => ({
+    data: undefined,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useScans: () => ({
     data: [
       {

@@ -124,18 +124,31 @@ describe('top navigation', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/stock/INFY')
   })
 
-  it('opens Sign in with Google dialog pointing to /api/auth/google when logged out', async () => {
+  it('opens Sign in dialog with email/password tabs and Google link when logged out', async () => {
     health.data = { ok: true, stale: false, data_date: '2026-12-08' }
     const user = userEvent.setup()
     renderHeader()
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(screen.getByRole('dialog', { name: 'Sign in with Google' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Sign in' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Create account' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
       'href',
       '/api/auth/google?next=%2Fdashboard',
     )
+    await user.click(screen.getByRole('tab', { name: 'Create account' }))
+    expect(screen.getByRole('dialog', { name: 'Create account' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('dialog', { name: 'Sign in with Google' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create account' })).not.toBeInTheDocument()
+  })
+
+  it('shows Admin link only for owner accounts', () => {
+    health.data = { ok: true, stale: false, data_date: '2026-12-08' }
+    const { unmount } = renderHeader('/', { name: 'Asha Rao', email: 'asha@example.com', role: 'user' })
+    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
+    unmount()
+    renderHeader('/', { name: 'Owner', email: 'owner@example.com', role: 'owner' })
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
   })
 
   it('renders user menu trigger when signed in', async () => {

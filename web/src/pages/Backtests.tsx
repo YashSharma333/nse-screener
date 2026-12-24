@@ -1,9 +1,11 @@
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiPost } from '@/api/client'
 import { ApiError } from '@/api/errors'
-import { useBacktestJobs, useBacktests } from '@/api/hooks'
+import { useAuthMe, useBacktestJobs, useBacktests } from '@/api/hooks'
 import type { BacktestJobResponse, BacktestListItem } from '@/api/types'
+import { SignInDialog } from '@/components/layout/SignInDialog'
 import { Button } from '@/components/ui/button'
 import { formatDay } from '@/format/dates'
 import { formatChange } from '@/format/percent'
@@ -119,7 +121,7 @@ function JobRow({
   )
 }
 
-function LauncherPanel({ onQueued }: { onQueued: () => void }) {
+function LauncherPanel({ onQueued, onClose }: { onQueued: () => void; onClose: () => void }) {
   const [name, setName] = useState('Custom Backtest')
   const [capital, setCapital] = useState('500000')
   const [riskPercent, setRiskPercent] = useState('1')
@@ -209,8 +211,13 @@ function LauncherPanel({ onQueued }: { onQueued: () => void }) {
   }
 
   return (
-    <details className="rounded-lg border p-3 text-sm">
-      <summary className="cursor-pointer font-semibold">Queue new backtest</summary>
+    <section aria-label="New backtest" className="rounded-lg border bg-card p-4 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">New backtest</h2>
+        <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      </div>
       <div className="mt-3 grid gap-3">
         <p className="text-xs text-muted-foreground">
           Jobs run one at a time and pause automatically during the nightly update (17:55–19:00
@@ -437,12 +444,17 @@ function LauncherPanel({ onQueued }: { onQueued: () => void }) {
           {submitting ? 'Queuing…' : 'Queue backtest'}
         </Button>
       </div>
-    </details>
+    </section>
   )
 }
 
 export default function Backtests() {
-  const runs = useBacktests()
+  const auth = useAuthMe()
+  const isOwner = auth.data?.role === 'owner'
+  const [showAll, setShowAll] = useState(false)
+  const [launcherOpen, setLauncherOpen] = useState(false)
+  const [signInOpen, setSignInOpen] = useState(false)
+  const runs = useBacktests(isOwner && showAll)
   const jobs = useBacktestJobs()
   const list = runs.data ?? []
   const jobList = jobs.data ?? []
@@ -452,19 +464,61 @@ export default function Backtests() {
   const empty = !loading && !failed && list.length === 0
   return (
     <div className="grid gap-4">
-      <h1 className="text-xl font-semibold">Backtests</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-xl font-semibold">Backtests</h1>
+        {isOwner && (
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={showAll}
+              onChange={(e) => {
+                setShowAll(e.target.checked)
+              }}
+            />
+            <span>Show all users&apos; runs</span>
+          </label>
+        )}
+        {!authRequired && !failed && (
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              setLauncherOpen((v) => !v)
+            }}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            New Backtest
+          </Button>
+        )}
+      </div>
       {authRequired && (
         <div role="alert" className="grid justify-items-start gap-2 rounded-lg border p-4 text-sm">
-          <p>Sign in with Google to view backtests.</p>
-          <Button asChild size="sm">
-            <a href="/api/auth/google?next=%2Fbacktests">Sign in with Google</a>
-          </Button>
+          <p>Sign in to view your backtests and queue new runs.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setSignInOpen(true)
+              }}
+            >
+              Sign in
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <a href="/api/auth/google?next=%2Fbacktests">Continue with Google</a>
+            </Button>
+          </div>
+          <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} nextPath="/backtests" />
         </div>
       )}
-      {!authRequired && !failed && (
+      {!authRequired && !failed && launcherOpen && (
         <LauncherPanel
           onQueued={() => {
             void jobs.refetch()
+            setLauncherOpen(false)
+          }}
+          onClose={() => {
+            setLauncherOpen(false)
           }}
         />
       )}
