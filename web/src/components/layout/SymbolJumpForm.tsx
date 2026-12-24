@@ -41,12 +41,7 @@ export function SymbolJumpForm({
   const debounced = useDebouncedValue(value.trim().toUpperCase(), 150)
 
   useEffect(() => {
-    if (debounced.length === 0) {
-      setSuggestions([])
-      setOpen(false)
-      setActiveIndex(-1)
-      return
-    }
+    if (debounced.length === 0) return
     const controller = new AbortController()
     apiGet<SearchResponse>(
       `/api/stocks/search?q=${encodeURIComponent(debounced)}&limit=10`,
@@ -138,7 +133,13 @@ export function SymbolJumpForm({
             className={cn('pl-8 uppercase placeholder:normal-case', compact && 'h-8 text-xs')}
             onKeyDown={handleKeyDown}
             onChange={(e) => {
-              setValue(e.target.value)
+              const next = e.target.value
+              setValue(next)
+              if (next.trim().length === 0) {
+                setSuggestions([])
+                setOpen(false)
+                setActiveIndex(-1)
+              }
               if (error !== null) setError(null)
             }}
           />
