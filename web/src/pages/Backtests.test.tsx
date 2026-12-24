@@ -120,10 +120,10 @@ describe('Backtests', () => {
     )
   })
 
-  it('shows the empty state with the command to run', () => {
+  it('shows the empty state without a CLI command', () => {
     show()
     expect(screen.getByText(/no saved backtests/i)).toBeInTheDocument()
-    expect(screen.getByText('python -m src.backtest.cli run <strategy>')).toBeInTheDocument()
+    expect(screen.queryByText(/src\.backtest\.cli/i)).not.toBeInTheDocument()
   })
 
   it('shows a skeleton while loading', () => {

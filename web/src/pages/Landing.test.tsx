@@ -18,7 +18,7 @@ describe('Landing', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Condition Builder' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Adjusted Charts' })).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 3, name: '60-Day History Grid' }),
+      screen.getByRole('heading', { level: 3, name: 'History Grid' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Backtester' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Backtester' })).toHaveAttribute('href', '/backtests')
