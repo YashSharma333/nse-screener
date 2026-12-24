@@ -370,7 +370,7 @@ describe('RuleLine', () => {
       expect(rule).toHaveClass('flex-wrap', 'max-w-full')
       expect(rule.children).toHaveLength(4) // Left, Operator, Right, Right ±=
       expect(rule.children[0]).toBe(screen.getByRole('group', { name: 'Left operand' }))
-      expect(rule.children[3]).toBe(screen.getByRole('group', { name: 'Right operand' }))
+      expect(rule.children[2]).toBe(screen.getByRole('group', { name: 'Right operand' }))
     })
     it('never scrolls or clips the indicator call, so the focus ring is always visible', () => {
       setup(mixed)
