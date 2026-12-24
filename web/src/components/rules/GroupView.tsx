@@ -355,11 +355,6 @@ const GroupItem = memo(function GroupItem({
           <span>of:</span>
         )}
 
-        <PassBadge
-          counts={ctx.partCounts?.[path]}
-          series={ctx.selectedSeries}
-          outdated={ctx.outdated}
-        />
         {ctx.edit !== undefined && <RowButtons ctx={ctx} path={path} name={title} />}
       </div>
       {ctx.errorsByPath?.[path]?.map((message, i) => (
