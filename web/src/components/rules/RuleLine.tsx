@@ -220,17 +220,6 @@ export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
           onChange(path, { ...node, left })
         }}
       />
-      <OperationMenu
-        catalog={catalog}
-        label="Left operand"
-        onMath={(op) => {
-          wrapMath('left', op)
-        }}
-        onWrapBracket={() => {
-          wrapBracket('left')
-        }}
-        onCompare={setCompare}
-      />
       <OperatorMenu catalog={catalog} op={node.op} onChange={setCompare} />
       <Operand
         catalog={catalog}
@@ -249,7 +238,6 @@ export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
         onWrapBracket={() => {
           wrapBracket('right')
         }}
-        onCompare={setCompare}
         onRemoveRight={
           node.right.type === 'math'
             ? () => {

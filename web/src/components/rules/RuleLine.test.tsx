@@ -58,7 +58,7 @@ describe('RuleLine (Phase 5B WindowEditor, ±= & Bracket)', () => {
     })
   })
 
-  it('wraps an operand in Bracket( ... ) via ±= operation selector and unwraps on Remove all on right', async () => {
+  it('wraps right operand in math via ±= operation selector and deletes right side via Delete on Right', async () => {
     const base: CompareNode = {
       type: 'compare',
       op: '<=',
@@ -66,15 +66,15 @@ describe('RuleLine (Phase 5B WindowEditor, ±= & Bracket)', () => {
       right: { type: 'number', value: 40 },
     }
     const { onChange, user } = setup(base)
-    await user.click(screen.getByRole('button', { name: 'Select an operation for Left operand' }))
+    await user.click(screen.getByRole('button', { name: 'Select an operation for Right operand' }))
     expect(screen.getByText('Select an operation')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Arithmetic -' }))
     expect(onChange).toHaveBeenCalledWith('1.0', {
       ...base,
-      left: {
+      right: {
         type: 'math',
         op: '-',
-        left: { type: 'field', name: 'close' },
+        left: { type: 'number', value: 40 },
         right: { type: 'number', value: 1 },
       },
     })
@@ -368,7 +368,7 @@ describe('RuleLine', () => {
       setup(mixed)
       const rule = screen.getByRole('group', { name: /^Rule/ })
       expect(rule).toHaveClass('flex-wrap', 'max-w-full')
-      expect(rule.children).toHaveLength(5) // Left, Left ±=, Operator, Right, Right ±=
+      expect(rule.children).toHaveLength(4) // Left, Operator, Right, Right ±=
       expect(rule.children[0]).toBe(screen.getByRole('group', { name: 'Left operand' }))
       expect(rule.children[3]).toBe(screen.getByRole('group', { name: 'Right operand' }))
     })
