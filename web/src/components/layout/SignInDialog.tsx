@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { LogIn, ShieldCheck } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 import { apiPost } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import type { AuthUser } from '@/api/types'
@@ -41,7 +41,7 @@ export function SignInDialog({ open, onOpenChange, nextPath = '/dashboard' }: Pr
     setError(null)
   }
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
     setBusy(true)
