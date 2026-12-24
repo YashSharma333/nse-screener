@@ -13,10 +13,12 @@ export interface FieldMenuProps {
   side: string
   /** Glued to the last word in the same nowrap unit (the price/index switch). */
   after?: ReactNode
+  /** Opens the cross-category operand picker directly from the field menu. */
+  onSwitchType?: () => void
 }
 
 /** A price or an index value as words: "Daily" or "n day ago" first, then the index (if any) and the field. */
-export function FieldMenu({ catalog, node, onChange, side, after }: FieldMenuProps) {
+export function FieldMenu({ catalog, node, onChange, side, after, onSwitchType }: FieldMenuProps) {
   const toOptions = (names: string[]) => names.map((n) => ({ value: n, label: wordLabel(n) }))
   const unit = 'inline-flex items-center whitespace-nowrap'
   const fieldWord =
@@ -29,6 +31,7 @@ export function FieldMenu({ catalog, node, onChange, side, after }: FieldMenuPro
         onSelect={(name) => {
           onChange({ ...node, name: name as FieldName })
         }}
+        onSwitchType={onSwitchType}
       />
     ) : (
       <WordMenu
@@ -39,6 +42,7 @@ export function FieldMenu({ catalog, node, onChange, side, after }: FieldMenuPro
         onSelect={(name) => {
           onChange({ ...node, name: name as IndexFieldName })
         }}
+        onSwitchType={onSwitchType}
       />
     )
   const day = <DayEditor node={node} side={side} onChange={onChange} />

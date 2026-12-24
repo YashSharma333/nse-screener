@@ -23,6 +23,8 @@ export interface WindowEditorProps {
   onChange: (next: WindowNode) => void
   /** Renders the inner numeric operand recursively so any OHLCV, indicator, index, or math works. */
   renderSource: (source: Node, side: string, onChangeSource: (next: Node) => void) => ReactNode
+  /** Opens the cross-category operand picker directly from the window stat menu. */
+  onSwitchType?: () => void
 }
 
 const SECTIONS = ['Build', 'Price', 'Index', 'Indicators', 'Math'] as const
@@ -82,7 +84,14 @@ function InnerSourcePicker({
  * `1 day ago Max(252, Daily WMA(Close, 10))`.
  * Day offset, stat, period length, and inner operand are all interactive.
  */
-export function WindowEditor({ catalog, node, side, onChange, renderSource }: WindowEditorProps) {
+export function WindowEditor({
+  catalog,
+  node,
+  side,
+  onChange,
+  renderSource,
+  onSwitchType,
+}: WindowEditorProps) {
   function changeStat(nextStat: string) {
     const stat = nextStat as WindowStat
     if (stat === node.stat) return
@@ -114,8 +123,11 @@ export function WindowEditor({ catalog, node, side, onChange, renderSource }: Wi
           text={wordLabel(node.stat)}
           options={catalog.window_stats.map((s) => ({ value: s, label: wordLabel(s) }))}
           onSelect={changeStat}
+          onSwitchType={onSwitchType}
         />
-        <span aria-hidden="true">(</span>
+        <span aria-hidden="true" className="-ml-0.5">
+          (
+        </span>
       </span>
       <NumberEditor
         value={node.length}
@@ -126,7 +138,9 @@ export function WindowEditor({ catalog, node, side, onChange, renderSource }: Wi
           onChange({ ...node, length })
         }}
       />
-      <span aria-hidden="true">,</span>
+      <span aria-hidden="true" className="-ml-0.5 pr-0.5">
+        ,
+      </span>
       {node.stat === 'count' ? (
         <span className="px-0.5 text-sm text-muted-foreground">rule</span>
       ) : (
@@ -143,7 +157,9 @@ export function WindowEditor({ catalog, node, side, onChange, renderSource }: Wi
           />
         </span>
       )}
-      <span aria-hidden="true">)</span>
+      <span aria-hidden="true" className="-ml-0.5">
+        )
+      </span>
     </span>
   )
 }

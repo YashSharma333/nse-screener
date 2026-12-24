@@ -46,12 +46,24 @@ export interface OperandPickerProps {
   side: string
   /** Optional trigger text (e.g. "Number"). When omitted, renders a compact swap icon button. */
   triggerText?: string
+  /** Optional controlled open state so sibling menus (e.g. FieldMenu/WindowEditor) can open this picker. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   onPick: (node: Node) => void
 }
 
 /** Searchable cross-category operand picker: switch freely between Number, Price, Index, Indicators, and Math. */
-export function OperandPicker({ catalog, side, triggerText, onPick }: OperandPickerProps) {
-  const [open, setOpen] = useState(false)
+export function OperandPicker({
+  catalog,
+  side,
+  triggerText,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
+  onPick,
+}: OperandPickerProps) {
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = controlledOnOpenChange ?? setInternalOpen
   const entries = useMemo(() => buildEntries(catalog), [catalog])
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries])
 

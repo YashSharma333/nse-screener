@@ -22,6 +22,8 @@ export interface IndicatorParamsProps {
   side: string
   /** Optional custom renderer for a non-field source expression. */
   renderSource?: (node: IndicatorNode['source']) => ReactNode
+  /** Opens the cross-category operand picker directly from the indicator menu. */
+  onSwitchType?: () => void
 }
 
 /** An indicator call with snug spacing around parentheses and commas: "Daily SMA(Volume, 20)". */
@@ -31,6 +33,7 @@ export function IndicatorParams({
   onChange,
   side,
   renderSource,
+  onSwitchType,
 }: IndicatorParamsProps) {
   const label = indicatorLabel(node.name)
   const setParam = (name: string, value: number | string) => {
@@ -118,7 +121,7 @@ export function IndicatorParams({
   return (
     <span data-testid="indicator-call" className="inline-flex max-w-full flex-wrap items-center">
       <span data-testid="call-unit" className="inline-flex items-center whitespace-nowrap">
-        <DayEditor node={node} side={side} onChange={onChange} />{' '}
+        <DayEditor node={node} side={side} onChange={onChange} />
         <WordMenu
           label={`${side} indicator`}
           value={node.name}
@@ -130,8 +133,13 @@ export function IndicatorParams({
           onSelect={(name) => {
             onChange(renameIndicator(node, name, catalog))
           }}
+          onSwitchType={onSwitchType}
         />
-        {inside.length > 0 && <span aria-hidden="true">(</span>}
+        {inside.length > 0 && (
+          <span aria-hidden="true" className="-ml-0.5">
+            (
+          </span>
+        )}
       </span>
       {inside.map((item, i) => (
         <span
@@ -140,7 +148,15 @@ export function IndicatorParams({
           className="inline-flex items-center whitespace-nowrap"
         >
           {item.el}
-          {i < inside.length - 1 ? <span aria-hidden="true">, </span> : <span aria-hidden="true">)</span>}
+          {i < inside.length - 1 ? (
+            <span aria-hidden="true" className="-ml-0.5 pr-0.5">
+              ,
+            </span>
+          ) : (
+            <span aria-hidden="true" className="-ml-0.5">
+              )
+            </span>
+          )}
         </span>
       ))}
     </span>
