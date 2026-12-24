@@ -8,6 +8,7 @@ import {
   LogIn,
   Menu,
   Plus,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   Upload,
@@ -46,6 +47,7 @@ export interface HeaderUser {
   name: string
   email: string
   avatarUrl?: string | null
+  role?: string
 }
 
 interface Props {
@@ -107,6 +109,7 @@ export function Header({ user: userProp }: Props) {
             name: auth.data.name,
             email: auth.data.email,
             avatarUrl: auth.data.avatar_url ?? null,
+            role: auth.data.role,
           }
         : null
   const [importOpen, setImportOpen] = useState(false)
@@ -119,7 +122,11 @@ export function Header({ user: userProp }: Props) {
       await apiPost('/api/auth/logout', {})
     } finally {
       queryClient.setQueryData(['auth-me'], null)
-      await queryClient.invalidateQueries({ queryKey: ['backtests'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['my-scans'] }),
+        queryClient.invalidateQueries({ queryKey: ['backtests'] }),
+        queryClient.invalidateQueries({ queryKey: ['backtest-jobs'] }),
+      ])
     }
   }
 
@@ -128,6 +135,8 @@ export function Header({ user: userProp }: Props) {
   const isDashboard = pathname === '/dashboard'
   const isBacktests = pathname === '/backtests' || pathname.startsWith('/backtests/')
   const isAbout = pathname === '/about'
+  const isAdmin = pathname === '/admin'
+  const isOwner = user?.role === 'owner'
 
   return (
     <>
@@ -237,6 +246,19 @@ export function Header({ user: userProp }: Props) {
                     <Info className="size-4" aria-hidden="true" />
                     About
                   </Link>
+                  {isOwner && (
+                    <Link
+                      to="/admin"
+                      aria-current={isAdmin ? 'page' : undefined}
+                      className={mobileLinkClass(isAdmin)}
+                      onClick={() => {
+                        setMobileOpen(false)
+                      }}
+                    >
+                      <ShieldCheck className="size-4" aria-hidden="true" />
+                      Admin
+                    </Link>
+                  )}
                 </div>
                 <div className="border-t pt-3">
                   {user === null ? (
@@ -360,6 +382,15 @@ export function Header({ user: userProp }: Props) {
             >
               About
             </Link>
+            {isOwner && (
+              <Link
+                to="/admin"
+                aria-current={isAdmin ? 'page' : undefined}
+                className={navItemClass(isAdmin)}
+              >
+                Admin
+              </Link>
+            )}
           </nav>
 
           {/* Right utilities */}
@@ -417,6 +448,11 @@ export function Header({ user: userProp }: Props) {
                   <DropdownMenuItem asChild>
                     <Link to="/backtests">Backtester</Link>
                   </DropdownMenuItem>
+                  {isOwner && (
+                    <DropdownMenuItem asChild>
+                      <Link to="/admin">Admin</Link>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onSelect={() => {

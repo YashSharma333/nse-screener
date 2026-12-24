@@ -229,6 +229,7 @@ class User(Base):
     email = Column(String(255), nullable=False)
     name = Column(String(200), nullable=False)
     avatar_url = Column(String(500), nullable=True)
+    password_hash = Column(String(255), nullable=True)
     role = Column(String(20), nullable=False, default="user", server_default=text("'user'"))
     created_at = Column(DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
     last_login_at = Column(DateTime, nullable=True)

@@ -382,6 +382,43 @@ class AuthUserResponse(BaseModel):
     role: str
 
 
+class EmailRegisterRequest(BaseModel):
+    """Body of ``POST /api/auth/register``."""
+
+    email: str
+    password: str
+    name: str = ""
+
+
+class EmailLoginRequest(BaseModel):
+    """Body of ``POST /api/auth/login``."""
+
+    email: str
+    password: str
+
+
+class AdminUserItem(BaseModel):
+    """One user row in the owner-only admin overview."""
+
+    id: int
+    email: str
+    name: str
+    role: str
+    created_at: str
+    last_login_at: str | None = None
+    scan_count: int
+    job_count: int
+
+
+class AdminOverviewResponse(BaseModel):
+    """Owner-only overview returned by ``GET /api/admin/overview``."""
+
+    total_users: int
+    total_scans: int
+    total_jobs: int
+    users: list[AdminUserItem]
+
+
 class UserScanResponse(BaseModel):
     """A private saved scan owned by the signed-in user."""
 

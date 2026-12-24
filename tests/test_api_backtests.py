@@ -25,7 +25,12 @@ EMPTY = Dividends(rows=pd.DataFrame(columns=["symbol", "ex_date", "amount"]), un
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from sqlalchemy import create_engine
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'user_bt.db'}")
+    user_db.USER_METADATA.create_all(engine)
+    monkeypatch.setattr(user_db, "_engine", engine)
     app = create_app()
     fake = user_db.AuthUser(
         id=1,

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from api import deps
 from api.routes import (
+    admin,
     auth,
     backtests,
     conditions,
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, _bad_request)
     app.add_exception_handler(Exception, _unexpected)
     app.include_router(auth.router, prefix="/api")
+    app.include_router(admin.router, prefix="/api")
     app.include_router(meta.router, prefix="/api")
     app.include_router(scan.router, prefix="/api")
     app.include_router(history.router, prefix="/api")

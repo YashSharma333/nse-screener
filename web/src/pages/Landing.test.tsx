@@ -42,10 +42,10 @@ describe('Landing', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/stock/TCS')
   })
 
-  it('opens the Sign in with Google stub dialog from hero CTA', async () => {
+  it('opens the Sign in dialog from hero CTA', async () => {
     const user = userEvent.setup()
     renderAt(<Landing />)
     await user.click(screen.getByRole('button', { name: 'Sign in with Google' }))
-    expect(screen.getByRole('dialog', { name: 'Sign in with Google' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).toBeInTheDocument()
   })
 })

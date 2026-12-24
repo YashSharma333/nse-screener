@@ -12,6 +12,20 @@ vi.mock('@/api/hooks', () => ({
   useCatalog: () => ({ data: undefined }),
   useCheckLines: () => ({ data: undefined, isPending: true, isError: false }),
   useScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: vi.fn() }),
+  useMyScans: () => ({
+    data: undefined,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useAdminOverview: () => ({
+    data: undefined,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useBacktest: () => ({
     data: undefined,
     isPending: false,

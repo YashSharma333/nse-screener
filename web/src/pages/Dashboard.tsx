@@ -1,7 +1,7 @@
 import { Download, Upload } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { apiPost } from '@/api/client'
-import { useAuthMe, useHealth, useScans } from '@/api/hooks'
+import { useAuthMe, useHealth, useMyScans, useScans } from '@/api/hooks'
 import type { UserScanImportResponse } from '@/api/types'
 import { ApiError } from '@/api/errors'
 import { ImportDialog } from '@/components/scans/ImportDialog'
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { useMessages } from '@/hooks/useMessages'
 import { downloadText } from '@/lib/download'
 import { parseTree } from '@/model/tree'
-import { useMyScans } from '@/store/myScans'
+import { useMyScans as useMyScansStore } from '@/store/myScans'
 
 function SkeletonCards() {
   return (
@@ -33,8 +33,10 @@ export default function Dashboard() {
   const library = useScans()
   const health = useHealth()
   const auth = useAuthMe()
+  const isSignedIn = auth.data != null
+  const serverScans = useMyScans(isSignedIn)
   const messages = useMessages()
-  const { scans: mine, problem, exportAll } = useMyScans()
+  const { scans: mine, problem, exportAll } = useMyScansStore()
   const [importing, setImporting] = useState(false)
   const [migrating, setMigrating] = useState(false)
 
@@ -55,6 +57,7 @@ export default function Dashboard() {
         'success',
         `Saved ${String(res.imported)} scan${res.imported === 1 ? '' : 's'} to your account (${String(res.skipped)} already saved).`,
       )
+      void serverScans.refetch()
     } catch (error) {
       messages.push(
         'error',
@@ -65,8 +68,9 @@ export default function Dashboard() {
     }
   }
 
-  const { cards, skipped } = useMemo(() => {
-    const out: CardScan[] = []
+  const { starterCards, myCards, skipped } = useMemo(() => {
+    const starter: CardScan[] = []
+    const privateCards: CardScan[] = []
     let skipped = 0
     for (const s of library.data ?? []) {
       // A library condition this app cannot read is left out (and counted) rather than shown half-working.
@@ -75,7 +79,7 @@ export default function Dashboard() {
         skipped += 1
         continue
       }
-      out.push({
+      starter.push({
         kind: 'library',
         id: s.id,
         name: s.name,
@@ -85,9 +89,24 @@ export default function Dashboard() {
         lastCount: s.last_count,
       })
     }
+    if (isSignedIn) {
+      for (const s of serverScans.data ?? []) {
+        const tree = parseTree(s.condition)
+        if (!tree.ok) continue
+        privateCards.push({
+          kind: 'library',
+          id: String(s.id),
+          name: s.name,
+          description: s.description,
+          condition: tree.tree,
+          lines: s.lines,
+          lastCount: null,
+        })
+      }
+    }
     const newestFirst = [...mine].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     for (const s of newestFirst) {
-      out.push({
+      privateCards.push({
         kind: 'mine',
         id: s.id,
         name: s.name,
@@ -95,8 +114,10 @@ export default function Dashboard() {
         condition: s.condition,
       })
     }
-    return { cards: out, skipped }
-  }, [library.data, mine])
+    return { starterCards: starter, myCards: privateCards, skipped }
+  }, [library.data, isSignedIn, serverScans.data, mine])
+
+  const cards = useMemo(() => [...starterCards, ...myCards], [starterCards, myCards])
 
   const loading = library.isPending
   const failed = library.isError
@@ -177,7 +198,36 @@ export default function Dashboard() {
           No scans yet. Start with + New scan or import a JSON file.
         </p>
       )}
-      {cards.length > 0 && <ScanList scans={cards} dataDate={health.data?.data_date ?? null} />}
+      {!isSignedIn && cards.length > 0 && (
+        <ScanList scans={cards} dataDate={health.data?.data_date ?? null} />
+      )}
+      {isSignedIn && (
+        <div className="grid gap-6">
+          <section aria-label="My Scans" className="grid gap-3">
+            <h2 className="text-base font-semibold">My Scans</h2>
+            {serverScans.isPending && <SkeletonCards />}
+            {serverScans.isError && (
+              <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+                Could not load your saved scans.
+              </p>
+            )}
+            {!serverScans.isPending && !serverScans.isError && myCards.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No private scans yet. Click + New scan and save it to your account.
+              </p>
+            )}
+            {myCards.length > 0 && (
+              <ScanList scans={myCards} dataDate={health.data?.data_date ?? null} />
+            )}
+          </section>
+          <section aria-label="Starter Templates" className="grid gap-3">
+            <h2 className="text-base font-semibold">Starter Templates</h2>
+            {starterCards.length > 0 && (
+              <ScanList scans={starterCards} dataDate={health.data?.data_date ?? null} />
+            )}
+          </section>
+        </div>
+      )}
       <ImportDialog open={importing} onOpenChange={setImporting} />
     </div>
   )

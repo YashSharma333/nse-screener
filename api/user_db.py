@@ -8,8 +8,11 @@ grants cover only ``users``, ``user_scans``, and ``user_watchlists``.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -47,6 +50,7 @@ USERS_TABLE = Table(
     Column("email", String(255), nullable=False, unique=True),
     Column("name", String(200), nullable=False),
     Column("avatar_url", String(500), nullable=True),
+    Column("password_hash", String(255), nullable=True),
     Column("role", String(20), nullable=False, default="user"),
     Column("created_at", DateTime, nullable=False),
     Column("last_login_at", DateTime, nullable=True),
@@ -134,6 +138,143 @@ class BacktestJobRow:
 
 def _utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with stdlib scrypt (no external dependency)."""
+    salt = secrets.token_bytes(16)
+    derived = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${derived.hex()}"
+
+
+def verify_password(password: str, stored_hash: str | None) -> bool:
+    """Constant-time verification against a ``hash_password`` digest."""
+    if not stored_hash or not stored_hash.startswith("scrypt$"):
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3:
+        return False
+    try:
+        salt = bytes.fromhex(parts[1])
+        expected = bytes.fromhex(parts[2])
+    except ValueError:
+        return False
+    actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return hmac.compare_digest(actual, expected)
+
+
+def create_email_user(
+    *,
+    email: str,
+    password: str,
+    name: str,
+    owner_email: str,
+) -> AuthUser:
+    """Create a local email/password user; raises ``ValueError('email_exists')`` on duplicate."""
+    normalized_email = email.strip().lower()
+    role = "owner" if normalized_email == owner_email.strip().lower() else "user"
+    now = _utcnow()
+    pw_hash = hash_password(password)
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        existing = conn.execute(
+            select(USERS_TABLE).where(USERS_TABLE.c.email == normalized_email)
+        ).first()
+        if existing is not None:
+            raise ValueError("email_exists")
+        result = conn.execute(
+            insert(USERS_TABLE).values(
+                google_sub=f"local:{normalized_email}",
+                email=normalized_email,
+                name=(name.strip() or normalized_email.split("@")[0])[:200],
+                avatar_url=None,
+                password_hash=pw_hash,
+                role=role,
+                created_at=now,
+                last_login_at=now,
+            )
+        )
+        new_id = int(result.inserted_primary_key[0])
+        created = conn.execute(select(USERS_TABLE).where(USERS_TABLE.c.id == new_id)).one()
+        return _to_user(created)
+
+
+def authenticate_email_user(*, email: str, password: str) -> AuthUser | None:
+    """Verify email/password credentials and update ``last_login_at`` on success."""
+    normalized_email = email.strip().lower()
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        row = conn.execute(
+            select(USERS_TABLE).where(USERS_TABLE.c.email == normalized_email)
+        ).first()
+        if row is None or not verify_password(password, row.password_hash):
+            return None
+        conn.execute(
+            update(USERS_TABLE).where(USERS_TABLE.c.id == row.id).values(last_login_at=_utcnow())
+        )
+        updated = conn.execute(select(USERS_TABLE).where(USERS_TABLE.c.id == row.id)).one()
+        return _to_user(updated)
+
+
+def user_run_ids(user_id: int) -> set[str]:
+    """Completed backtest ``run_id`` values owned by ``user_id``."""
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(BACKTEST_JOBS_TABLE.c.run_id).where(
+                BACKTEST_JOBS_TABLE.c.user_id == user_id,
+                BACKTEST_JOBS_TABLE.c.run_id.is_not(None),
+            )
+        ).scalars()
+        return {str(r) for r in rows if r is not None}
+
+
+def all_assigned_run_ids() -> set[str]:
+    """Every ``run_id`` linked to any user's backtest job (unlisted ones are legacy CLI runs)."""
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(BACKTEST_JOBS_TABLE.c.run_id).where(BACKTEST_JOBS_TABLE.c.run_id.is_not(None))
+        ).scalars()
+        return {str(r) for r in rows if r is not None}
+
+
+def admin_overview() -> dict[str, Any]:
+    """Aggregate users, scan counts, and job counts for the owner-only admin panel."""
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        users = conn.execute(select(USERS_TABLE).order_by(USERS_TABLE.c.id.asc())).all()
+        scan_rows = conn.execute(select(USER_SCANS_TABLE.c.user_id)).scalars().all()
+        job_rows = conn.execute(
+            select(BACKTEST_JOBS_TABLE).order_by(
+                BACKTEST_JOBS_TABLE.c.created_at.desc(), BACKTEST_JOBS_TABLE.c.id.desc()
+            )
+        ).all()
+    scan_counts: dict[int, int] = {}
+    for uid in scan_rows:
+        scan_counts[int(uid)] = scan_counts.get(int(uid), 0) + 1
+    job_counts: dict[int, int] = {}
+    for job in job_rows:
+        uid = int(job.user_id)
+        job_counts[uid] = job_counts.get(uid, 0) + 1
+    return {
+        "total_users": len(users),
+        "total_scans": len(scan_rows),
+        "total_jobs": len(job_rows),
+        "users": [
+            {
+                "id": int(u.id),
+                "email": str(u.email),
+                "name": str(u.name),
+                "role": str(u.role),
+                "created_at": _iso(u.created_at),
+                "last_login_at": _iso(u.last_login_at) if u.last_login_at is not None else None,
+                "scan_count": scan_counts.get(int(u.id), 0),
+                "job_count": job_counts.get(int(u.id), 0),
+            }
+            for u in users
+        ],
+    }
 
 
 def _iso(value: Any) -> str:

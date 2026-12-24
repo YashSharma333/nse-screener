@@ -3,6 +3,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { apiGet, apiPost } from './client'
 import { ApiError } from './errors'
 import type {
+  AdminOverviewResponse,
   AuthUser,
   BacktestEquityResponse,
   BacktestJobResponse,
@@ -15,6 +16,7 @@ import type {
   MetaResponse,
   SavedScan,
   StockResponse,
+  UserScanResponse,
 } from './types'
 
 const FIVE_MINUTES = 5 * 60 * 1000
@@ -63,11 +65,34 @@ export function useScans() {
   })
 }
 
-/** The saved backtest runs, newest first (written by the command line, so a minute is fresh). */
-export function useBacktests() {
+/** Private saved scans owned by the signed-in user (`GET /api/my-scans`). */
+export function useMyScans(enabled: boolean) {
   return useQuery({
-    queryKey: ['backtests'],
-    queryFn: ({ signal }) => apiGet<BacktestListItem[]>('/api/backtests', { signal }),
+    queryKey: ['my-scans'],
+    queryFn: ({ signal }) => apiGet<UserScanResponse[]>('/api/my-scans', { signal }),
+    enabled,
+    staleTime: ONE_MINUTE,
+    retry: false,
+  })
+}
+
+/** Owner-only admin overview (`GET /api/admin/overview`). */
+export function useAdminOverview(enabled: boolean) {
+  return useQuery({
+    queryKey: ['admin-overview'],
+    queryFn: ({ signal }) => apiGet<AdminOverviewResponse>('/api/admin/overview', { signal }),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  })
+}
+
+/** The saved backtest runs, newest first (scoped to the user; owners can pass `showAll`). */
+export function useBacktests(showAll = false) {
+  const qs = showAll ? '?show_all=true' : ''
+  return useQuery({
+    queryKey: ['backtests', showAll],
+    queryFn: ({ signal }) => apiGet<BacktestListItem[]>(`/api/backtests${qs}`, { signal }),
     staleTime: ONE_MINUTE,
   })
 }

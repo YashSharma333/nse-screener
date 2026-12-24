@@ -249,3 +249,18 @@ def test_015_creates_backtest_jobs_and_downgrade_drops_it(tmp_path):
     assert "backtest_jobs" not in inspect(engine).get_table_names()
     command.upgrade(cfg, "b2c3d4e5f6a7")
     assert "backtest_jobs" in inspect(engine).get_table_names()
+
+
+def test_016_adds_password_hash_and_downgrade_drops_it(tmp_path):
+    cfg, url = _alembic_config(tmp_path, "test_016.db")
+    command.upgrade(cfg, "b2c3d4e5f6a7")  # 015
+    engine = create_engine(url)
+    assert "password_hash" not in {c["name"] for c in inspect(engine).get_columns("users")}
+
+    command.upgrade(cfg, "c3d4e5f6a7b8")  # 016
+    assert "password_hash" in {c["name"] for c in inspect(engine).get_columns("users")}
+
+    command.downgrade(cfg, "b2c3d4e5f6a7")
+    assert "password_hash" not in {c["name"] for c in inspect(engine).get_columns("users")}
+    command.upgrade(cfg, "c3d4e5f6a7b8")
+    assert "password_hash" in {c["name"] for c in inspect(engine).get_columns("users")}
