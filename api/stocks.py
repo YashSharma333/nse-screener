@@ -24,6 +24,7 @@ __all__ = [
     "UnknownSymbolError",
     "clean_symbol",
     "load_history",
+    "search_symbols",
     "stock_detail",
 ]
 
@@ -33,6 +34,9 @@ _SYMBOL = re.compile(r"[A-Z0-9&_-]+")
 # Newest last: {(symbol, cache token): detail}.
 _DETAILS: OrderedDict[tuple[str, tuple[float, str]], dict[str, Any]] = OrderedDict()
 _DETAILS_LOCK = threading.Lock()  # guards the dict only (never held while reading the cache)
+# Cached sorted unique symbol list keyed by cache token: (token, (symbols...)).
+_SYMBOLS_CACHE: tuple[tuple[float, str], tuple[str, ...]] | None = None
+_SYMBOLS_LOCK = threading.Lock()
 
 
 # KEEP: cold loads queue here so a burst of requests cannot hold many row groups in memory at once.
@@ -55,9 +59,41 @@ def clean_symbol(text: str) -> str:
 
 
 def reset_stock_cache() -> None:
-    """Forget every remembered stock (used by the tests)."""
+    """Forget every remembered stock and symbol list (used by the tests)."""
+    global _SYMBOLS_CACHE
     with _DETAILS_LOCK:
         _DETAILS.clear()
+    with _SYMBOLS_LOCK:
+        _SYMBOLS_CACHE = None
+
+
+def _all_symbols() -> tuple[str, ...]:
+    """Sorted unique symbols from the cache (only the symbol column is read)."""
+    global _SYMBOLS_CACHE
+    if deps.cache_reader.latest_day() is None:
+        raise deps.NoDataError
+    token = deps.cache_token()
+    with _SYMBOLS_LOCK:
+        if _SYMBOLS_CACHE is not None and _SYMBOLS_CACHE[0] == token:
+            return _SYMBOLS_CACHE[1]
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(settings.INDICATORS_CACHE_PATH, columns=["symbol"])
+    symbols = tuple(sorted({str(s) for s in table.column("symbol").to_pylist() if s is not None}))
+    with _SYMBOLS_LOCK:
+        _SYMBOLS_CACHE = (token, symbols)
+    return symbols
+
+
+def search_symbols(query: str, limit: int = 12) -> list[str]:
+    """Return matching NSE symbols with prefix matches ranked before substring matches."""
+    cleaned = query.strip().upper()
+    if not cleaned:
+        return []
+    symbols = _all_symbols()
+    prefix = [s for s in symbols if s.startswith(cleaned)]
+    contains = [s for s in symbols if cleaned in s and not s.startswith(cleaned)]
+    return (prefix + contains)[:limit]
 
 
 def load_history(symbol: str, specs: Any = DETAIL_INDICATORS) -> pd.DataFrame:

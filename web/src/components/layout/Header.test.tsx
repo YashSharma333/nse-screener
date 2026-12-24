@@ -118,7 +118,7 @@ describe('top navigation', () => {
     const user = userEvent.setup()
     renderHeader()
     await user.click(screen.getByRole('button', { name: 'Charts' }))
-    const input = screen.getByRole('textbox', { name: 'Stock symbol' })
+    const input = screen.getByRole('combobox', { name: 'Stock symbol' })
     await user.type(input, 'infy')
     await user.click(screen.getByRole('button', { name: 'Go' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/stock/INFY')

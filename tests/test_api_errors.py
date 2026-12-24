@@ -36,6 +36,7 @@ ERROR_CODES = {
     ("post", "/api/scans/import"): {"401", "422"},
     ("get", "/api/catalog"): set(),
     ("post", "/api/conditions/check"): set(),
+    ("get", "/api/stocks/search"): {"422", "503"},
     ("get", "/api/stocks/{symbol}"): {"404", "422", "503"},
     ("post", "/api/explain"): {"404", "422", "503"},
 }

@@ -1954,6 +1954,28 @@
         "title": "StockResponse",
         "type": "object"
       },
+      "StockSearchResponse": {
+        "description": "``GET /api/stocks/search``: matching NSE symbols (prefix matches first).",
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "query",
+          "symbols"
+        ],
+        "title": "StockSearchResponse",
+        "type": "object"
+      },
       "UserScanCreateRequest": {
         "description": "Body of ``POST /api/scans``.",
         "properties": {
@@ -3524,6 +3546,67 @@
         "tags": [
           "user-scans"
         ]
+      }
+    },
+    "/api/stocks/search": {
+      "get": {
+        "description": "Search NSE symbols (prefix matches first, then substring matches).",
+        "operationId": "search_stocks_api_stocks_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockSearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Search Stocks"
       }
     },
     "/api/stocks/{symbol}": {

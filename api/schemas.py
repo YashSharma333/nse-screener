@@ -331,6 +331,13 @@ class StockFacts(BaseModel):
     change_1d: float | None
 
 
+class StockSearchResponse(BaseModel):
+    """``GET /api/stocks/search``: matching NSE symbols (prefix matches first)."""
+
+    query: str
+    symbols: list[str]
+
+
 class StockResponse(BaseModel):
     """``GET /api/stocks/{symbol}``: bars oldest first, aligned indicator lines, facts."""
 
