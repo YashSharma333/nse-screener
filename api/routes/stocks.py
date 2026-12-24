@@ -8,7 +8,13 @@ from fastapi import APIRouter, HTTPException
 
 from api import stocks
 from api.limits import condition_size_message
-from api.schemas import ErrorResponse, ExplainRequest, ExplainResponse, StockResponse
+from api.schemas import (
+    ErrorResponse,
+    ExplainRequest,
+    ExplainResponse,
+    StockResponse,
+    StockSearchResponse,
+)
 from config import settings
 from src.common.numbers import finite_number
 from src.conditions import ConditionError, active_condition, parse_condition
@@ -24,6 +30,21 @@ def _symbol(text: str) -> str:
         return stocks.clean_symbol(text)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(
+    "/stocks/search",
+    response_model=StockSearchResponse,
+    responses={code: {"model": ErrorResponse} for code in (422, 503)},
+)
+def search_stocks(q: str = "", limit: int = 12) -> dict[str, Any]:
+    """Search NSE symbols (prefix matches first, then substring matches)."""
+    if not 1 <= limit <= 50:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 50")
+    cleaned = q.strip().upper()
+    if not cleaned:
+        return {"query": "", "symbols": []}
+    return {"query": cleaned, "symbols": stocks.search_symbols(cleaned, limit=limit)}
 
 
 @router.get(
