@@ -348,11 +348,11 @@ function count(text: string, part: string): number {
 }
 
 describe('Screener sources', () => {
-  it('opens a new scan with the starter rule and one h1', () => {
+  it('opens a new scan empty with one h1', () => {
     renderAt('/scan/new')
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(screen.getByRole('heading', { level: 1, name: 'Untitled scan' })).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Rule 0 on' })).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Rule 0 on' })).not.toBeInTheDocument()
   })
   it('says it cannot find an unknown id and links back', () => {
     renderAt('/scan/nope')
@@ -667,9 +667,10 @@ describe('Screener sources', () => {
     expect(currentStore().scans).toHaveLength(1)
     expect(screen.getByTestId('where').textContent).toMatch(/^\/scan\/my-/)
   })
-  it('the first edit of a new scan names it Untitled scan', async () => {
+  it('keeps a new scan unsaved until Save as my scan is clicked', async () => {
     renderAt('/scan/new')
-    await userEvent.click(screen.getByRole('switch', { name: 'Rule 0 on' }))
+    expect(currentStore().scans).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Save as my scan' }))
     expect(currentStore().scans[0]?.name).toBe('Untitled scan')
   })
   it('auto-saves edits of a My scan and reports a failed save', async () => {
@@ -844,9 +845,9 @@ describe('Screener run', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
   it('?run=1 runs once (also under StrictMode), removes the param and does not rerun on edits', async () => {
-    renderAt('/scan/new?run=1&series=EQ', true)
+    renderAt('/scan/lib-1?run=1&series=EQ', true)
     await waitFor(() => {
-      expect(screen.getByTestId('where').textContent).toBe('/scan/new?series=EQ')
+      expect(screen.getByTestId('where').textContent).toBe('/scan/lib-1?series=EQ')
     })
     expect(run).toHaveBeenCalledTimes(1)
     await userEvent.click(screen.getByRole('switch', { name: 'Rule 0 on' }))

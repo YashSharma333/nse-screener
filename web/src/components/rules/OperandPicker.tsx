@@ -59,13 +59,13 @@ export function OperandPicker({ catalog, side, triggerText, onPick }: OperandPic
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         {triggerText !== undefined ? (
-          <WordButton aria-label={`Switch ${side} operand type`}>{triggerText}</WordButton>
+          <WordButton aria-label={`Switch ${side} to another operand type`}>{triggerText}</WordButton>
         ) : (
           <button
             type="button"
-            title={`Switch ${side} operand type`}
-            aria-label={`Switch ${side} operand type`}
-            className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            title={`Switch ${side} to another operand type`}
+            aria-label={`Switch ${side} to another operand type`}
+            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none max-sm:size-10"
           >
             <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
           </button>
