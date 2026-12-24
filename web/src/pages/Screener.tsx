@@ -858,10 +858,10 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
               copyWith(tree, saveName)
             }}
           >
-            <label className="grid gap-1 text-sm">
-              <span>Scan name</span>
+            <div className="grid gap-1 text-sm">
+              <label htmlFor="save-scan-name">Scan name</label>
               <Input
-                autoFocus
+                id="save-scan-name"
                 maxLength={MAX_NAME}
                 value={saveName}
                 placeholder="e.g. Momentum Breakout"
@@ -869,7 +869,7 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
                   setSaveName(e.target.value)
                 }}
               />
-            </label>
+            </div>
             <DialogFooter>
               <Button
                 type="button"

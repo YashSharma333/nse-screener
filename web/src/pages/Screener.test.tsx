@@ -545,14 +545,14 @@ describe('Screener sources', () => {
     expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(JSON.stringify(twoRules))
   })
   it('does not steal Ctrl+Z from a text box', async () => {
-    withResult({ rows: [row('ABB')] })
-    const id = seededMine()
-    renderAt(`/scan/${id}`)
-    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
-    const after = JSON.stringify(currentStore().scans[0]?.condition)
-    await userEvent.click(screen.getByRole('textbox', { name: /Search symbol/ }))
+    api.library = [lib('lib-1', 'Library 1')]
+    renderAt('/scan/lib-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Save as my scan' }))
+    const box = screen.getByRole('textbox', { name: 'Scan name' })
+    await userEvent.click(box)
     await userEvent.keyboard('{Control>}z{/Control}')
-    expect(JSON.stringify(currentStore().scans[0]?.condition)).toBe(after)
+    expect(screen.getByRole('dialog', { name: 'Save scan' })).toBeInTheDocument()
+    expect(currentStore().scans).toHaveLength(0)
   })
   describe('Ctrl+Z is left alone when it is not meant for the page', () => {
     async function edited() {
