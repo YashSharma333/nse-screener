@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiPost } from '@/api/client'
 import { ApiError } from '@/api/errors'
-import { useAuthMe, useBacktestJobs, useBacktests } from '@/api/hooks'
+import { useAuthMe, useBacktestJobs, useBacktests, useMyScans, useScans } from '@/api/hooks'
 import type { BacktestJobResponse, BacktestListItem } from '@/api/types'
 import { SignInDialog } from '@/components/layout/SignInDialog'
 import { Button } from '@/components/ui/button'
@@ -121,7 +121,18 @@ function JobRow({
   )
 }
 
-function LauncherPanel({ onQueued, onClose }: { onQueued: () => void; onClose: () => void }) {
+function LauncherPanel({
+  onQueued,
+  onClose,
+  signedIn,
+}: {
+  onQueued: () => void
+  onClose: () => void
+  signedIn: boolean
+}) {
+  const starterScans = useScans()
+  const myScans = useMyScans(signedIn)
+  const [selectedScanKey, setSelectedScanKey] = useState('')
   const [name, setName] = useState('Custom Backtest')
   const [capital, setCapital] = useState('500000')
   const [riskPercent, setRiskPercent] = useState('1')
@@ -210,6 +221,30 @@ function LauncherPanel({ onQueued, onClose }: { onQueued: () => void; onClose: (
     }
   }
 
+  const scanOptions = [
+    ...(starterScans.data ?? []).map((s) => ({
+      key: `lib:${s.id}`,
+      label: `${s.name} (Starter)`,
+      name: s.name,
+      condition: s.condition,
+    })),
+    ...(myScans.data ?? []).map((s) => ({
+      key: `mine:${String(s.id)}`,
+      label: `${s.name} (My scan)`,
+      name: s.name,
+      condition: s.condition,
+    })),
+  ]
+
+  function pickScan(key: string) {
+    setSelectedScanKey(key)
+    const chosen = scanOptions.find((o) => o.key === key)
+    if (!chosen) return
+    setName(chosen.name)
+    setConditionText(JSON.stringify(chosen.condition, null, 2))
+    setError(null)
+  }
+
   return (
     <section aria-label="New backtest" className="rounded-lg border bg-card p-4 text-sm">
       <div className="flex items-center justify-between gap-2">
@@ -223,6 +258,33 @@ function LauncherPanel({ onQueued, onClose }: { onQueued: () => void; onClose: (
           Jobs run one at a time and pause automatically during the nightly update (17:55–19:00
           UTC).
         </p>
+        <div className="grid gap-1 sm:max-w-md">
+          <label htmlFor="backtest-scan-picker" className="font-medium">
+            Entry rule (pick a scan)
+          </label>
+          <select
+            id="backtest-scan-picker"
+            className="rounded border bg-background px-2 py-1.5"
+            value={selectedScanKey}
+            onChange={(e) => {
+              pickScan(e.target.value)
+            }}
+          >
+            <option value="">Choose a starter template or saved scan…</option>
+            {scanOptions.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-muted-foreground">
+            Need custom rules?{' '}
+            <Link to="/scan/new" className="underline underline-offset-2">
+              Build one in Scans
+            </Link>{' '}
+            and save it, then select it here.
+          </p>
+        </div>
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="grid gap-1">
             <span>Strategy name</span>
@@ -416,17 +478,20 @@ function LauncherPanel({ onQueued, onClose }: { onQueued: () => void; onClose: (
             </label>
           </div>
         )}
-        <label className="grid gap-1">
-          <span>Entry condition (JSON)</span>
+        <details className="rounded border p-2">
+          <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+            Advanced: edit raw entry condition JSON
+          </summary>
           <textarea
+            aria-label="Entry condition (JSON)"
             rows={5}
-            className="rounded border bg-background p-2 font-mono text-xs"
+            className="mt-2 w-full rounded border bg-background p-2 font-mono text-xs"
             value={conditionText}
             onChange={(e) => {
               setConditionText(e.target.value)
             }}
           />
-        </label>
+        </details>
         {error !== null && (
           <p role="alert" className="text-xs text-red-700 dark:text-red-400">
             {error}
@@ -513,6 +578,7 @@ export default function Backtests() {
       )}
       {!authRequired && !failed && launcherOpen && (
         <LauncherPanel
+          signedIn={auth.data != null}
           onQueued={() => {
             void jobs.refetch()
             setLauncherOpen(false)

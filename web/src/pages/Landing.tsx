@@ -18,21 +18,25 @@ import { Button } from '@/components/ui/button'
 
 const STARTER_SCANS = [
   {
+    id: 'golden_cross',
     name: 'Golden Cross',
     tag: 'Trend',
     summary: '50-day SMA crossing above the 200-day SMA on liquid EQ stocks.',
   },
   {
+    id: 'rsi_oversold_bounce',
     name: 'RSI Oversold Bounce',
     tag: 'Mean Reversion',
     summary: 'RSI(14) recovering above 30 after an extended pullback.',
   },
   {
+    id: 'near_52w_high',
     name: 'Near 52-Week High',
     tag: 'Momentum',
     summary: 'Close trading within reach of the prior 252-day adjusted high.',
   },
   {
+    id: 'volume_surge',
     name: 'Volume Surge',
     tag: 'Activity',
     summary: 'Today’s volume exceeding 2× its prior 20-day average.',
@@ -163,8 +167,8 @@ export default function Landing() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {STARTER_SCANS.map((scan) => (
             <Link
-              key={scan.name}
-              to="/scan/new"
+              key={scan.id}
+              to={`/scan/${scan.id}`}
               className="group grid gap-2 rounded-xl border bg-card p-4 text-card-foreground transition-colors hover:border-foreground/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <Badge variant="outline" className="w-fit">
