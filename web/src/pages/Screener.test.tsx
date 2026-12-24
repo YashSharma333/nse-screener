@@ -40,6 +40,7 @@ interface Api {
   scan: unknown
   stale: boolean
   runResult: unknown
+  authUser: { id: number; email: string; name: string; role: string } | null
 }
 const api = vi.hoisted((): Api => ({
   library: [],
@@ -54,6 +55,7 @@ const api = vi.hoisted((): Api => ({
   scan: { phase: 'idle', elapsedSeconds: 0, attempt: 0 },
   stale: false,
   runResult: undefined,
+  authUser: { id: 1, email: 'test@example.com', name: 'Test', role: 'user' },
 }))
 // react-query keeps `data` referentially stable, so the mocks do too
 const META = {
@@ -76,6 +78,7 @@ const push = vi.fn()
 const downloadText = vi.fn()
 
 vi.mock('@/api/hooks', () => ({
+  useAuthMe: () => ({ data: api.authUser, isPending: false, isError: false }),
   useScans: () => ({
     data: api.library,
     isPending: api.libraryState === 'pending',
@@ -654,6 +657,14 @@ describe('Screener sources', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(currentStore().scans).toHaveLength(1)
     expect(screen.getByTestId('where').textContent).toMatch(/^\/scan\/my-/)
+  })
+  it('requires sign-in before saving a new scan', async () => {
+    api.authUser = null
+    renderAt('/scan/new')
+    await userEvent.click(screen.getByRole('button', { name: 'Save scan' }))
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).toBeInTheDocument()
+    expect(currentStore().scans).toHaveLength(0)
+    api.authUser = { id: 1, email: 'test@example.com', name: 'Test', role: 'user' }
   })
   it('keeps a new scan unsaved until Save scan is confirmed with a name', async () => {
     renderAt('/scan/new')

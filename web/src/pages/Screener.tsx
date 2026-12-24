@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
-import { useCatalog, useMeta, useScans } from '@/api/hooks'
+import { useAuthMe, useCatalog, useMeta, useScans } from '@/api/hooks'
+import { SignInDialog } from '@/components/layout/SignInDialog'
 import { useCheck } from '@/api/useCheck'
 import { useScan } from '@/api/useScan'
 import { ColumnMenu } from '@/components/results/ColumnMenu'
@@ -678,7 +679,9 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   const [lastSaved, setLastSaved] = useState<string | null>(null)
   const [changedElsewhere, setChangedElsewhere] = useState(false)
   const [saveDialogOpen, setSaveDialogOpen] = useState(false)
+  const [signInOpen, setSignInOpen] = useState(false)
   const [saveName, setSaveName] = useState('')
+  const auth = useAuthMe()
   const tree = history?.present ?? null
   const setTree = (next: Node) => {
     setHistory((h) => (h ?? createHistory(next)).push(next))
@@ -743,6 +746,10 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
 
   function openSaveDialog() {
     if (meta === null) return
+    if (auth.data == null) {
+      setSignInOpen(true)
+      return
+    }
     const suggested = meta.kind === 'library' ? clip(`Copy of ${meta.name}`, MAX_NAME) : ''
     setSaveName(suggested)
     setSaveDialogOpen(true)
@@ -885,6 +892,7 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
           </form>
         </DialogContent>
       </Dialog>
+      <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} nextPath={location.pathname} />
     </>
   )
 }
