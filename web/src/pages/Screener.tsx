@@ -32,18 +32,11 @@ import { decodeState, encodeState, formatSort, parseSort, type UrlState } from '
 import { filterRows, seriesCounts } from '@/model/universe'
 import { MAX_NAME, useMyScans } from '@/store/myScans'
 
-/** The tree a new scan starts with: all of, one rule `close > 0` (the shape the backend wants). */
+/** New scans start empty so users aren't forced to delete a dummy rule first. */
 const STARTER: Node = {
   type: 'group',
   mode: 'all',
-  children: [
-    {
-      type: 'compare',
-      op: '>',
-      left: { type: 'field', name: 'close' },
-      right: { type: 'number', value: 0 },
-    },
-  ],
+  children: [],
 }
 
 const SEARCH_URL_DELAY_MS = 250
@@ -426,9 +419,9 @@ function Workspace({
       <header className="grid gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="mr-auto text-xl font-semibold">{meta.name}</h1>
-          {meta.kind === 'library' && (
+          {(meta.kind === 'library' || meta.kind === 'new') && (
             <Button variant="outline" onClick={onSaveCopy}>
-              Save as my scan
+              {meta.kind === 'new' ? 'Save scan' : 'Save as my scan'}
             </Button>
           )}
         </div>
@@ -779,6 +772,10 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
     if (meta?.kind === 'mine') {
       setTree(next)
       persist(next)
+    } else if (meta?.kind === 'new') {
+      // Keep unsaved new scans in memory only; never pollute Dashboard until Save is clicked.
+      setTree(next)
+      if (copiedId.current !== null) persist(next, copiedId.current)
     } else {
       copyWith(next)
     }

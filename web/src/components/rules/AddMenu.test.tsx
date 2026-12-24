@@ -48,7 +48,7 @@ describe('AddMenu (Phase 5B)', () => {
     const group = onAdd.mock.calls[0]?.[0] as GroupNode
     expect(group.type).toBe('group')
     expect(group.mode).toBe('all')
-    expect(group.children).toHaveLength(1)
+    expect(group.children).toHaveLength(0)
   })
 
   it('lists Index names only (no OHLC suffix) defaulting to close', async () => {

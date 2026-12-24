@@ -2,6 +2,7 @@ import { FuncEditor, MathEditor, OperationMenu } from './ExpressionEditor'
 import { FieldMenu } from './FieldMenu'
 import { IndicatorParams } from './IndicatorParams'
 import { NumberEditor } from './NumberEditor'
+import { OperandPicker } from './OperandPicker'
 import { OperatorMenu } from './OperatorMenu'
 import { SourceSwitch } from './SourceSwitch'
 import { WindowEditor } from './WindowEditor'
@@ -33,13 +34,23 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
   switch (node.type) {
     case 'number':
       return (
-        <NumberEditor
-          value={node.value}
-          label={`${side} number`}
-          onApply={(value) => {
-            onChange({ type: 'number', value })
-          }}
-        />
+        <span className="inline-flex items-center whitespace-nowrap">
+          <OperandPicker
+            catalog={catalog}
+            side={side}
+            triggerText="Number"
+            onPick={onChange}
+          />
+          <span aria-hidden="true">(</span>
+          <NumberEditor
+            value={node.value}
+            label={`${side} number`}
+            onApply={(value) => {
+              onChange({ type: 'number', value })
+            }}
+          />
+          <span aria-hidden="true">)</span>
+        </span>
       )
     case 'field':
     case 'index':
@@ -49,24 +60,32 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
           node={node}
           side={side}
           onChange={onChange}
-          after={<SourceSwitch catalog={catalog} node={node} side={side} onChange={onChange} />}
+          after={
+            <>
+              <SourceSwitch catalog={catalog} node={node} side={side} onChange={onChange} />
+              <OperandPicker catalog={catalog} side={side} onPick={onChange} />
+            </>
+          }
         />
       )
     case 'indicator':
       return (
-        <IndicatorParams
-          catalog={catalog}
-          node={node}
-          side={side}
-          onChange={onChange}
-          renderSource={(src) =>
-            src ? (
-              renderChild(src, `${side} source`, (source) => {
-                onChange({ ...node, source })
-              })
-            ) : null
-          }
-        />
+        <span className="inline-flex items-center gap-x-0.5 whitespace-nowrap">
+          <IndicatorParams
+            catalog={catalog}
+            node={node}
+            side={side}
+            onChange={onChange}
+            renderSource={(src) =>
+              src ? (
+                renderChild(src, `${side} source`, (source) => {
+                  onChange({ ...node, source })
+                })
+              ) : null
+            }
+          />
+          <OperandPicker catalog={catalog} side={side} onPick={onChange} />
+        </span>
       )
     case 'window':
       return (

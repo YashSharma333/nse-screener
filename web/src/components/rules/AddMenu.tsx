@@ -11,7 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { operandChoices, starterRule } from '@/model/catalog'
+import { operandChoices } from '@/model/catalog'
 import type { CompareOp, GroupNode, Node } from '@/model/tree'
 
 /** Retained for prop compatibility; saved scans are no longer listed in the + picker (Phase 5B). */
@@ -47,7 +47,7 @@ function buildEntries(catalog: CatalogResponse): AddEntry[] {
       make: (): GroupNode => ({
         type: 'group',
         mode: 'all',
-        children: [starterRule(catalog)],
+        children: [],
       }),
     },
   ]
