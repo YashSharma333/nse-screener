@@ -62,7 +62,7 @@ export function WordMenu({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              variant="destructive"
+              className="text-destructive focus:text-destructive"
               onSelect={() => {
                 dangerAction.onSelect()
               }}
