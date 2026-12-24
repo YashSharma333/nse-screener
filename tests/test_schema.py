@@ -89,7 +89,7 @@ def test_migration_has_single_head():
     script = ScriptDirectory.from_config(config)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "b2c3d4e5f6a7"  # 015: backtest_jobs
+    assert heads[0] == "c3d4e5f6a7b8"  # 016: users.password_hash
 
 
 def test_downgrade_exists():
