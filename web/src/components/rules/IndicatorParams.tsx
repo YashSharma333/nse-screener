@@ -121,7 +121,7 @@ export function IndicatorParams({
   return (
     <span data-testid="indicator-call" className="inline-flex max-w-full flex-wrap items-center">
       <span data-testid="call-unit" className="inline-flex items-center whitespace-nowrap">
-        <DayEditor node={node} side={side} onChange={onChange} />
+        <DayEditor node={node} side={side} onChange={onChange} />{' '}
         <WordMenu
           label={`${side} indicator`}
           value={node.name}
@@ -150,7 +150,7 @@ export function IndicatorParams({
           {item.el}
           {i < inside.length - 1 ? (
             <span aria-hidden="true" className="-ml-0.5 pr-0.5">
-              ,
+              {', '}
             </span>
           ) : (
             <span aria-hidden="true" className="-ml-0.5">

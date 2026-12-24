@@ -139,7 +139,7 @@ export function WindowEditor({
         }}
       />
       <span aria-hidden="true" className="-ml-0.5 pr-0.5">
-        ,
+        {', '}
       </span>
       {node.stat === 'count' ? (
         <span className="px-0.5 text-sm text-muted-foreground">rule</span>
