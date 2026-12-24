@@ -40,6 +40,7 @@ interface Api {
   scan: unknown
   stale: boolean
   runResult: unknown
+  authUser: { id: number; email: string; name: string; role: string } | null
 }
 const api = vi.hoisted((): Api => ({
   library: [],
@@ -54,6 +55,7 @@ const api = vi.hoisted((): Api => ({
   scan: { phase: 'idle', elapsedSeconds: 0, attempt: 0 },
   stale: false,
   runResult: undefined,
+  authUser: { id: 1, email: 'test@example.com', name: 'Test', role: 'user' },
 }))
 // react-query keeps `data` referentially stable, so the mocks do too
 const META = {
@@ -76,6 +78,7 @@ const push = vi.fn()
 const downloadText = vi.fn()
 
 vi.mock('@/api/hooks', () => ({
+  useAuthMe: () => ({ data: api.authUser, isPending: false, isError: false }),
   useScans: () => ({
     data: api.library,
     isPending: api.libraryState === 'pending',
@@ -655,6 +658,14 @@ describe('Screener sources', () => {
     expect(currentStore().scans).toHaveLength(1)
     expect(screen.getByTestId('where').textContent).toMatch(/^\/scan\/my-/)
   })
+  it('requires sign-in before saving a new scan', async () => {
+    api.authUser = null
+    renderAt('/scan/new')
+    await userEvent.click(screen.getByRole('button', { name: 'Save scan' }))
+    expect(screen.getByRole('dialog', { name: 'Sign in' })).toBeInTheDocument()
+    expect(currentStore().scans).toHaveLength(0)
+    api.authUser = { id: 1, email: 'test@example.com', name: 'Test', role: 'user' }
+  })
   it('keeps a new scan unsaved until Save scan is confirmed with a name', async () => {
     renderAt('/scan/new')
     expect(currentStore().scans).toHaveLength(0)
@@ -856,29 +867,19 @@ describe('Screener results', () => {
   function withResult(over: Partial<ScanResponse> = {}) {
     api.scan = { phase: 'done', elapsedSeconds: 8, attempt: 1, result: result(over) }
   }
-  it('shows the header, pass badges (sum of selected series) and the warning chip', () => {
+  it('shows the results header without pass badges', () => {
     withResult()
     const id = seededMine()
     renderAt(`/scan/${id}?series=EQ,SM`)
     expect(
       screen.getByText('3 matches · 3,101 stocks scanned · 8.2 s · Tue 8 Dec 2026'),
     ).toBeInTheDocument()
-    expect(screen.getByText('1,004 pass')).toBeInTheDocument()
-    expect(screen.getByText('EQ 900 · SM 0')).toBeInTheDocument()
+    expect(screen.queryByText(/ pass$/)).not.toBeInTheDocument()
   })
   it('hides badges before the first run', () => {
     const id = seededMine()
     renderAt(`/scan/${id}`)
     expect(screen.queryByText(/ pass$/)).not.toBeInTheDocument()
-  })
-  it('dims badges after an edit made since the run', async () => {
-    api.runResult = result()
-    const id = seededMine()
-    renderAt(`/scan/${id}`)
-    await userEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(screen.queryByText('(before your last change)')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('switch', { name: 'Rule 1 on' }))
-    expect(screen.getAllByText('(before your last change)').length).toBeGreaterThan(0)
   })
   it('zero matches shows the explanation and no table', () => {
     withResult({ rows: [], part_counts: { '': { EQ: 0 }, '0': { EQ: 0 }, '1': { EQ: 40 } } })

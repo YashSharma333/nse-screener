@@ -115,54 +115,7 @@ describe('Dashboard', () => {
   })
   it('says there are no scans yet', () => {
     renderAt(<Dashboard />)
-    expect(
-      screen.getByText('No scans yet. Start with + New scan or import a JSON file.'),
-    ).toBeInTheDocument()
-  })
-  it('invalid import shows the message and leaves the list unchanged', async () => {
-    ok([saved(1)])
-    renderAt(<Dashboard />)
-    await userEvent.click(screen.getByRole('button', { name: 'Import JSON' }))
-    const dialog = screen.getByRole('dialog')
-    await userEvent.click(within(dialog).getByLabelText(/paste/i))
-    await userEvent.paste('{nope')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('not valid JSON')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    expect(screen.getAllByRole('article')).toHaveLength(1)
-  })
-  it('a good import adds a Mine card', async () => {
-    ok([])
-    renderAt(<Dashboard />)
-    await userEvent.click(screen.getByRole('button', { name: 'Import JSON' }))
-    const dialog = screen.getByRole('dialog')
-    await userEvent.click(within(dialog).getByLabelText(/paste/i))
-    await userEvent.paste(JSON.stringify({ name: 'Brought in', entry: { condition } }))
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
-    expect(screen.getByRole('article', { name: 'Brought in' })).toBeInTheDocument()
-  })
-  it('Download all is disabled with no My scans and saves a backup otherwise', async () => {
-    ok([saved(1)])
-    const { unmount } = renderAt(<Dashboard />)
-    expect(screen.getByRole('button', { name: 'Download all (backup)' })).toBeDisabled()
-    unmount()
-    const { result } = renderHook(() => useMyScans())
-    act(() => {
-      result.current.add('Mine', '', cmp(1))
-    })
-    const create = vi.fn(() => 'blob:x')
-    Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() })
-    const names: string[] = []
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      names.push(this.download)
-    })
-    renderAt(<Dashboard />)
-    await userEvent.click(screen.getByRole('button', { name: 'Download all (backup)' }))
-    expect(names).toEqual(['nse-my-scans-backup.json'])
-    click.mockRestore()
-    vi.restoreAllMocks()
+    expect(screen.getByText('No scans yet. Start with + New scan.')).toBeInTheDocument()
   })
   it('shows the store problem as a status notice', () => {
     localStorage.setItem('nse.myScans.v1', '{broken')

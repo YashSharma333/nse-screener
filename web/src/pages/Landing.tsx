@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuthMe } from '@/api/hooks'
 import { SignInDialog } from '@/components/layout/SignInDialog'
 import { SymbolJumpForm } from '@/components/layout/SymbolJumpForm'
 import { Badge } from '@/components/ui/badge'
@@ -68,6 +69,8 @@ const FEATURES = [
 /** Public landing page served at `/`. */
 export default function Landing() {
   const [signInOpen, setSignInOpen] = useState(false)
+  const auth = useAuthMe()
+  const isSignedIn = auth.data != null
 
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-8 md:py-12">
@@ -107,16 +110,18 @@ export default function Landing() {
               <Button asChild variant="outline" size="lg">
                 <Link to="/dashboard">Browse Scans</Link>
               </Button>
-              <Button
-                variant="ghost"
-                size="lg"
-                onClick={() => {
-                  setSignInOpen(true)
-                }}
-              >
-                <LogIn className="size-4" aria-hidden="true" />
-                Sign in with Google
-              </Button>
+              {!isSignedIn && (
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  onClick={() => {
+                    setSignInOpen(true)
+                  }}
+                >
+                  <LogIn className="size-4" aria-hidden="true" />
+                  Sign in with Google
+                </Button>
+              )}
             </div>
             <div className="max-w-md pt-1">
               <p className="mb-1.5 text-xs font-medium text-muted-foreground">

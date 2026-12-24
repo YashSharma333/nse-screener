@@ -101,7 +101,7 @@ describe('GroupView', () => {
     expect(screen.getByText('close is above 5')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Rule on' })).toBeInTheDocument()
   })
-  it('shows pass badges only after a run and flags a series with 0', () => {
+  it('does not render pass badges even when part counts exist', () => {
     setup({
       partCounts: {
         '': { SM: 1, ST: 1 },
@@ -112,8 +112,7 @@ describe('GroupView', () => {
       },
       selectedSeries: ['SM', 'ST'],
     })
-    expect(screen.getByText('SM 2 · ST 0')).toBeInTheDocument()
-    expect(screen.getAllByText('2 pass').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/ pass$/)).not.toBeInTheDocument()
   })
   it('changes the group mode and polarity with the two header selects', async () => {
     const { onChange } = setup()
