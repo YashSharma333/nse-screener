@@ -407,7 +407,7 @@ describe('RuleLine', () => {
       const bracket = left.firstElementChild
       expect(bracket).toHaveAttribute('data-testid', 'bracket-expr')
       expect(bracket).toHaveClass('flex-wrap', 'max-w-full')
-      expect(bracket?.textContent).toMatch(/Bracket\(.*SMA/)
+      expect(bracket?.textContent).toMatch(/Number\(1\.5\).*\*.*SMA/)
     })
     it('makes word buttons at least 40 px tall on phones and keeps 32 px on desktop', () => {
       setup(mixed)

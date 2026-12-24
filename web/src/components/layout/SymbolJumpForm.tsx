@@ -44,7 +44,7 @@ export function SymbolJumpForm({
     if (debounced.length === 0) return
     const controller = new AbortController()
     apiGet<SearchResponse>(
-      `/api/stocks/search?q=${encodeURIComponent(debounced)}&limit=10`,
+      `/api/stocks/search?q=${encodeURIComponent(debounced)}&limit=25`,
       { signal: controller.signal },
     )
       .then((res) => {
@@ -143,12 +143,12 @@ export function SymbolJumpForm({
               if (error !== null) setError(null)
             }}
           />
-          {open && suggestions.length > 0 && (
+          {!compact && open && suggestions.length > 0 && (
             <ul
               id={listId}
               role="listbox"
               aria-label="Matching symbols"
-              className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+              className="absolute left-0 right-0 z-50 mt-1 max-h-60 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
             >
               {suggestions.map((symbol, index) => (
                 <li
@@ -174,6 +174,32 @@ export function SymbolJumpForm({
           {buttonLabel}
         </Button>
       </div>
+      {compact && open && suggestions.length > 0 && (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Matching symbols"
+          className="mt-1 max-h-60 w-full overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-sm"
+        >
+          {suggestions.map((symbol, index) => (
+            <li
+              key={symbol}
+              role="option"
+              aria-selected={index === activeIndex}
+              className={cn(
+                'cursor-pointer rounded px-2 py-1.5 text-sm font-medium',
+                index === activeIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent',
+              )}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                goTo(symbol)
+              }}
+            >
+              {symbol}
+            </li>
+          ))}
+        </ul>
+      )}
       {error !== null && (
         <p id={errorId} role="alert" className="text-xs text-red-700 dark:text-red-400">
           {error}

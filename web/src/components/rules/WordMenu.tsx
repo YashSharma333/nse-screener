@@ -2,8 +2,10 @@ import { WordButton } from './WordButton'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
@@ -15,10 +17,12 @@ export interface WordMenuProps {
   text: string
   options: ReadonlyArray<{ value: string; label: string }>
   onSelect: (value: string) => void
+  /** Optional action to open the cross-category operand picker (Number, Price, Index, Indicators, Math). */
+  onSwitchType?: () => void
 }
 
 /** A word of a rule that opens a short menu of choices (the chosen one carries a check mark). */
-export function WordMenu({ label, value, text, options, onSelect }: WordMenuProps) {
+export function WordMenu({ label, value, text, options, onSelect, onSwitchType }: WordMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -32,6 +36,18 @@ export function WordMenu({ label, value, text, options, onSelect }: WordMenuProp
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        {onSwitchType !== undefined && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                onSwitchType()
+              }}
+            >
+              Switch to another type…
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

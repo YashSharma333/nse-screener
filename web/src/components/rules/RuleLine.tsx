@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { FuncEditor, MathEditor, OperationMenu } from './ExpressionEditor'
 import { FieldMenu } from './FieldMenu'
 import { IndicatorParams } from './IndicatorParams'
@@ -27,6 +28,7 @@ interface OperandProps {
 }
 
 function OperandBody({ catalog, node, side, onChange }: OperandProps) {
+  const [switchOpen, setSwitchOpen] = useState(false)
   const renderChild = (child: Node, childSide: string, onChangeChild: (next: Node) => void) => (
     <OperandBody catalog={catalog} node={child} side={childSide} onChange={onChangeChild} />
   )
@@ -41,7 +43,9 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
             triggerText="Number"
             onPick={onChange}
           />
-          <span aria-hidden="true">(</span>
+          <span aria-hidden="true" className="-ml-0.5">
+            (
+          </span>
           <NumberEditor
             value={node.value}
             label={`${side} number`}
@@ -49,7 +53,9 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
               onChange({ type: 'number', value })
             }}
           />
-          <span aria-hidden="true">)</span>
+          <span aria-hidden="true" className="-ml-0.5">
+            )
+          </span>
         </span>
       )
     case 'field':
@@ -60,22 +66,35 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
           node={node}
           side={side}
           onChange={onChange}
+          onSwitchType={() => {
+            setSwitchOpen(true)
+          }}
           after={
             <>
               <SourceSwitch catalog={catalog} node={node} side={side} onChange={onChange} />
-              <OperandPicker catalog={catalog} side={side} onPick={onChange} />
+              <OperandPicker
+                catalog={catalog}
+                side={side}
+                hideTrigger
+                open={switchOpen}
+                onOpenChange={setSwitchOpen}
+                onPick={onChange}
+              />
             </>
           }
         />
       )
     case 'indicator':
       return (
-        <span className="inline-flex items-center gap-x-0.5 whitespace-nowrap">
+        <span className="inline-flex items-center whitespace-nowrap">
           <IndicatorParams
             catalog={catalog}
             node={node}
             side={side}
             onChange={onChange}
+            onSwitchType={() => {
+              setSwitchOpen(true)
+            }}
             renderSource={(src) =>
               src ? (
                 renderChild(src, `${side} source`, (source) => {
@@ -84,18 +103,38 @@ function OperandBody({ catalog, node, side, onChange }: OperandProps) {
               ) : null
             }
           />
-          <OperandPicker catalog={catalog} side={side} onPick={onChange} />
+          <OperandPicker
+            catalog={catalog}
+            side={side}
+            hideTrigger
+            open={switchOpen}
+            onOpenChange={setSwitchOpen}
+            onPick={onChange}
+          />
         </span>
       )
     case 'window':
       return (
-        <WindowEditor
-          catalog={catalog}
-          node={node}
-          side={side}
-          onChange={onChange}
-          renderSource={renderChild}
-        />
+        <span className="inline-flex items-center whitespace-nowrap">
+          <WindowEditor
+            catalog={catalog}
+            node={node}
+            side={side}
+            onChange={onChange}
+            onSwitchType={() => {
+              setSwitchOpen(true)
+            }}
+            renderSource={renderChild}
+          />
+          <OperandPicker
+            catalog={catalog}
+            side={side}
+            hideTrigger
+            open={switchOpen}
+            onOpenChange={setSwitchOpen}
+            onPick={onChange}
+          />
+        </span>
       )
     case 'math':
       return (

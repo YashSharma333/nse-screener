@@ -18,7 +18,7 @@ const TONE = {
   none: 'text-muted-foreground',
 } as const
 
-const COMMAND = 'python -m src.backtest.cli run <strategy>'
+const EMPTY_HINT = 'No saved backtests yet. Click + New Backtest to queue a run.'
 
 function SkeletonCards() {
   return (
@@ -558,10 +558,7 @@ export default function Backtests() {
       )}
       {loading && <SkeletonCards />}
       {empty && (
-        <div className="grid gap-1 text-sm">
-          <p className="text-muted-foreground">No saved backtests yet. Run one on the server:</p>
-          <code className="w-fit max-w-full break-words rounded bg-muted px-2 py-1">{COMMAND}</code>
-        </div>
+        <p className="text-sm text-muted-foreground">{EMPTY_HINT}</p>
       )}
       {list.length > 0 && (
         <div className="grid gap-3 md:grid-cols-2">

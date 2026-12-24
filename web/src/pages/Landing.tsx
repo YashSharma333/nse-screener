@@ -52,7 +52,7 @@ const FEATURES = [
       'Explore split, bonus, rights, and demerger-adjusted candlesticks with volume panes powered by Lightweight Charts.',
   },
   {
-    title: '60-Day History Grid',
+    title: 'History Grid',
     icon: CalendarDays,
     description:
       'Inspect a stock-by-day match matrix over the last 10, 20, or 60 sessions to see how consistently signals persist.',
@@ -72,15 +72,17 @@ export default function Landing() {
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-8 md:py-12">
       {/* Hero section */}
-      <section className="relative overflow-hidden rounded-2xl border bg-card p-6 md:p-10">
-        <img
-          src="/images/hero-grid.svg"
-          alt=""
-          width={1200}
-          height={420}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-full w-full object-cover opacity-80"
-        />
+      <section className="relative rounded-2xl border bg-card p-6 md:p-10">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+          <img
+            src="/images/hero-grid.svg"
+            alt=""
+            width={1200}
+            height={420}
+            aria-hidden="true"
+            className="h-full w-full object-cover opacity-80"
+          />
+        </div>
         <div className="relative grid items-center gap-8 lg:grid-cols-12">
           <div className="grid gap-5 lg:col-span-6">
             <Badge variant="secondary" className="w-fit gap-1.5">
@@ -155,25 +157,17 @@ export default function Landing() {
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {STARTER_SCANS.map((scan) => (
-            <article
+            <Link
               key={scan.name}
-              className="flex flex-col justify-between gap-4 rounded-xl border bg-card p-4 text-card-foreground transition-colors hover:border-foreground/30"
+              to="/scan/new"
+              className="group grid gap-2 rounded-xl border bg-card p-4 text-card-foreground transition-colors hover:border-foreground/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
-              <div className="grid gap-2">
-                <Badge variant="outline" className="w-fit">
-                  {scan.tag}
-                </Badge>
-                <h3 className="text-base font-semibold">{scan.name}</h3>
-                <p className="text-sm text-muted-foreground">{scan.summary}</p>
-              </div>
-              <Link
-                to="/scan/new"
-                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-              >
-                Build scan
-                <ArrowRight className="size-3.5" aria-hidden="true" />
-              </Link>
-            </article>
+              <Badge variant="outline" className="w-fit">
+                {scan.tag}
+              </Badge>
+              <h3 className="text-base font-semibold group-hover:underline">{scan.name}</h3>
+              <p className="text-sm text-muted-foreground">{scan.summary}</p>
+            </Link>
           ))}
         </div>
       </section>

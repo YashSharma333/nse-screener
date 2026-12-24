@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react'
-import { WordButton } from './WordButton'
 import { WordMenu } from './WordMenu'
 import type { CatalogResponse } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -152,45 +151,16 @@ export interface MathEditorProps {
   renderOperand: (child: Node, side: string, onChangeChild: (next: Node) => void) => ReactNode
 }
 
-/** Interactive `Bracket( left op right )` editor supporting arbitrary nested math expressions. */
+/** Clean inline math expression editor: `1 day ago Max(252, Daily High) * Number(0.85)`. */
 export function MathEditor({ catalog, node, side, onChange, renderOperand }: MathEditorProps) {
   return (
     <span
       data-testid="bracket-expr"
-      className="inline-flex max-w-full flex-wrap items-center gap-x-0.5 rounded-md border border-dashed border-border/80 bg-muted/25 px-1 py-0.5"
+      className="inline-flex max-w-full flex-wrap items-center gap-x-0.5"
     >
-      <WordButton
-        aria-label={`Unwrap ${side} bracket`}
-        title="Click to unwrap (keeps left side)"
-        onClick={() => {
-          onChange(node.left)
-        }}
-        className="px-0.5 font-semibold text-primary no-underline hover:underline"
-      >
-        Bracket(
-      </WordButton>
       {renderOperand(node.left, `${side} left`, (left) => {
         onChange({ ...node, left })
       })}
-      <OperationMenu
-        catalog={catalog}
-        label={`${side} left`}
-        onMath={(op) => {
-          onChange({
-            ...node,
-            left: { type: 'math', op, left: node.left, right: { type: 'number', value: 1 } },
-          })
-        }}
-        onWrapBracket={() => {
-          onChange({
-            ...node,
-            left: { type: 'math', op: '+', left: node.left, right: { type: 'number', value: 0 } },
-          })
-        }}
-        onRemoveRight={() => {
-          onChange(node.left)
-        }}
-      />
       <WordMenu
         label={`${side} math operator`}
         value={node.op}
@@ -203,9 +173,6 @@ export function MathEditor({ catalog, node, side, onChange, renderOperand }: Mat
       {renderOperand(node.right, `${side} right`, (right) => {
         onChange({ ...node, right })
       })}
-      <span aria-hidden="true" className="px-0.5 text-sm font-semibold text-primary">
-        )
-      </span>
     </span>
   )
 }
