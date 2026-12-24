@@ -4,7 +4,7 @@ import { AddMenu, type SavedChoice } from './AddMenu'
 import { DragHandle } from './DragHandle'
 import { NoteEditor } from './NoteEditor'
 import { PassBadge } from './PassBadge'
-import { RuleLine } from './RuleLine'
+import { RuleLine, type RuleStage } from './RuleLine'
 import { RuleRow } from './RuleRow'
 import { WordButton } from './WordButton'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -71,6 +71,8 @@ interface Ctx extends Omit<GroupViewProps, 'tree' | 'onChange' | 'rootErrors'> {
   pasting: boolean
   on: ReadonlyMap<Path, boolean>
   titles: ReadonlyMap<Path, string>
+  pending: ReadonlyMap<Path, RuleStage>
+  setStage: (path: Path, stage: RuleStage) => void
 }
 
 function groupTitles(root: Node): Map<Path, string> {
@@ -233,6 +235,10 @@ const RuleItem = memo(function RuleItem({ ctx, path, node }: { ctx: Ctx; path: P
             catalog={ctx.edit.catalog}
             path={path}
             node={node}
+            stage={ctx.pending.get(path) ?? 'done'}
+            onStageChange={(nextStage) => {
+              ctx.setStage(path, nextStage)
+            }}
             onChange={(p, changed) => {
               ctx.apply(replaceAt(ctx.root, p, changed))
             }}
@@ -388,6 +394,9 @@ const GroupItem = memo(function GroupItem({
               catalog={ctx.edit.catalog}
               saved={ctx.edit.saved}
               onAdd={(added) => {
+                if (added.type === 'compare') {
+                  ctx.setStage(childPath(path, node.children.length), 'op')
+                }
                 ctx.apply(insertAt(ctx.root, path, node.children.length, added), true)
               }}
             />
@@ -440,6 +449,15 @@ export function GroupView({
   const titles = useMemo(() => groupTitles(tree), [tree])
   const [notice, setNotice] = useState<string | null>(null)
   const [pasting, setPasting] = useState(false)
+  const [pending, setPending] = useState<ReadonlyMap<Path, RuleStage>>(() => new Map())
+  const setStage = useCallback((path: Path, stage: RuleStage) => {
+    setPending((prev) => {
+      const next = new Map(prev)
+      if (stage === 'done') next.delete(path)
+      else next.set(path, stage)
+      return next
+    })
+  }, [])
   const stableErrors = useSameContent(errorsByPath)
   const stableSeries = useSameContent(selectedSeries)
   const latest = useRef({ tree, onChange })
@@ -513,6 +531,8 @@ export function GroupView({
       say: setNotice,
       paste,
       pasting,
+      pending,
+      setStage,
     }),
     [
       lines,
@@ -528,6 +548,8 @@ export function GroupView({
       apply,
       paste,
       pasting,
+      pending,
+      setStage,
     ],
   )
   return (

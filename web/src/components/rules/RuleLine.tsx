@@ -9,13 +9,21 @@ import { SourceSwitch } from './SourceSwitch'
 import { WindowEditor } from './WindowEditor'
 import type { CatalogResponse } from '@/api/types'
 import { describeOperand } from '@/model/catalog'
+import { opLabel } from '@/model/catalog'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { Path } from '@/model/paths'
 import type { CompareNode, CompareOp, MathOp, Node } from '@/model/tree'
+
+export type RuleStage = 'op' | 'right' | 'done'
 
 export interface RuleLineProps {
   catalog: CatalogResponse
   path: Path
   node: CompareNode
+  /** Progressive build step for newly added rules ('op' -> 'right' -> 'done'). Defaults to 'done'. */
+  stage?: RuleStage
+  onStageChange?: (next: RuleStage) => void
   /** Called with the path and the whole changed compare; the caller applies `replaceAt`. */
   onChange: (path: Path, node: CompareNode) => void
 }
@@ -178,8 +186,83 @@ function Operand(props: OperandProps) {
   )
 }
 
-/** One compare as a compact line of clickable words with ±= operation selectors and Bracket(...) nesting. */
-export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
+function SelectOperationPrompt({
+  catalog,
+  onMath,
+  onCompare,
+}: {
+  catalog: CatalogResponse
+  onMath: (op: MathOp) => void
+  onCompare: (op: CompareOp) => void
+}) {
+  const [open, setOpen] = useState(true)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 border-dashed font-normal text-muted-foreground hover:text-foreground max-sm:min-h-10"
+        >
+          Select an operation
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-60 p-2">
+        <div className="grid gap-2">
+          <div className="grid gap-1">
+            <span className="px-1 text-xs font-medium text-muted-foreground">
+              Arithmetic Operations
+            </span>
+            <div className="grid gap-0.5">
+              {(catalog.math_ops as MathOp[]).map((op) => (
+                <button
+                  key={op}
+                  type="button"
+                  onClick={() => {
+                    setOpen(false)
+                    onMath(op)
+                  }}
+                  className="rounded-md px-2 py-1.5 text-left font-mono text-sm hover:bg-muted"
+                >
+                  {op}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-0.5 border-t pt-1.5">
+            <span className="px-1 text-xs font-medium text-muted-foreground">
+              Comparison Operations
+            </span>
+            {(catalog.compare_ops as CompareOp[]).map((op) => (
+              <button
+                key={op}
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  onCompare(op)
+                }}
+                className="rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+              >
+                {opLabel(op)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** One compare as a compact line of clickable words with progressive 'op' -> 'right' -> 'done' creation. */
+export function RuleLine({
+  catalog,
+  path,
+  node,
+  stage = 'done',
+  onStageChange,
+  onChange,
+}: RuleLineProps) {
   const wrapMath = (target: 'left' | 'right', op: MathOp) => {
     const current = node[target]
     const wrapped: Node = {
@@ -204,6 +287,64 @@ export function RuleLine({ catalog, path, node, onChange }: RuleLineProps) {
 
   const setCompare = (op: CompareOp) => {
     onChange(path, { ...node, op })
+  }
+
+  if (stage === 'op') {
+    return (
+      <span
+        className="inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-1"
+        role="group"
+        aria-label={`Rule ${path === '' ? '' : path}`.trim()}
+      >
+        <Operand
+          catalog={catalog}
+          node={node.left}
+          side="Left"
+          onChange={(left) => {
+            onChange(path, { ...node, left })
+          }}
+        />
+        <SelectOperationPrompt
+          catalog={catalog}
+          onMath={(op) => {
+            wrapMath('left', op)
+          }}
+          onCompare={(op) => {
+            setCompare(op)
+            onStageChange?.('right')
+          }}
+        />
+      </span>
+    )
+  }
+
+  if (stage === 'right') {
+    return (
+      <span
+        className="inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-1"
+        role="group"
+        aria-label={`Rule ${path === '' ? '' : path}`.trim()}
+      >
+        <Operand
+          catalog={catalog}
+          node={node.left}
+          side="Left"
+          onChange={(left) => {
+            onChange(path, { ...node, left })
+          }}
+        />
+        <OperatorMenu catalog={catalog} op={node.op} onChange={setCompare} />
+        <OperandPicker
+          catalog={catalog}
+          side="Right"
+          triggerText="Select an operand"
+          onPick={(right) => {
+            onChange(path, { ...node, right })
+            onStageChange?.('done')
+          }}
+        />
+      </span>
+    )
   }
 
   return (
