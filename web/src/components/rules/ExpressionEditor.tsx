@@ -64,7 +64,7 @@ export function OperationMenu({
               }}
               className="rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-muted"
             >
-              Remove all on right
+              Delete on Right
             </button>
           )}
           <div className="grid gap-1">
@@ -168,6 +168,12 @@ export function MathEditor({ catalog, node, side, onChange, renderOperand }: Mat
         options={catalog.math_ops.map((o) => ({ value: o, label: o }))}
         onSelect={(op) => {
           onChange({ ...node, op: op as MathOp })
+        }}
+        dangerAction={{
+          label: 'Delete on Right',
+          onSelect: () => {
+            onChange(node.left)
+          },
         }}
       />
       {renderOperand(node.right, `${side} right`, (right) => {
