@@ -19,6 +19,8 @@ const api = vi.hoisted((): { runs: State; jobs: State } => ({
 }))
 vi.mock('@/api/hooks', () => ({
   useAuthMe: () => ({ data: null, isPending: false, isError: false }),
+  useScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: () => undefined }),
+  useMyScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: () => undefined }),
   useBacktests: () => api.runs,
   useBacktestJobs: () => api.jobs,
 }))

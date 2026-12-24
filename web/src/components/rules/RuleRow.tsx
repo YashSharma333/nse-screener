@@ -55,7 +55,7 @@ export function RuleRow({
         <span className={cn('min-w-0 max-w-full', !effectivelyOn && 'opacity-60')}>{words}</span>
       )}
       {words !== undefined && actions !== undefined && (
-        <span className="ml-auto inline-flex shrink-0 items-center gap-0.5">{actions}</span>
+        <span className="inline-flex shrink-0 items-center gap-0.5">{actions}</span>
       )}
       <span
         className={cn(

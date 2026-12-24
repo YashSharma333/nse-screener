@@ -19,6 +19,14 @@ describe('Landing', () => {
       '/scan/new',
     )
     expect(screen.getByRole('link', { name: 'Browse Scans' })).toHaveAttribute('href', '/dashboard')
+    expect(screen.getByRole('link', { name: /Golden Cross/i })).toHaveAttribute(
+      'href',
+      '/scan/golden_cross',
+    )
+    expect(screen.getByRole('link', { name: /RSI Oversold Bounce/i })).toHaveAttribute(
+      'href',
+      '/scan/rsi_oversold_bounce',
+    )
     expect(screen.getByRole('heading', { level: 3, name: 'Golden Cross' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Condition Builder' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Adjusted Charts' })).toBeInTheDocument()
