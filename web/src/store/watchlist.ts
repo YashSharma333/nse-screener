@@ -74,7 +74,7 @@ export function replaceWatchlist(symbols: string[]): void {
 }
 
 /** Reads the current watchlist symbols synchronously (used for initial merge on sign-in). */
-export function getWatchlistSymbols(): string[] {
+export function getWatchlistSymbols(): readonly string[] {
   return store.getSnapshot().items
 }
 
