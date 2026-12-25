@@ -12,6 +12,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON nse_screener.users TO 'nse_web'@'localho
 GRANT SELECT, INSERT, UPDATE, DELETE ON nse_screener.user_scans TO 'nse_web'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON nse_screener.user_watchlists TO 'nse_web'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON nse_screener.backtest_jobs TO 'nse_web'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON nse_screener.user_strategies TO 'nse_web'@'localhost';
 
 FLUSH PRIVILEGES;
 

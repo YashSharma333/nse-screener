@@ -264,3 +264,28 @@ def test_016_adds_password_hash_and_downgrade_drops_it(tmp_path):
     assert "password_hash" not in {c["name"] for c in inspect(engine).get_columns("users")}
     command.upgrade(cfg, "c3d4e5f6a7b8")
     assert "password_hash" in {c["name"] for c in inspect(engine).get_columns("users")}
+
+
+def test_017_creates_and_drops_user_strategies(tmp_path):
+    cfg, url = _alembic_config(tmp_path, "test_017.db")
+    command.upgrade(cfg, "c3d4e5f6a7b8")  # 016
+    engine = create_engine(url)
+    assert "user_strategies" not in inspect(engine).get_table_names()
+
+    command.upgrade(cfg, "d4e5f6a7b8c9")  # 017
+    assert "user_strategies" in inspect(engine).get_table_names()
+    cols = {c["name"] for c in inspect(engine).get_columns("user_strategies")}
+    assert {
+        "id",
+        "user_id",
+        "name",
+        "description",
+        "strategy_json",
+        "created_at",
+        "updated_at",
+    } <= cols
+
+    command.downgrade(cfg, "c3d4e5f6a7b8")
+    assert "user_strategies" not in inspect(engine).get_table_names()
+    command.upgrade(cfg, "d4e5f6a7b8c9")
+    assert "user_strategies" in inspect(engine).get_table_names()
