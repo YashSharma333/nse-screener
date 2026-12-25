@@ -135,6 +135,7 @@ export function Header({ user: userProp }: Props) {
   const isCharts = pathname.startsWith('/stock/') || pathname === '/watchlist'
   const isDashboard = pathname === '/dashboard'
   const isBacktests = pathname === '/backtests' || pathname.startsWith('/backtests/')
+  const isPairs = pathname === '/pairs'
   const isAbout = pathname === '/about'
   const isAdmin = pathname === '/admin'
   const isOwner = user?.role === 'owner'
@@ -235,6 +236,17 @@ export function Header({ user: userProp }: Props) {
                   >
                     <TrendingUp className="size-4" aria-hidden="true" />
                     Backtester
+                  </Link>
+                  <Link
+                    to="/pairs"
+                    aria-current={isPairs ? 'page' : undefined}
+                    className={mobileLinkClass(isPairs)}
+                    onClick={() => {
+                      setMobileOpen(false)
+                    }}
+                  >
+                    <LineChart className="size-4" aria-hidden="true" />
+                    Pairs
                   </Link>
                   <Link
                     to="/about"
@@ -382,6 +394,13 @@ export function Header({ user: userProp }: Props) {
               className={navItemClass(isBacktests)}
             >
               Backtester
+            </Link>
+            <Link
+              to="/pairs"
+              aria-current={isPairs ? 'page' : undefined}
+              className={navItemClass(isPairs)}
+            >
+              Pairs
             </Link>
             <Link
               to="/about"
