@@ -12,6 +12,7 @@ const Stock = lazy(() => import('./pages/Stock'))
 const Backtests = lazy(() => import('./pages/Backtests'))
 const Backtest = lazy(() => import('./pages/Backtest'))
 const Admin = lazy(() => import('./pages/Admin'))
+const Pairs = lazy(() => import('./pages/Pairs'))
 
 export function AppRoutes() {
   return (
@@ -78,6 +79,14 @@ export function AppRoutes() {
         element={
           <Suspense fallback={<p className="text-sm">Loading…</p>}>
             <Admin />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/pairs"
+        element={
+          <Suspense fallback={<p className="text-sm">Loading…</p>}>
+            <Pairs />
           </Suspense>
         }
       />

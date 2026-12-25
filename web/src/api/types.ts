@@ -134,3 +134,43 @@ export interface BacktestJobResponse {
   started_at?: string | null
   finished_at?: string | null
 }
+
+export interface PairTradingRequest {
+  lookback_days?: number | null
+  universe_size?: number | null
+  min_abs_z?: number
+  min_correlation?: number
+  limit?: number | null
+  symbol_a?: string | null
+  symbol_b?: string | null
+}
+
+export interface PairTradingPair {
+  symbol_a: string
+  symbol_b: string
+  observations: number
+  ratio: number
+  mean: number
+  sd: number
+  z_score: number
+  return_correlation: number
+  hedge_ratio: number
+  half_life?: number | null
+  adf_score?: number | null
+}
+
+export interface PairBandPoint {
+  date: string
+  ratio: number
+  mean: number
+  upper_2sd: number
+  lower_2sd: number
+  z_score: number
+}
+
+export interface PairTradingResponse {
+  as_of: string | null
+  universe_size: number
+  pairs: PairTradingPair[]
+  band_series?: PairBandPoint[] | null
+}
