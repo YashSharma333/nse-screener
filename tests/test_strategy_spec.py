@@ -118,12 +118,17 @@ def test_library_strategy_with_screener_key_is_rejected():
 
 
 def test_strategy_spec_holding_days_bounds():
-    """Holding period must be between 1 and 500 sessions (or None for no time stop)."""
+    """Holding period is optional (default None) and must be >= 1 when enabled."""
+    assert ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0).max_holding_days is None
     with pytest.raises(ValidationError):
         ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=0)
 
-    with pytest.raises(ValidationError):
-        ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=501)
+    assert (
+        ExitSpec(
+            stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=1000
+        ).max_holding_days
+        == 1000
+    )
 
 
 def test_strategy_spec_serialization_round_trip():
@@ -284,4 +289,4 @@ def test_max_holding_days_positional_range():
     with pytest.raises(ValidationError):
         ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=0)
     with pytest.raises(ValidationError):
-        ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=501)
+        ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=-5)

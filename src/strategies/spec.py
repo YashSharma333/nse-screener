@@ -144,12 +144,11 @@ class ExitSpec(BaseModel):
         description="Optional single partial exit rule taken before the final exit.",
     )
     max_holding_days: int | None = Field(
-        default=15,
+        default=None,
         ge=1,
-        le=500,
         description=(
-            "Maximum holding period in trading sessions (1 to 500), or None for no time stop "
-            "(positional/trend strategies)."
+            "Optional maximum holding period in trading sessions (ge=1). "
+            "None = no time stop (user toggles it on only when wanted)."
         ),
     )
     exit_rules: list[Node] = Field(
