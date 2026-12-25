@@ -47,9 +47,6 @@ interface Handles {
   ema20: ReturnType<Chart['addSeries']>
 }
 
-const LINE_STYLE_DASHED = 2 as LineStyle
-const LINE_STYLE_DOTTED = 3 as LineStyle
-
 function num(n: number): string {
   return n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
 }
@@ -145,24 +142,35 @@ export function PriceChart({
     }
     priceLinesRef.current = []
     if (tradeOverlay === null) return
-    const addLine = (price: number | null, color: string, title: string, style: LineStyle) => {
-      if (price === null || !Number.isFinite(price)) return
-      const created = handles.candles.createPriceLine({
-        price,
-        color,
-        lineWidth: 1,
-        lineStyle: style,
-        axisLabelVisible: true,
-        title,
+    let active = true
+    void import('lightweight-charts')
+      .then(({ LineStyle: LS }) => {
+        if (!active) return
+        const addLine = (price: number | null, color: string, title: string, style: LineStyle) => {
+          if (price === null || !Number.isFinite(price)) return
+          const created = handles.candles.createPriceLine({
+            price,
+            color,
+            lineWidth: 1,
+            lineStyle: style,
+            axisLabelVisible: true,
+            title,
+          })
+          priceLinesRef.current.push(created)
+        }
+        addLine(tradeOverlay.entryPrice, '#2563eb', 'Entry', LS.Dashed)
+        addLine(tradeOverlay.initialStop, '#dc2626', 'SL', LS.Dashed)
+        addLine(tradeOverlay.partialExitPrice, '#d97706', 'Partial', LS.Dotted)
+        if (tradeOverlay.exitPrice !== null) {
+          const won = tradeOverlay.exitPrice >= tradeOverlay.entryPrice
+          addLine(tradeOverlay.exitPrice, won ? '#15803d' : '#b91c1c', 'Exit', LS.Dashed)
+        }
       })
-      priceLinesRef.current.push(created)
-    }
-    addLine(tradeOverlay.entryPrice, '#2563eb', 'Entry', LINE_STYLE_DASHED)
-    addLine(tradeOverlay.initialStop, '#dc2626', 'SL', LINE_STYLE_DASHED)
-    addLine(tradeOverlay.partialExitPrice, '#d97706', 'Partial', LINE_STYLE_DOTTED)
-    if (tradeOverlay.exitPrice !== null) {
-      const won = tradeOverlay.exitPrice >= tradeOverlay.entryPrice
-      addLine(tradeOverlay.exitPrice, won ? '#15803d' : '#b91c1c', 'Exit', LINE_STYLE_DASHED)
+      .catch(() => {
+        // Chart module unavailable; the legend strip below still shows exact trade levels.
+      })
+    return () => {
+      active = false
     }
   }, [handles, tradeOverlay])
 
