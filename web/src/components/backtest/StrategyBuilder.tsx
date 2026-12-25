@@ -5,6 +5,7 @@ import { useCatalog, useMyScans, useScans } from '@/api/hooks'
 import type { BacktestJobResponse } from '@/api/types'
 import { GroupView } from '@/components/rules/GroupView'
 import { OperationMenu } from '@/components/rules/ExpressionEditor'
+import { OperandPicker } from '@/components/rules/OperandPicker'
 import { OperandBody } from '@/components/rules/RuleLine'
 import { Button } from '@/components/ui/button'
 import { describeOperand } from '@/model/catalog'
@@ -15,12 +16,6 @@ type TargetMode = 'none' | 'rr_multiple' | 'percentage'
 type TrailMode = 'none' | 'atr' | 'percentage' | 'custom_rule'
 
 const EMPTY_GROUP: Node = { type: 'group', mode: 'all', children: [] }
-const DEFAULT_STOP_EXPR: Node = {
-  type: 'window',
-  stat: 'min',
-  length: 5,
-  source: { type: 'field', name: 'low' },
-}
 
 function buildStructureStop(lookback: number, bufferPct: number): Node {
   const base: Node =
@@ -77,7 +72,7 @@ export function StrategyBuilder({
   const [stopLookback, setStopLookback] = useState('1')
   const [stopBufferPct, setStopBufferPct] = useState('0.5')
   const [stopValue, setStopValue] = useState('2')
-  const [stopExpr, setStopExpr] = useState<Node>(DEFAULT_STOP_EXPR)
+  const [stopExpr, setStopExpr] = useState<Node | null>(null)
 
   // Card 3: Exit & Trade Management
   const [targetMode, setTargetMode] = useState<TargetMode>('rr_multiple')
@@ -156,6 +151,7 @@ export function StrategyBuilder({
     }
     if (stopMode === 'atr') return `Entry − ${stopValue} × ATR(14)`
     if (stopMode === 'percentage') return `Entry − ${stopValue}%`
+    if (stopExpr === null) return 'not selected'
     return catalog ? describeOperand(stopExpr, catalog) : 'custom expression'
   }, [stopMode, stopLookback, stopBufferPct, stopValue, stopExpr, catalog])
 
@@ -209,6 +205,10 @@ export function StrategyBuilder({
       exit.stop_loss_type = 'expression'
       exit.stop_loss_expr = buildStructureStop(Number(stopLookback) || 1, Number(stopBufferPct) || 0)
     } else if (stopMode === 'expression') {
+      if (stopExpr === null) {
+        setError('Select an initial stop-loss expression.')
+        return
+      }
       exit.stop_loss_type = 'expression'
       exit.stop_loss_expr = stopExpr
     } else {
@@ -383,48 +383,63 @@ export function StrategyBuilder({
             </label>
           )}
           {stopMode === 'expression' && catalog && (
-            <div className="grid gap-1 sm:col-span-3">
-              <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/25 px-3 py-2">
-                <OperandBody
+            <div className="flex flex-wrap items-center gap-1.5 sm:col-span-3">
+              {stopExpr === null ? (
+                <OperandPicker
                   catalog={catalog}
-                  node={stopExpr}
                   side="Stop"
-                  onChange={setStopExpr}
+                  triggerText="Select stop expression"
+                  onPick={setStopExpr}
                 />
-                <OperationMenu
-                  catalog={catalog}
-                  label="Stop expression"
-                  onMath={(op: MathOp) => {
-                    setStopExpr({
-                      type: 'math',
-                      op,
-                      left: stopExpr,
-                      right: { type: 'number', value: 1 },
-                    })
-                  }}
-                  onWrapBracket={() => {
-                    setStopExpr({
-                      type: 'math',
-                      op: '+',
-                      left: stopExpr,
-                      right: { type: 'number', value: 0 },
-                    })
-                  }}
-                  onRemoveRight={
-                    stopExpr.type === 'math'
-                      ? () => {
-                          setStopExpr(stopExpr.left)
-                        }
-                      : undefined
-                  }
-                />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Click any word above to edit (e.g. <code>Min(5, Daily Low)</code>,{' '}
-                <code>Daily SMA(Close, 20)</code>, or use <code>±=</code> to subtract/multiply).
-                For a true/false stop condition like <code>Close &lt;= SMA 20</code>, use Trailing
-                stop → Custom condition below.
-              </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/25 px-3 py-2">
+                    <OperandBody
+                      catalog={catalog}
+                      node={stopExpr}
+                      side="Stop"
+                      onChange={setStopExpr}
+                    />
+                    <OperationMenu
+                      catalog={catalog}
+                      label="Stop expression"
+                      onMath={(op: MathOp) => {
+                        setStopExpr({
+                          type: 'math',
+                          op,
+                          left: stopExpr,
+                          right: { type: 'number', value: 1 },
+                        })
+                      }}
+                      onWrapBracket={() => {
+                        setStopExpr({
+                          type: 'math',
+                          op: '+',
+                          left: stopExpr,
+                          right: { type: 'number', value: 0 },
+                        })
+                      }}
+                      onRemoveRight={
+                        stopExpr.type === 'math'
+                          ? () => {
+                              setStopExpr(stopExpr.left)
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setStopExpr(null)
+                    }}
+                  >
+                    Clear
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -475,7 +490,7 @@ export function StrategyBuilder({
               <option value="none">None</option>
               <option value="atr">ATR trail</option>
               <option value="percentage">Fixed % trail</option>
-              <option value="custom_rule">Custom condition (e.g. Close &lt;= SMA 20)</option>
+              <option value="custom_rule">Custom condition</option>
             </select>
           </label>
           {trailMode !== 'none' && trailMode !== 'custom_rule' && (
@@ -497,10 +512,6 @@ export function StrategyBuilder({
 
         {trailMode === 'custom_rule' && (
           <div className="grid gap-2 rounded border p-2">
-            <p className="text-xs font-medium text-muted-foreground">
-              Trailing stop condition (exits at next open when true, e.g. Daily Close &lt;= Daily
-              SMA(Close, 20))
-            </p>
             <GroupView
               tree={tslTree}
               onChange={setTslTree}
