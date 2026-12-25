@@ -19,6 +19,7 @@ const api = vi.hoisted((): { runs: State; jobs: State } => ({
 }))
 vi.mock('@/api/hooks', () => ({
   useAuthMe: () => ({ data: null, isPending: false, isError: false }),
+  useCatalog: () => ({ data: undefined, isPending: false, isError: false }),
   useScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: () => undefined }),
   useMyScans: () => ({ data: [], isPending: false, isError: false, error: null, refetch: () => undefined }),
   useBacktests: () => api.runs,
@@ -158,5 +159,17 @@ describe('Backtests', () => {
     expect(card.className).toContain('min-w-0')
     expect(within(card).getByRole('heading').className).toContain('break-words')
     expect(card.innerHTML).not.toContain('overflow-x')
+  })
+
+  it('opens the 4-card visual strategy builder with togglable max holding days', async () => {
+    show()
+    await userEvent.click(screen.getByRole('button', { name: 'New Backtest' }))
+    expect(screen.getByRole('heading', { name: '1. Entry Rules' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '2. Initial Stop-Loss' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '3. Exit & Trade Management' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '4. Position Sizing & Costs' })).toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton', { name: 'Max holding days' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Limit max holding days' }))
+    expect(screen.getByRole('spinbutton', { name: 'Max holding days' })).toBeInTheDocument()
   })
 })
