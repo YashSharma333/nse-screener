@@ -97,12 +97,17 @@ export function useBacktests(showAll = false) {
   })
 }
 
-/** Queued and finished backtest jobs owned by the signed-in user. */
+/** Queued and finished backtest jobs owned by the signed-in user (polls every 5 s while active). */
 export function useBacktestJobs() {
   return useQuery({
     queryKey: ['backtest-jobs'],
     queryFn: ({ signal }) => apiGet<BacktestJobResponse[]>('/api/backtests/jobs', { signal }),
     staleTime: 10_000,
+    refetchInterval: (query) => {
+      const data = query.state.data
+      if (!data) return false
+      return data.some((j) => j.status === 'queued' || j.status === 'running') ? 5_000 : false
+    },
     retry: false,
   })
 }
