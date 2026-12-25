@@ -174,3 +174,7 @@ export interface PairTradingResponse {
   pairs: PairTradingPair[]
   band_series?: PairBandPoint[] | null
 }
+
+export interface WatchlistResponse {
+  symbols: string[]
+}

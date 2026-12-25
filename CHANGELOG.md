@@ -7,6 +7,9 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
 
+### Added
+- web: **Server-synced watchlist** (`feat/watchlist-api-sync`): added `<WatchlistSync />` wired to `GET/POST/DELETE /api/watchlist` while signed in, merging any local-only symbols on sign-in and keeping `localStorage` as the guest fallback. Shows a subtle `Synced to your account` status on `/watchlist`.
+
 ### Removed
 - Streamlit: the old scanner page (`ui/`, `scripts/run_app.sh`, `.streamlit/`, the `nse-dashboard` unit and the `/classic/` route in the nginx example) and the `streamlit` and `plotly` pins. The web app and the API replace it ([decision 37](docs/DECISIONS.md)). On the server: [deploy/README.md](deploy/README.md#streamlit-is-removed).
 
