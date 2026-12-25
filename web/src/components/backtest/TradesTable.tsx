@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useBacktestTrades } from '@/api/hooks'
-import type { BacktestTrade, BacktestTradeWithPartial } from '@/api/types'
+import type { BacktestTradeWithPartial } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { formatDay } from '@/format/dates'
 import { formatPlainNumber, formatPrice, formatRupees } from '@/format/money'
@@ -31,7 +31,7 @@ export interface TradesTableProps {
   runId: string
   /** The series the run traded: the filter offers these. */
   seriesChoices: string[]
-  onOpenStock: (symbol: string) => void
+  onOpenStock: (symbol: string, trade?: BacktestTradeWithPartial) => void
   /** The shown symbols in row order, for the drawer's arrow keys. */
   onSymbols: (symbols: string[]) => void
   activeSymbol: string | null
@@ -47,9 +47,9 @@ function SymbolButton({
   active,
   onOpen,
 }: {
-  trade: BacktestTrade
+  trade: BacktestTradeWithPartial
   active: boolean
-  onOpen: (symbol: string) => void
+  onOpen: (symbol: string, trade?: BacktestTradeWithPartial) => void
 }) {
   return (
     <>
@@ -61,7 +61,7 @@ function SymbolButton({
           active && 'bg-accent',
         )}
         onClick={() => {
-          onOpen(trade.symbol)
+          onOpen(trade.symbol, trade)
         }}
       >
         {trade.symbol}

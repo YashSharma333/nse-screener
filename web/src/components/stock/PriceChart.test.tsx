@@ -31,4 +31,27 @@ describe('PriceChart when the chart library cannot load', () => {
     )
     expect(screen.getByText(/AAA, 1 days from 2026-02-01/)).toBeInTheDocument()
   })
+
+  it('shows the trade overlay legend strip when tradeOverlay is provided', async () => {
+    render(
+      <PriceChart
+        stock={stock}
+        tradeOverlay={{
+          entryPrice: 100,
+          entryDate: '2026-02-01',
+          exitPrice: 120,
+          exitDate: '2026-02-10',
+          exitReason: 'target_hit',
+          initialStop: 95,
+          partialExitPrice: 110,
+          partialExitDate: '2026-02-05',
+        }}
+      />,
+    )
+    expect(await screen.findByLabelText('Trade price levels')).toBeInTheDocument()
+    expect(screen.getByText(/Entry 100 \(2026-02-01\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Initial SL 95/)).toBeInTheDocument()
+    expect(screen.getByText(/Partial 110 \(2026-02-05\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Exit 120 \(2026-02-10\) · target hit/)).toBeInTheDocument()
+  })
 })

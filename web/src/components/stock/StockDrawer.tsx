@@ -10,6 +10,7 @@ import {
 import { escapeAttr } from '@/lib/dom'
 import type { Node } from '@/model/tree'
 import { StockBody } from './StockBody'
+import type { TradeOverlay } from './PriceChart'
 
 export interface StockDrawerProps {
   /** The symbol shown; null keeps the drawer closed. */
@@ -24,6 +25,8 @@ export interface StockDrawerProps {
   listName?: string
   /** Another symbol to focus on close when the shown one has no row any more (e.g. it was unstarred). */
   fallbackFocus?: (shown: string) => string | null
+  /** Optional backtest trade price lines (entry, initial stop, partial exit, exit). */
+  tradeOverlay?: TradeOverlay | null
 }
 
 /** A symbol reached by arrow keys is fetched only after the keys rest this long. */
@@ -38,6 +41,7 @@ export function StockDrawer({
   onClose,
   listName = 'results',
   fallbackFocus,
+  tradeOverlay = null,
 }: StockDrawerProps) {
   // The close handler runs after `symbol` is already null, so remember the last open one.
   const lastSymbol = useRef<string | null>(null)
@@ -107,7 +111,7 @@ export function StockDrawer({
         <div className="px-4 pb-4">
           {bodySymbol !== null && (
             <div className={bodySymbol === symbol ? undefined : 'opacity-60'}>
-              <StockBody symbol={bodySymbol} condition={condition} />
+              <StockBody symbol={bodySymbol} condition={condition} tradeOverlay={tradeOverlay} />
             </div>
           )}
         </div>
