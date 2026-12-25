@@ -20,10 +20,10 @@ export function WatchlistSync() {
       return
     }
 
-    let cancelled = false
+    const state = { cancelled: false }
 
     const applyServer = (res: WatchlistResponse) => {
-      if (!cancelled) replaceWatchlist(res.symbols)
+      if (!state.cancelled) replaceWatchlist(res.symbols)
     }
 
     setWatchlistSync({
@@ -53,7 +53,7 @@ export function WatchlistSync() {
     // Initial pull + merge any symbols starred before signing in.
     void apiGet<WatchlistResponse>('/api/watchlist')
       .then(async (server) => {
-        if (cancelled) return
+        if (state.cancelled) return
         const local = getWatchlistSymbols()
         const serverSet = new Set(server.symbols.map((s) => s.trim().toUpperCase()))
         const localOnly = local.filter((s) => !serverSet.has(s))
@@ -74,7 +74,7 @@ export function WatchlistSync() {
         const lastOk = [...results]
           .reverse()
           .find((r): r is PromiseFulfilledResult<WatchlistResponse> => r.status === 'fulfilled')
-        if (lastOk !== undefined && !cancelled) {
+        if (lastOk !== undefined && !state.cancelled) {
           replaceWatchlist(lastOk.value.symbols)
         }
       })
@@ -83,7 +83,7 @@ export function WatchlistSync() {
       })
 
     return () => {
-      cancelled = true
+      state.cancelled = true
       setWatchlistSync(null)
     }
   }, [userId])
