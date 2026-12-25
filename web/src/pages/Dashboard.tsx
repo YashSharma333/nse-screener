@@ -91,7 +91,7 @@ export default function Dashboard() {
         if (!tree.ok) continue
         privateCards.push({
           kind: 'library',
-          id: String(s.id),
+          id: `db-${String(s.id)}`,
           name: s.name,
           description: s.description,
           condition: tree.tree,
