@@ -4,14 +4,10 @@ import { ApiError } from '@/api/errors'
 import { useCatalog, useMyScans, useScans } from '@/api/hooks'
 import type { BacktestJobResponse } from '@/api/types'
 import { GroupView } from '@/components/rules/GroupView'
-import { OperationMenu } from '@/components/rules/ExpressionEditor'
-import { OperandPicker } from '@/components/rules/OperandPicker'
-import { OperandBody } from '@/components/rules/RuleLine'
 import { Button } from '@/components/ui/button'
-import { describeOperand } from '@/model/catalog'
-import { parseTree, type MathOp, type Node } from '@/model/tree'
+import { parseTree, type Node } from '@/model/tree'
 
-export type StopMode = 'structure_low' | 'atr' | 'percentage' | 'expression'
+export type StopMode = 'structure_low' | 'atr' | 'percentage' | 'custom_rule'
 type TargetMode = 'none' | 'rr_multiple' | 'percentage'
 type TrailMode = 'none' | 'atr' | 'percentage' | 'custom_rule'
 
@@ -72,7 +68,7 @@ export function StrategyBuilder({
   const [stopLookback, setStopLookback] = useState('1')
   const [stopBufferPct, setStopBufferPct] = useState('0.5')
   const [stopValue, setStopValue] = useState('2')
-  const [stopExpr, setStopExpr] = useState<Node | null>(null)
+  const [stopTree, setStopTree] = useState<Node>(EMPTY_GROUP)
 
   // Card 3: Exit & Trade Management
   const [targetMode, setTargetMode] = useState<TargetMode>('rr_multiple')
@@ -151,9 +147,8 @@ export function StrategyBuilder({
     }
     if (stopMode === 'atr') return `Entry − ${stopValue} × ATR(14)`
     if (stopMode === 'percentage') return `Entry − ${stopValue}%`
-    if (stopExpr === null) return 'not selected'
-    return catalog ? describeOperand(stopExpr, catalog) : 'custom expression'
-  }, [stopMode, stopLookback, stopBufferPct, stopValue, stopExpr, catalog])
+    return 'custom condition'
+  }, [stopMode, stopLookback, stopBufferPct, stopValue])
 
   async function submit() {
     setError(null)
@@ -176,6 +171,9 @@ export function StrategyBuilder({
     }
 
     const exitRules: Node[] = []
+    if (stopMode === 'custom_rule' && stopTree.type === 'group' && stopTree.children.length > 0) {
+      exitRules.push(stopTree)
+    }
     if (trailMode === 'custom_rule' && tslTree.type === 'group' && tslTree.children.length > 0) {
       exitRules.push(tslTree)
     }
@@ -204,13 +202,13 @@ export function StrategyBuilder({
     if (stopMode === 'structure_low') {
       exit.stop_loss_type = 'expression'
       exit.stop_loss_expr = buildStructureStop(Number(stopLookback) || 1, Number(stopBufferPct) || 0)
-    } else if (stopMode === 'expression') {
-      if (stopExpr === null) {
-        setError('Select an initial stop-loss expression.')
+    } else if (stopMode === 'custom_rule') {
+      if (stopTree.type === 'group' && stopTree.children.length === 0) {
+        setError('Add at least one initial stop-loss rule.')
         return
       }
-      exit.stop_loss_type = 'expression'
-      exit.stop_loss_expr = stopExpr
+      exit.stop_loss_type = 'percentage'
+      exit.stop_loss_value = Number(stopValue) || 100
     } else {
       exit.stop_loss_type = stopMode
       exit.stop_loss_value = Number(stopValue)
@@ -335,7 +333,7 @@ export function StrategyBuilder({
               <option value="structure_low">Signal bar / N-day Low</option>
               <option value="atr">Volatility (ATR multiple)</option>
               <option value="percentage">Fixed % below entry</option>
-              <option value="expression">Custom expression</option>
+              <option value="custom_rule">Custom condition</option>
             </select>
           </label>
           {stopMode === 'structure_low' && (
@@ -367,9 +365,15 @@ export function StrategyBuilder({
               </label>
             </>
           )}
-          {(stopMode === 'atr' || stopMode === 'percentage') && (
+          {(stopMode === 'atr' || stopMode === 'percentage' || stopMode === 'custom_rule') && (
             <label className="grid gap-1">
-              <span>{stopMode === 'atr' ? 'ATR(14) multiplier' : 'Stop %'}</span>
+              <span>
+                {stopMode === 'atr'
+                  ? 'ATR(14) multiplier'
+                  : stopMode === 'custom_rule'
+                    ? 'Fallback risk base (%)'
+                    : 'Stop %'}
+              </span>
               <input
                 type="number"
                 step="0.1"
@@ -382,67 +386,20 @@ export function StrategyBuilder({
               />
             </label>
           )}
-          {stopMode === 'expression' && catalog && (
-            <div className="flex flex-wrap items-center gap-1.5 sm:col-span-3">
-              {stopExpr === null ? (
-                <OperandPicker
-                  catalog={catalog}
-                  side="Stop"
-                  triggerText="Select stop expression"
-                  onPick={setStopExpr}
-                />
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/25 px-3 py-2">
-                    <OperandBody
-                      catalog={catalog}
-                      node={stopExpr}
-                      side="Stop"
-                      onChange={setStopExpr}
-                    />
-                    <OperationMenu
-                      catalog={catalog}
-                      label="Stop expression"
-                      onMath={(op: MathOp) => {
-                        setStopExpr({
-                          type: 'math',
-                          op,
-                          left: stopExpr,
-                          right: { type: 'number', value: 1 },
-                        })
-                      }}
-                      onWrapBracket={() => {
-                        setStopExpr({
-                          type: 'math',
-                          op: '+',
-                          left: stopExpr,
-                          right: { type: 'number', value: 0 },
-                        })
-                      }}
-                      onRemoveRight={
-                        stopExpr.type === 'math'
-                          ? () => {
-                              setStopExpr(stopExpr.left)
-                            }
-                          : undefined
-                      }
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setStopExpr(null)
-                    }}
-                  >
-                    Clear
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
         </div>
+        {stopMode === 'custom_rule' && (
+          <div className="rounded border p-2">
+            <GroupView
+              tree={stopTree}
+              onChange={setStopTree}
+              lines={emptyLines}
+              partCounts={undefined}
+              selectedSeries={['EQ']}
+              outdated={false}
+              edit={edit}
+            />
+          </div>
+        )}
       </div>
 
       {/* Card 3: Exit & Trade Management */}
