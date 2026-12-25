@@ -99,12 +99,16 @@ def walk_trade(
     signal_index: int,
     exit_spec: ExitSpec,
     exit_flags: np.ndarray | None = None,
+    stop_prices: np.ndarray | None = None,
 ) -> Walk | str:
     """Walk the trade signalled at the close of ``signal_index``.
 
     Returns the ``Walk``, or a skip reason: ``"no_fill"`` (no next day, no volume or no usable
-    open) or ``"bad_stop"`` (the stop cannot be placed, for example an unknown ATR).
+    open) or ``"bad_stop"`` (the stop cannot be placed, for example an unknown ATR or a dynamic
+    stop at/above the entry open).
     ``exit_flags[i]`` true means an exit rule is true at the close of bar ``i``.
+    ``stop_prices[signal_index]`` provides the precomputed initial stop price when
+    ``exit_spec.stop_loss_type == "expression"``.
     Raises ``ValueError`` for a stop or target type the engine does not support.
     """
     _check_supported(exit_spec)
@@ -118,16 +122,26 @@ def walk_trade(
         return "no_fill"
 
     signal_atr = float(bars.atr[signal_index])
-    if exit_spec.stop_loss_type in _ATR_STOPS and not _finite(signal_atr):
-        return "bad_stop"
     try:
-        stop = initial_stop(
-            entry_price,
-            exit_spec.stop_loss_type,
-            exit_spec.stop_loss_value,
-            atr=signal_atr if _finite(signal_atr) else None,
-        )
-        if stop >= entry_price:
+        if exit_spec.stop_loss_type == "expression":
+            if stop_prices is None:
+                return "bad_stop"
+            raw_stop = float(stop_prices[signal_index])
+            if not _finite(raw_stop) or raw_stop <= 0:
+                return "bad_stop"
+            stop = round(raw_stop, 2)
+        else:
+            if exit_spec.stop_loss_type in _ATR_STOPS and not _finite(signal_atr):
+                return "bad_stop"
+            if exit_spec.stop_loss_value is None:
+                return "bad_stop"
+            stop = initial_stop(
+                entry_price,
+                exit_spec.stop_loss_type,
+                exit_spec.stop_loss_value,
+                atr=signal_atr if _finite(signal_atr) else None,
+            )
+        if stop <= 0 or stop >= entry_price:
             return "bad_stop"
         target = target_price(entry_price, stop, exit_spec.target_type, exit_spec.target_value)
     except ValueError:
@@ -213,6 +227,6 @@ def walk_trade(
             return done(i, float(bars.close[i]), "end_of_data")
         if exit_flags is not None and bool(exit_flags[i]):
             return done(i + 1, float(bars.open[i + 1]), "rule")
-        if i - entry + 1 >= exit_spec.max_holding_days:
+        if exit_spec.max_holding_days is not None and i - entry + 1 >= exit_spec.max_holding_days:
             return done(i + 1, float(bars.open[i + 1]), "time")
     raise AssertionError("unreachable: the last bar always returns")  # pragma: no cover

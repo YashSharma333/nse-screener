@@ -96,8 +96,20 @@ def find_candidates(
     """
     entry = active_condition(spec.entry.condition)
     rules = [active_condition(rule) for rule in spec.exit.exit_rules]
-    inputs = scan_inputs([entry, *rules, ATR_PART])
-    if uses_rs_rating(entry) or any(uses_rs_rating(rule) for rule in rules):
+    stop_expr = (
+        active_condition(spec.exit.stop_loss_expr)
+        if spec.exit.stop_loss_type == "expression" and spec.exit.stop_loss_expr is not None
+        else None
+    )
+    parts = [entry, *rules, ATR_PART]
+    if stop_expr is not None:
+        parts.append(stop_expr)
+    inputs = scan_inputs(parts)
+    if (
+        uses_rs_rating(entry)
+        or any(uses_rs_rating(rule) for rule in rules)
+        or (stop_expr is not None and uses_rs_rating(stop_expr))
+    ):
         logger.warning(
             "RS Rating exists only for the days of the indicator cache (about two years): "
             "earlier days have no rating, so a rule on it cannot be true there"
@@ -123,6 +135,11 @@ def find_candidates(
             evaluate_number(ATR_PART, batch, inputs.benchmarks, memo).to_numpy(dtype=float)
             if needs_atr
             else np.full(count, np.nan)
+        )
+        stop_prices = (
+            evaluate_number(stop_expr, batch, inputs.benchmarks, memo).to_numpy(dtype=float)
+            if stop_expr is not None
+            else None
         )
         dates = batch["date"].to_numpy()
         symbols = batch["symbol"].to_numpy()
@@ -158,8 +175,9 @@ def find_candidates(
                 atr=atr[first:last],
             )
             stock_flags = None if flags is None else flags[first:last]
+            stock_stop_prices = None if stop_prices is None else stop_prices[first:last]
             for index in hits:
-                walk = walk_trade(bars, index, spec.exit, stock_flags)
+                walk = walk_trade(bars, index, spec.exit, stock_flags, stock_stop_prices)
                 if not isinstance(walk, Walk):
                     skipped[walk] += 1
                     continue

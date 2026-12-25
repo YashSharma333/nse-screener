@@ -118,12 +118,12 @@ def test_library_strategy_with_screener_key_is_rejected():
 
 
 def test_strategy_spec_holding_days_bounds():
-    """Holding period must be between 1 and 30 days for swing strategy."""
+    """Holding period must be between 1 and 500 sessions (or None for no time stop)."""
     with pytest.raises(ValidationError):
         ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=0)
 
     with pytest.raises(ValidationError):
-        ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=31)
+        ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=501)
 
 
 def test_strategy_spec_serialization_round_trip():
@@ -230,3 +230,58 @@ def test_step_ratio_mode_requires_step_ratio_and_fixed_amount_is_optional():
     no_cap = PositionSizingSpec(fixed_amount=None, max_allocation_percent=50.0)
     assert no_cap.fixed_amount is None
     assert no_cap.max_allocation_percent == 50.0
+
+
+def test_dynamic_stop_loss_expr_validation():
+    # Valid numeric expression (N-day lowest low) without stop_loss_value
+    spec = ExitSpec(
+        stop_loss_type="expression",
+        stop_loss_expr={
+            "type": "window",
+            "stat": "min",
+            "length": 5,
+            "source": {"type": "field", "name": "low"},
+        },
+        max_holding_days=None,
+    )
+    assert spec.stop_loss_value is None
+    assert spec.max_holding_days is None
+
+    # expression mode requires stop_loss_expr
+    with pytest.raises(ValidationError, match="stop_loss_expr is required"):
+        ExitSpec(stop_loss_type="expression")
+
+    # stop_loss_expr must be numeric (rejects compare/group)
+    with pytest.raises(ValidationError, match="must be a numeric expression"):
+        ExitSpec(
+            stop_loss_type="expression",
+            stop_loss_expr={
+                "type": "compare",
+                "op": ">",
+                "left": {"type": "field", "name": "close"},
+                "right": {"type": "number", "value": 10},
+            },
+        )
+
+    # percentage mode still requires stop_loss_value
+    with pytest.raises(ValidationError, match="stop_loss_value must be > 0"):
+        ExitSpec(stop_loss_type="percentage")
+
+
+def test_max_holding_days_positional_range():
+    assert (
+        ExitSpec(
+            stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=250
+        ).max_holding_days
+        == 250
+    )
+    assert (
+        ExitSpec(
+            stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=None
+        ).max_holding_days
+        is None
+    )
+    with pytest.raises(ValidationError):
+        ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=0)
+    with pytest.raises(ValidationError):
+        ExitSpec(stop_loss_type="percentage", stop_loss_value=5.0, max_holding_days=501)

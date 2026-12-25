@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from src.conditions.nodes import TRUE_FALSE, Node
+from src.conditions.nodes import NUMBER, TRUE_FALSE, Node
 from src.strategies.costs import load_cost_rates
 
 # Valid strategy lifecycle statuses
@@ -95,14 +95,29 @@ class ExitSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    stop_loss_type: Literal["atr", "percentage", "support", "trailing_atr", "trailing_pct"] = Field(
+    stop_loss_type: Literal[
+        "atr", "percentage", "support", "trailing_atr", "trailing_pct", "expression"
+    ] = Field(
         ...,
-        description="Mandatory stop-loss calculation model.",
+        description=(
+            "Mandatory stop-loss calculation model. Use 'expression' with stop_loss_expr "
+            "for any dynamic formula (e.g. signal-bar Low, N-day Min(Low) - k*ATR)."
+        ),
     )
-    stop_loss_value: float = Field(
-        ...,
+    stop_loss_value: float | None = Field(
+        default=None,
         gt=0,
-        description="Stop-loss parameter: ATR mult (e.g. 2.0) or percentage (e.g. 5.0 for 5%).",
+        description=(
+            "Stop-loss parameter: ATR mult (e.g. 2.0) or percentage (e.g. 5.0 for 5%). "
+            "Optional when stop_loss_type='expression'."
+        ),
+    )
+    stop_loss_expr: Node | None = Field(
+        default=None,
+        description=(
+            "Numeric condition expression evaluated at the signal bar close to set the initial "
+            "stop price (e.g. Min(Low, 5) - 0.5 * ATR(14)). Used when stop_loss_type='expression'."
+        ),
     )
     target_type: Literal["rr_multiple", "percentage", "resistance", "none"] = Field(
         default="none",
@@ -128,11 +143,14 @@ class ExitSpec(BaseModel):
         default=None,
         description="Optional single partial exit rule taken before the final exit.",
     )
-    max_holding_days: int = Field(
+    max_holding_days: int | None = Field(
         default=15,
         ge=1,
-        le=30,
-        description="Maximum holding period in trading sessions (1 to 30 days for swing strategy).",
+        le=500,
+        description=(
+            "Maximum holding period in trading sessions (1 to 500), or None for no time stop "
+            "(positional/trend strategies)."
+        ),
     )
     exit_rules: list[Node] = Field(
         default_factory=list,
@@ -153,8 +171,24 @@ class ExitSpec(BaseModel):
             _must_be_true_false(rule, "an exit rule")
         return rules
 
+    @field_validator("stop_loss_expr")
+    @classmethod
+    def stop_loss_expr_is_numeric(cls, expr: Any) -> Any:
+        if expr is not None and expr.kind != NUMBER:
+            raise ValueError(
+                f"exit.stop_loss_expr must be a numeric expression, got a {expr.kind} part"
+            )
+        return expr
+
     @model_validator(mode="after")
-    def validate_target(self) -> ExitSpec:
+    def validate_stop_and_target(self) -> ExitSpec:
+        if self.stop_loss_type == "expression":
+            if self.stop_loss_expr is None:
+                raise ValueError("stop_loss_expr is required when stop_loss_type is 'expression'.")
+        elif self.stop_loss_value is None or self.stop_loss_value <= 0:
+            raise ValueError(
+                f"stop_loss_value must be > 0 when stop_loss_type is '{self.stop_loss_type}'."
+            )
         if self.target_type != "none" and (self.target_value is None or self.target_value <= 0):
             raise ValueError(f"target_value must be > 0 when target_type is '{self.target_type}'.")
         return self
@@ -305,6 +339,8 @@ class StrategySpec(BaseModel):
         # (tests/test_condition_switches.py::test_library_hash_is_pinned).
         if raw_dict["exit"].get("partial_exit") is None:
             raw_dict["exit"].pop("partial_exit", None)
+        if raw_dict["exit"].get("stop_loss_expr") is None:
+            raw_dict["exit"].pop("stop_loss_expr", None)
         sizing = raw_dict["sizing"]
         for key, default in (
             ("max_allocation_percent", 25.0),

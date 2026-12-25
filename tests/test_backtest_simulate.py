@@ -252,3 +252,37 @@ def test_partial_exit_stop_wins_same_bar_tie() -> None:
     assert isinstance(result, Walk)
     assert result.partial is None
     assert (result.exit_price, result.reason) == (95.0, "stop")
+
+
+def test_dynamic_expression_stop_uses_signal_bar_price() -> None:
+    spec = ExitSpec(
+        stop_loss_type="expression",
+        stop_loss_expr={"type": "field", "name": "low"},
+        max_holding_days=10,
+    )
+    rows = [FLAT, (100, 101, 99, 100), (100, 101, 97.5, 98), (98, 99, 96, 97)]
+    stops = np.array([96.0, 96.0, 96.0, 96.0])
+    result = walk_trade(bars(rows), 0, spec, stop_prices=stops)
+    assert isinstance(result, Walk)
+    assert result.initial_stop == 96.0
+    assert (result.exit_index, result.exit_price, result.reason) == (3, 96.0, "stop")
+    assert result.r_multiple == -1.0
+
+
+@pytest.mark.parametrize("bad_stop", [100.0, 102.0, 0.0, -5.0, float("nan")])
+def test_dynamic_expression_stop_guardrail_skips_invalid_stops(bad_stop: float) -> None:
+    spec = ExitSpec(
+        stop_loss_type="expression",
+        stop_loss_expr={"type": "field", "name": "low"},
+    )
+    rows = [FLAT, (100, 101, 99, 100), FLAT]
+    stops = np.array([bad_stop, 95.0, 95.0])
+    assert walk_trade(bars(rows), 0, spec, stop_prices=stops) == "bad_stop"
+
+
+def test_unlimited_holding_days_waits_for_exit_or_end_of_data() -> None:
+    spec = exit_spec(max_holding_days=None, target_type="none")
+    rows = [FLAT] * 45  # longer than the old 30-day cap
+    result = walk(rows, spec)
+    assert isinstance(result, Walk)
+    assert (result.exit_index, result.reason) == (len(rows) - 1, "end_of_data")
