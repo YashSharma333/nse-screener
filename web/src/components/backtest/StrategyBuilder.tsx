@@ -37,6 +37,9 @@ export interface StrategyBuilderProps {
   signedIn: boolean
   /** True when another backtest is already running or queued. */
   hasActiveJob?: boolean
+  /** Optional scan prefill when launched via the "Backtest" button on `/scan/:id`. */
+  initialName?: string
+  initialEntry?: unknown
   onQueued: () => void
   onClose: () => void
 }
@@ -51,6 +54,8 @@ export interface StrategyBuilderProps {
 export function StrategyBuilder({
   signedIn,
   hasActiveJob = false,
+  initialName,
+  initialEntry,
   onQueued,
   onClose,
 }: StrategyBuilderProps) {
@@ -59,9 +64,13 @@ export function StrategyBuilder({
   const starterScans = useScans()
   const myScans = useMyScans(signedIn)
 
-  const [name, setName] = useState('Custom Strategy')
+  const [name, setName] = useState(initialName?.trim() || 'Custom Strategy')
   const [selectedScanKey, setSelectedScanKey] = useState('')
-  const [entryTree, setEntryTree] = useState<Node>(EMPTY_GROUP)
+  const [entryTree, setEntryTree] = useState<Node>(() => {
+    if (initialEntry === undefined) return EMPTY_GROUP
+    const parsed = parseTree(initialEntry)
+    return parsed.ok ? parsed.tree : EMPTY_GROUP
+  })
 
   // Card 2: Dynamic Initial Stop-Loss
   const [stopMode, setStopMode] = useState<StopMode>('structure_low')
@@ -330,7 +339,7 @@ export function StrategyBuilder({
                 setStopMode(e.target.value as StopMode)
               }}
             >
-              <option value="structure_low">Signal bar / N-day Low</option>
+              <option value="structure_low">Signal candle Low (or N-day Low)</option>
               <option value="atr">Volatility (ATR multiple)</option>
               <option value="percentage">Fixed % below entry</option>
               <option value="custom_rule">Custom condition</option>
@@ -339,7 +348,7 @@ export function StrategyBuilder({
           {stopMode === 'structure_low' && (
             <>
               <label className="grid gap-1">
-                <span>Lookback bars (1 = signal bar)</span>
+                <span>Lookback (1 = signal candle low)</span>
                 <input
                   type="number"
                   min={1}
