@@ -44,3 +44,13 @@ export function apiPost<T>(path: string, body: unknown, init?: RequestInit): Pro
   headers.set('Content-Type', 'application/json')
   return request<T>(path, { ...init, method: 'POST', headers, body: JSON.stringify(body) })
 }
+
+export function apiPatch<T>(path: string, body: unknown, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers)
+  headers.set('Content-Type', 'application/json')
+  return request<T>(path, { ...init, method: 'PATCH', headers, body: JSON.stringify(body) })
+}
+
+export function apiDelete<T>(path: string, init?: RequestInit): Promise<T> {
+  return request<T>(path, { ...init, method: 'DELETE' })
+}
