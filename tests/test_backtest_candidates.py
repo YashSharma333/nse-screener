@@ -305,3 +305,34 @@ def test_the_scan_still_gives_the_same_rows() -> None:
             expected.append(last["symbol"])
     assert sorted(rows["symbol"]) == sorted(expected)
     assert len(flags) == len(DAYS) * 9
+
+
+def test_find_candidates_evaluates_dynamic_stop_loss_expr_without_lookahead() -> None:
+    # Signal fires on day 10 (close=110). Day 8..10 closes are 100, 100, 110 (lows=99, 99, 109).
+    closes = [100.0] * 10 + [110.0] + [100.0] * 49
+    frame = stock("AAA", closes)
+    # Give day 9 a lower low (92.0) and day 12 an even lower low (50.0) that MUST NOT leak!
+    frame.loc[9, "low"] = 92.0
+    frame.loc[12, "low"] = 50.0
+    write_prices([frame])
+    stop_expr = {
+        "type": "window",
+        "stat": "min",
+        "length": 3,
+        "source": {"type": "field", "name": "low"},
+    }
+    base = strategy(SIGNAL_ON_10, max_holding_days=5)
+    spec = base.model_copy(
+        update={
+            "exit": base.exit.model_copy(
+                update={
+                    "stop_loss_type": "expression",
+                    "stop_loss_value": None,
+                    "stop_loss_expr": parse_condition(stop_expr),
+                }
+            )
+        }
+    )
+    found = find_candidates(spec, start=DAYS[0], end=DAYS[-1])
+    assert len(found.rows) == 1
+    assert found.rows.iloc[0]["initial_stop"] == 92.0
