@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { apiPost } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import { useAuthMe, useBacktestJobs, useBacktests } from '@/api/hooks'
@@ -123,10 +123,12 @@ function JobRow({
 }
 
 export default function Backtests() {
+  const location = useLocation()
+  const prefill = location.state as { prefillName?: string; prefillEntry?: unknown } | null
   const auth = useAuthMe()
   const isOwner = auth.data?.role === 'owner'
   const [showAll, setShowAll] = useState(false)
-  const [launcherOpen, setLauncherOpen] = useState(false)
+  const [launcherOpen, setLauncherOpen] = useState(prefill?.prefillEntry !== undefined)
   const [signInOpen, setSignInOpen] = useState(false)
   const runs = useBacktests(isOwner && showAll)
   const jobs = useBacktestJobs()
@@ -189,6 +191,8 @@ export default function Backtests() {
         <StrategyBuilder
           signedIn={auth.data != null}
           hasActiveJob={jobList.some((j) => j.status === 'running' || j.status === 'queued')}
+          initialName={prefill?.prefillName}
+          initialEntry={prefill?.prefillEntry}
           onQueued={() => {
             void jobs.refetch()
             setLauncherOpen(false)

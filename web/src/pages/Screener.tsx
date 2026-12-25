@@ -90,6 +90,7 @@ function Workspace({
   onSaveNow,
   notice = null,
 }: WorkspaceProps) {
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const apiMeta = useMeta()
   const catalogQuery = useCatalog()
@@ -406,6 +407,19 @@ function Workspace({
       <header className="grid gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="mr-auto text-xl font-semibold">{meta.name}</h1>
+          {runnable && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                void navigate('/backtests', {
+                  state: { prefillName: meta.name, prefillEntry: tree },
+                })
+              }}
+            >
+              Backtest
+            </Button>
+          )}
           {(meta.kind === 'library' || meta.kind === 'new') && (
             <Button variant="outline" onClick={onSaveCopy}>
               {meta.kind === 'new' ? 'Save scan' : 'Save as my scan'}
