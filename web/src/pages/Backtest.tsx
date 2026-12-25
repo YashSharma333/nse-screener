@@ -235,11 +235,11 @@ export default function Backtest() {
         const res = await apiGet<BacktestTradesResponse>(
           `/api/backtests/${encodeURIComponent(runId)}/trades?limit=${String(pageSize)}&offset=${String(offset)}&sort=entry_date&descending=false`,
         )
-        for (const t of res.rows) {
+        for (const t of res.trades) {
           const row = t as Record<string, unknown>
           lines.push(headers.map((h) => JSON.stringify(row[h] ?? '')).join(','))
         }
-        if (res.rows.length < pageSize) break
+        if (res.trades.length < pageSize) break
       }
       downloadText(`backtest-${runId}-trades.csv`, `${lines.join('\n')}\n`, 'text/csv')
     } finally {
