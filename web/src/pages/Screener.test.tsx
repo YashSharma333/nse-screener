@@ -656,8 +656,10 @@ describe('Screener sources', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save as my scan' }))
     const dialog = screen.getByRole('dialog', { name: 'Save scan' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-    expect(currentStore().scans).toHaveLength(1)
-    expect(screen.getByTestId('where').textContent).toMatch(/^\/scan\/my-/)
+    await waitFor(() => {
+      expect(currentStore().scans).toHaveLength(1)
+      expect(screen.getByTestId('where').textContent).toMatch(/^\/scan\/my-/)
+    })
   })
   it('requires sign-in before saving a new scan', async () => {
     api.authUser = null
@@ -674,7 +676,9 @@ describe('Screener sources', () => {
     const dialog = screen.getByRole('dialog', { name: 'Save scan' })
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Scan name' }), 'My Breakout')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-    expect(currentStore().scans[0]?.name).toBe('My Breakout')
+    await waitFor(() => {
+      expect(currentStore().scans[0]?.name).toBe('My Breakout')
+    })
   })
   it('auto-saves edits of a My scan and reports a failed save', async () => {
     const id = seededMine()
