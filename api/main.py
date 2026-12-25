@@ -20,6 +20,7 @@ from api.routes import (
     scan,
     stocks,
     user_scans,
+    user_strategies,
     watchlist,
 )
 
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(backtests.router, prefix="/api")
     app.include_router(conditions.router, prefix="/api")
     app.include_router(user_scans.router, prefix="/api")
+    app.include_router(user_strategies.router, prefix="/api")
     app.include_router(watchlist.router, prefix="/api")
     app.include_router(stocks.router, prefix="/api")
     return app

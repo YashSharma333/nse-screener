@@ -89,7 +89,7 @@ def test_migration_has_single_head():
     script = ScriptDirectory.from_config(config)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "c3d4e5f6a7b8"  # 016: users.password_hash
+    assert heads[0] == "d4e5f6a7b8c9"  # 017: user_strategies
 
 
 def test_downgrade_exists():

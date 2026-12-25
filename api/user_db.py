@@ -95,6 +95,18 @@ BACKTEST_JOBS_TABLE = Table(
     Column("finished_at", DateTime, nullable=True),
 )
 
+USER_STRATEGIES_TABLE = Table(
+    "user_strategies",
+    USER_METADATA,
+    Column("id", _ID_TYPE, primary_key=True, autoincrement=True),
+    Column("user_id", _ID_TYPE, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("name", String(200), nullable=False),
+    Column("description", String(1000), nullable=False, default=""),
+    Column("strategy_json", Text, nullable=False),
+    Column("created_at", DateTime, nullable=False),
+    Column("updated_at", DateTime, nullable=False),
+)
+
 _engine: Engine | None = None
 
 
@@ -613,6 +625,158 @@ def cancel_backtest_job(*, user_id: int, job_id: int) -> BacktestJobRow | None:
             select(BACKTEST_JOBS_TABLE).where(BACKTEST_JOBS_TABLE.c.id == job_id)
         ).one()
         return _to_job(updated)
+
+
+@dataclass(frozen=True)
+class UserStrategyRow:
+    id: int
+    user_id: int
+    name: str
+    description: str
+    strategy: dict[str, Any]
+    created_at: str
+    updated_at: str
+
+
+def _to_strategy(row: Any) -> UserStrategyRow:
+    return UserStrategyRow(
+        id=int(row.id),
+        user_id=int(row.user_id),
+        name=str(row.name),
+        description=str(row.description),
+        strategy=json.loads(str(row.strategy_json)),
+        created_at=row.created_at.isoformat()
+        if hasattr(row.created_at, "isoformat")
+        else str(row.created_at),
+        updated_at=row.updated_at.isoformat()
+        if hasattr(row.updated_at, "isoformat")
+        else str(row.updated_at),
+    )
+
+
+def list_user_strategies(user_id: int) -> list[UserStrategyRow]:
+    """Return saved backtest strategy presets owned by ``user_id``, newest first."""
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(USER_STRATEGIES_TABLE)
+            .where(USER_STRATEGIES_TABLE.c.user_id == user_id)
+            .order_by(USER_STRATEGIES_TABLE.c.updated_at.desc(), USER_STRATEGIES_TABLE.c.id.desc())
+        ).all()
+        return [_to_strategy(r) for r in rows]
+
+
+def get_user_strategy(user_id: int, strategy_id: int) -> UserStrategyRow | None:
+    """Return a single strategy preset if owned by ``user_id``, else ``None``."""
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(USER_STRATEGIES_TABLE).where(
+                USER_STRATEGIES_TABLE.c.id == strategy_id,
+                USER_STRATEGIES_TABLE.c.user_id == user_id,
+            )
+        ).first()
+        return _to_strategy(row) if row is not None else None
+
+
+def create_user_strategy(
+    user_id: int,
+    *,
+    name: str,
+    description: str,
+    strategy: dict[str, Any],
+) -> UserStrategyRow:
+    """Persist a new strategy preset for ``user_id`` and return the created row."""
+    now = _utcnow()
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        res = conn.execute(
+            insert(USER_STRATEGIES_TABLE).values(
+                user_id=user_id,
+                name=name.strip(),
+                description=description.strip(),
+                strategy_json=json.dumps(strategy),
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        new_id = int(res.inserted_primary_key[0])
+        row = conn.execute(
+            select(USER_STRATEGIES_TABLE).where(USER_STRATEGIES_TABLE.c.id == new_id)
+        ).one()
+        return _to_strategy(row)
+
+
+def update_user_strategy(
+    user_id: int,
+    strategy_id: int,
+    *,
+    name: str | None = None,
+    description: str | None = None,
+    strategy: dict[str, Any] | None = None,
+) -> UserStrategyRow | None:
+    """Update fields on a strategy preset owned by ``user_id``; returns ``None`` if not found."""
+    values: dict[str, Any] = {"updated_at": _utcnow()}
+    if name is not None:
+        values["name"] = name.strip()
+    if description is not None:
+        values["description"] = description.strip()
+    if strategy is not None:
+        values["strategy_json"] = json.dumps(strategy)
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        existing = conn.execute(
+            select(USER_STRATEGIES_TABLE.c.id).where(
+                USER_STRATEGIES_TABLE.c.id == strategy_id,
+                USER_STRATEGIES_TABLE.c.user_id == user_id,
+            )
+        ).first()
+        if existing is None:
+            return None
+        conn.execute(
+            update(USER_STRATEGIES_TABLE)
+            .where(
+                USER_STRATEGIES_TABLE.c.id == strategy_id,
+                USER_STRATEGIES_TABLE.c.user_id == user_id,
+            )
+            .values(**values)
+        )
+        row = conn.execute(
+            select(USER_STRATEGIES_TABLE).where(USER_STRATEGIES_TABLE.c.id == strategy_id)
+        ).one()
+        return _to_strategy(row)
+
+
+def duplicate_user_strategy(
+    user_id: int,
+    strategy_id: int,
+    *,
+    name: str | None = None,
+) -> UserStrategyRow | None:
+    """Clone a strategy preset owned by ``user_id``; returns ``None`` if source is missing."""
+    source = get_user_strategy(user_id, strategy_id)
+    if source is None:
+        return None
+    copy_name = name.strip() if name is not None and name.strip() else f"{source.name} (Copy)"
+    return create_user_strategy(
+        user_id,
+        name=copy_name[:200],
+        description=source.description,
+        strategy=source.strategy,
+    )
+
+
+def delete_user_strategy(user_id: int, strategy_id: int) -> bool:
+    """Delete a strategy preset owned by ``user_id``. Returns ``True`` if a row was deleted."""
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        res = conn.execute(
+            delete(USER_STRATEGIES_TABLE).where(
+                USER_STRATEGIES_TABLE.c.id == strategy_id,
+                USER_STRATEGIES_TABLE.c.user_id == user_id,
+            )
+        )
+        return (res.rowcount or 0) > 0
 
 
 def list_watchlist_symbols(user_id: int) -> list[str]:
