@@ -188,6 +188,7 @@ export default function Backtests() {
       {!authRequired && !failed && launcherOpen && (
         <StrategyBuilder
           signedIn={auth.data != null}
+          hasActiveJob={jobList.some((j) => j.status === 'running' || j.status === 'queued')}
           onQueued={() => {
             void jobs.refetch()
             setLauncherOpen(false)

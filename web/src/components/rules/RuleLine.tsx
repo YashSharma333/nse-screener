@@ -35,7 +35,8 @@ interface OperandProps {
   onChange: (node: Node) => void
 }
 
-function OperandBody({ catalog, node, side, onChange }: OperandProps) {
+/** Exported editable numeric operand (price, index, indicator, window, math, number). */
+export function OperandBody({ catalog, node, side, onChange }: OperandProps) {
   const [switchOpen, setSwitchOpen] = useState(false)
   const renderChild = (child: Node, childSide: string, onChangeChild: (next: Node) => void) => (
     <OperandBody catalog={catalog} node={child} side={childSide} onChange={onChangeChild} />

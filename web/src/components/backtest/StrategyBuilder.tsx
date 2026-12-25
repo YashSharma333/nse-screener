@@ -4,14 +4,15 @@ import { ApiError } from '@/api/errors'
 import { useCatalog, useMyScans, useScans } from '@/api/hooks'
 import type { BacktestJobResponse } from '@/api/types'
 import { GroupView } from '@/components/rules/GroupView'
-import { OperandPicker } from '@/components/rules/OperandPicker'
+import { OperationMenu } from '@/components/rules/ExpressionEditor'
+import { OperandBody } from '@/components/rules/RuleLine'
 import { Button } from '@/components/ui/button'
 import { describeOperand } from '@/model/catalog'
-import { parseTree, type Node } from '@/model/tree'
+import { parseTree, type MathOp, type Node } from '@/model/tree'
 
 export type StopMode = 'structure_low' | 'atr' | 'percentage' | 'expression'
 type TargetMode = 'none' | 'rr_multiple' | 'percentage'
-type TrailMode = 'none' | 'atr' | 'percentage'
+type TrailMode = 'none' | 'atr' | 'percentage' | 'custom_rule'
 
 const EMPTY_GROUP: Node = { type: 'group', mode: 'all', children: [] }
 const DEFAULT_STOP_EXPR: Node = {
@@ -43,6 +44,8 @@ function buildStructureStop(lookback: number, bufferPct: number): Node {
 
 export interface StrategyBuilderProps {
   signedIn: boolean
+  /** True when another backtest is already running or queued. */
+  hasActiveJob?: boolean
   onQueued: () => void
   onClose: () => void
 }
@@ -54,7 +57,12 @@ export interface StrategyBuilderProps {
  * 3. Exit & Trade Management (Target, Trail, Breakeven, Partial Exit, Optional Holding Days, Exit Rules)
  * 4. Position Sizing & Costs
  */
-export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilderProps) {
+export function StrategyBuilder({
+  signedIn,
+  hasActiveJob = false,
+  onQueued,
+  onClose,
+}: StrategyBuilderProps) {
   const catalogQuery = useCatalog()
   const catalog = catalogQuery.data
   const starterScans = useScans()
@@ -76,6 +84,7 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
   const [targetValue, setTargetValue] = useState('2')
   const [trailMode, setTrailMode] = useState<TrailMode>('none')
   const [trailValue, setTrailValue] = useState('2')
+  const [tslTree, setTslTree] = useState<Node>(EMPTY_GROUP)
   const [breakevenEnabled, setBreakevenEnabled] = useState(false)
   const [breakevenR, setBreakevenR] = useState('1')
   const [partialEnabled, setPartialEnabled] = useState(false)
@@ -170,11 +179,20 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
       parsedHolding = n
     }
 
+    const exitRules: Node[] = []
+    if (trailMode === 'custom_rule' && tslTree.type === 'group' && tslTree.children.length > 0) {
+      exitRules.push(tslTree)
+    }
+    if (exitRulesEnabled && exitTree.type === 'group' && exitTree.children.length > 0) {
+      exitRules.push(exitTree)
+    }
+
     const exit: Record<string, unknown> = {
       target_type: targetMode,
       target_value: targetMode === 'none' ? null : Number(targetValue),
-      trailing_stop_type: trailMode,
-      trailing_stop_value: trailMode === 'none' ? null : Number(trailValue),
+      trailing_stop_type: trailMode === 'custom_rule' ? 'none' : trailMode,
+      trailing_stop_value:
+        trailMode === 'none' || trailMode === 'custom_rule' ? null : Number(trailValue),
       move_to_breakeven_at_r: breakevenEnabled ? Number(breakevenR) : null,
       max_holding_days: parsedHolding,
       partial_exit: partialEnabled
@@ -185,10 +203,7 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
             move_sl_to_breakeven_after_partial: moveBeAfterPartial,
           }
         : null,
-      exit_rules:
-        exitRulesEnabled && exitTree.type === 'group' && exitTree.children.length > 0
-          ? [exitTree]
-          : [],
+      exit_rules: exitRules,
     }
     if (stopMode === 'structure_low') {
       exit.stop_loss_type = 'expression'
@@ -368,16 +383,48 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
             </label>
           )}
           {stopMode === 'expression' && catalog && (
-            <div className="flex flex-wrap items-center gap-2 pt-5 sm:col-span-2">
-              <span className="rounded bg-muted px-2 py-1 text-xs font-medium">
-                {describeOperand(stopExpr, catalog)}
-              </span>
-              <OperandPicker
-                catalog={catalog}
-                side="Stop"
-                triggerText="Change formula"
-                onPick={setStopExpr}
-              />
+            <div className="grid gap-1 sm:col-span-3">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/25 px-3 py-2">
+                <OperandBody
+                  catalog={catalog}
+                  node={stopExpr}
+                  side="Stop"
+                  onChange={setStopExpr}
+                />
+                <OperationMenu
+                  catalog={catalog}
+                  label="Stop expression"
+                  onMath={(op: MathOp) => {
+                    setStopExpr({
+                      type: 'math',
+                      op,
+                      left: stopExpr,
+                      right: { type: 'number', value: 1 },
+                    })
+                  }}
+                  onWrapBracket={() => {
+                    setStopExpr({
+                      type: 'math',
+                      op: '+',
+                      left: stopExpr,
+                      right: { type: 'number', value: 0 },
+                    })
+                  }}
+                  onRemoveRight={
+                    stopExpr.type === 'math'
+                      ? () => {
+                          setStopExpr(stopExpr.left)
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Click any word above to edit (e.g. <code>Min(5, Daily Low)</code>,{' '}
+                <code>Daily SMA(Close, 20)</code>, or use <code>±=</code> to subtract/multiply).
+                For a true/false stop condition like <code>Close &lt;= SMA 20</code>, use Trailing
+                stop → Custom condition below.
+              </p>
             </div>
           )}
         </div>
@@ -428,9 +475,10 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
               <option value="none">None</option>
               <option value="atr">ATR trail</option>
               <option value="percentage">Fixed % trail</option>
+              <option value="custom_rule">Custom condition (e.g. Close &lt;= SMA 20)</option>
             </select>
           </label>
-          {trailMode !== 'none' && (
+          {trailMode !== 'none' && trailMode !== 'custom_rule' && (
             <label className="grid gap-1">
               <span>{trailMode === 'atr' ? 'Trail ATR mult' : 'Trail %'}</span>
               <input
@@ -446,6 +494,24 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
             </label>
           )}
         </div>
+
+        {trailMode === 'custom_rule' && (
+          <div className="grid gap-2 rounded border p-2">
+            <p className="text-xs font-medium text-muted-foreground">
+              Trailing stop condition (exits at next open when true, e.g. Daily Close &lt;= Daily
+              SMA(Close, 20))
+            </p>
+            <GroupView
+              tree={tslTree}
+              onChange={setTslTree}
+              lines={emptyLines}
+              partCounts={undefined}
+              selectedSeries={['EQ']}
+              outdated={false}
+              edit={edit}
+            />
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2">
@@ -693,7 +759,7 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
           {error}
         </p>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           size="sm"
@@ -702,11 +768,13 @@ export function StrategyBuilder({ signedIn, onQueued, onClose }: StrategyBuilder
             void submit()
           }}
         >
-          {submitting ? 'Queuing…' : 'Queue Backtest'}
+          {submitting ? 'Starting…' : 'Run Backtest'}
         </Button>
-        <p className="text-xs text-muted-foreground">
-          Jobs run one at a time and pause during the nightly update (17:55–19:00 UTC).
-        </p>
+        {hasActiveJob && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+            A backtest is already running — this run will be added to the queue and start next.
+          </p>
+        )}
       </div>
     </section>
   )
