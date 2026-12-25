@@ -175,4 +175,18 @@ describe('Backtests', () => {
     await userEvent.selectOptions(screen.getByLabelText('Trailing stop'), 'custom_rule')
     expect(screen.getByLabelText('Trailing stop')).toHaveValue('custom_rule')
   })
+
+  it('shows side-by-side comparison table when 2 runs are selected', async () => {
+    ok([
+      run('aaaaaaaaaaaa', { strategy_name: 'Alpha' }),
+      run('bbbbbbbbbbbb', { strategy_name: 'Beta' }),
+    ])
+    show()
+    const checkboxes = screen.getAllByRole('checkbox', { name: 'Compare' })
+    await userEvent.click(checkboxes[0] as HTMLElement)
+    await userEvent.click(checkboxes[1] as HTMLElement)
+    const table = screen.getByRole('region', { name: 'Compare runs' })
+    expect(table).toHaveTextContent('Alpha')
+    expect(table).toHaveTextContent('Beta')
+  })
 })

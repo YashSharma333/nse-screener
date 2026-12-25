@@ -1,10 +1,12 @@
 import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { apiGet } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import { useBacktest, useBacktestEquity } from '@/api/hooks'
 import type {
   BacktestRunResponse,
   BacktestStatsWithMetrics,
+  BacktestTradesResponse,
   OverallMetrics,
   PerformanceAverages,
 } from '@/api/types'
@@ -15,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { formatDay } from '@/format/dates'
 import { formatPlainNumber, formatRupees } from '@/format/money'
 import { formatChange } from '@/format/percent'
+import { downloadText } from '@/lib/download'
 import { cn } from '@/lib/utils'
 
 const TONE = {
@@ -199,12 +202,50 @@ export default function Backtest() {
   const [openSymbol, setOpenSymbol] = useState<string | null>(null)
   const [symbols, setSymbols] = useState<string[]>([])
   const [includeDividends, setIncludeDividends] = useState(true)
+  const [exporting, setExporting] = useState(false)
   // The table reports its symbols after every page; an unchanged list must not set state again.
   const rememberSymbols = useCallback((next: string[]) => {
     setSymbols((prev) =>
       prev.length === next.length && prev.every((symbol, i) => symbol === next[i]) ? prev : next,
     )
   }, [])
+
+  async function downloadTradesCsv(runId: string, totalTrades: number) {
+    setExporting(true)
+    try {
+      const headers = [
+        'symbol',
+        'series',
+        'entry_date',
+        'exit_date',
+        'entry_price',
+        'exit_price',
+        'shares',
+        'exit_reason',
+        'gross_pnl',
+        'costs',
+        'dividends',
+        'net_pnl',
+        'r_multiple',
+        'days_held',
+      ]
+      const lines = [headers.join(',')]
+      const pageSize = 500
+      for (let offset = 0; offset < Math.max(totalTrades, pageSize); offset += pageSize) {
+        const res = await apiGet<BacktestTradesResponse>(
+          `/api/backtests/${encodeURIComponent(runId)}/trades?limit=${String(pageSize)}&offset=${String(offset)}&sort=entry_date&descending=false`,
+        )
+        for (const t of res.trades) {
+          const row = t as Record<string, unknown>
+          lines.push(headers.map((h) => JSON.stringify(row[h] ?? '')).join(','))
+        }
+        if (res.trades.length < pageSize) break
+      }
+      downloadText(`backtest-${runId}-trades.csv`, `${lines.join('\n')}\n`, 'text/csv')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   if (run.isPending) {
     return (
@@ -302,6 +343,18 @@ export default function Backtest() {
           }}
         >
           Price-Only
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="ml-auto"
+          disabled={exporting}
+          onClick={() => {
+            void downloadTradesCsv(data.run_id, data.summary.trades)
+          }}
+        >
+          {exporting ? 'Exporting…' : 'Download Trades CSV'}
         </Button>
       </div>
       <Summary run={data} includeDividends={includeDividends} />
