@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useBacktestTrades } from '@/api/hooks'
-import type { BacktestTrade, BacktestTradeWithPartial } from '@/api/types'
+import type { BacktestTradeWithPartial } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { formatDay } from '@/format/dates'
 import { formatPlainNumber, formatPrice, formatRupees } from '@/format/money'
@@ -32,6 +32,8 @@ export interface TradesTableProps {
   /** The series the run traded: the filter offers these. */
   seriesChoices: string[]
   onOpenStock: (symbol: string) => void
+  /** Optional trade row callback for charting entry/stop/exit price overlays. */
+  onOpenTrade?: (trade: BacktestTradeWithPartial) => void
   /** The shown symbols in row order, for the drawer's arrow keys. */
   onSymbols: (symbols: string[]) => void
   activeSymbol: string | null
@@ -46,10 +48,12 @@ function SymbolButton({
   trade,
   active,
   onOpen,
+  onOpenTrade,
 }: {
-  trade: BacktestTrade
+  trade: BacktestTradeWithPartial
   active: boolean
   onOpen: (symbol: string) => void
+  onOpenTrade?: (trade: BacktestTradeWithPartial) => void
 }) {
   return (
     <>
@@ -61,6 +65,7 @@ function SymbolButton({
           active && 'bg-accent',
         )}
         onClick={() => {
+          onOpenTrade?.(trade)
           onOpen(trade.symbol)
         }}
       >
@@ -76,6 +81,7 @@ export function TradesTable({
   runId,
   seriesChoices,
   onOpenStock,
+  onOpenTrade,
   onSymbols,
   activeSymbol,
 }: TradesTableProps) {
@@ -193,6 +199,7 @@ export function TradesTable({
                         trade={t}
                         active={activeSymbol === t.symbol}
                         onOpen={onOpenStock}
+                        onOpenTrade={onOpenTrade}
                       />
                     </td>
                     <td className="px-3 py-1.5 whitespace-nowrap">{day(t.entry_date)}</td>
@@ -238,7 +245,12 @@ export function TradesTable({
               className="grid min-w-0 gap-1 rounded-lg border bg-card p-3 text-sm"
             >
               <p>
-                <SymbolButton trade={t} active={activeSymbol === t.symbol} onOpen={onOpenStock} />
+                <SymbolButton
+                  trade={t}
+                  active={activeSymbol === t.symbol}
+                  onOpen={onOpenStock}
+                  onOpenTrade={onOpenTrade}
+                />
               </p>
               <p className="text-muted-foreground">{`${day(t.entry_date)} to ${day(t.exit_date)} · ${String(t.days_held)} days · ${reason(t.exit_reason)}`}</p>
               <p>

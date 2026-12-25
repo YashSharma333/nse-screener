@@ -8,6 +8,7 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ## Unreleased
 
 ### Added
+- web/backtest: **Trade chart stop-loss & level overlays** (`feat/trade-chart-stop-overlay`): opening a trade from `/backtests/:id` draws horizontal Entry, Initial SL, Partial exit, and Exit price lines on the Lightweight Charts candlestick chart alongside a compact legend strip.
 - web: **Server-synced watchlist** (`feat/watchlist-api-sync`): added `<WatchlistSync />` wired to `GET/POST/DELETE /api/watchlist` while signed in, merging any local-only symbols on sign-in and keeping `localStorage` as the guest fallback. Shows a subtle `Synced to your account` status on `/watchlist`.
 
 ### Removed

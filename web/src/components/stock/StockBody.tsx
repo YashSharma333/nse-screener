@@ -8,7 +8,7 @@ import { useWatchlist } from '@/store/watchlist'
 import type { Node } from '@/model/tree'
 import { cn } from '@/lib/utils'
 import { Facts } from './Facts'
-import { PriceChart } from './PriceChart'
+import { PriceChart, type TradeOverlay } from './PriceChart'
 import { RangeButtons } from './RangeButtons'
 import { WhyItMatched } from './WhyItMatched'
 
@@ -26,10 +26,12 @@ export function StockBody({
   symbol,
   condition,
   explainEnabled = true,
+  tradeOverlay = null,
 }: {
   symbol: string
   condition: Node | null
   explainEnabled?: boolean
+  tradeOverlay?: TradeOverlay | null
 }) {
   const [days, setDays] = useState(DEFAULT_DAYS)
   const stock = useStock(symbol, days)
@@ -102,7 +104,7 @@ export function StockBody({
         </p>
       )}
       <RangeButtons days={days} onChange={setDays} />
-      <PriceChart stock={data} busy={stock.isPlaceholderData} />
+      <PriceChart stock={data} busy={stock.isPlaceholderData} tradeOverlay={tradeOverlay} />
       {condition !== null && explainEnabled && (
         <>
           {explain.isPending && (

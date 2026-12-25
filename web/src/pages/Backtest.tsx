@@ -13,6 +13,7 @@ import type {
 import { EquityChart } from '@/components/backtest/EquityChart'
 import { TradesTable } from '@/components/backtest/TradesTable'
 import { StockDrawer } from '@/components/stock/StockDrawer'
+import type { TradeOverlay } from '@/components/stock/PriceChart'
 import { Button } from '@/components/ui/button'
 import { formatDay } from '@/format/dates'
 import { formatPlainNumber, formatRupees } from '@/format/money'
@@ -200,6 +201,7 @@ export default function Backtest() {
   const run = useBacktest(id)
   const equity = useBacktestEquity(id)
   const [openSymbol, setOpenSymbol] = useState<string | null>(null)
+  const [openOverlay, setOpenOverlay] = useState<TradeOverlay | null>(null)
   const [symbols, setSymbols] = useState<string[]>([])
   const [includeDividends, setIncludeDividends] = useState(true)
   const [exporting, setExporting] = useState(false)
@@ -384,6 +386,18 @@ export default function Backtest() {
         runId={data.run_id}
         seriesChoices={p.series ?? ALL_SERIES}
         onOpenStock={setOpenSymbol}
+        onOpenTrade={(trade) => {
+          setOpenOverlay({
+            entryPrice: trade.entry_price,
+            entryDate: trade.entry_date,
+            exitPrice: trade.exit_price,
+            exitDate: trade.exit_date,
+            exitReason: trade.exit_reason,
+            initialStop: trade.initial_stop ?? null,
+            partialExitPrice: trade.partial_exit_price ?? null,
+            partialExitDate: trade.partial_exit_date ?? null,
+          })
+        }}
         onSymbols={rememberSymbols}
         activeSymbol={openSymbol}
       />
@@ -392,9 +406,14 @@ export default function Backtest() {
         symbol={openSymbol}
         condition={null}
         symbols={symbols}
-        onSymbolChange={setOpenSymbol}
+        tradeOverlay={openOverlay}
+        onSymbolChange={(next) => {
+          setOpenSymbol(next)
+          setOpenOverlay(null)
+        }}
         onClose={() => {
           setOpenSymbol(null)
+          setOpenOverlay(null)
         }}
         listName="trades"
       />
