@@ -45,8 +45,10 @@ interface Handles {
   sma50: ReturnType<Chart['addSeries']>
   sma200: ReturnType<Chart['addSeries']>
   ema20: ReturnType<Chart['addSeries']>
-  lineStyle: typeof LineStyle
 }
+
+const LINE_STYLE_DASHED = 2 as LineStyle
+const LINE_STYLE_DOTTED = 3 as LineStyle
 
 function num(n: number): string {
   return n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
@@ -75,7 +77,7 @@ export function PriceChart({
     let disposed = false
     let chart: Chart | null = null
     void import('lightweight-charts')
-      .then(({ createChart, CandlestickSeries, HistogramSeries, LineSeries, LineStyle: LS }) => {
+      .then(({ createChart, CandlestickSeries, HistogramSeries, LineSeries }) => {
         if (disposed) return
         const made = createChart(el, {
           autoSize: true,
@@ -106,7 +108,6 @@ export function PriceChart({
           sma50: line('#2563eb'),
           sma200: line('#9333ea'),
           ema20: line('#d97706'),
-          lineStyle: LS,
         })
       })
       .catch(() => {
@@ -156,12 +157,12 @@ export function PriceChart({
       })
       priceLinesRef.current.push(created)
     }
-    addLine(tradeOverlay.entryPrice, '#2563eb', 'Entry', handles.lineStyle.Dashed)
-    addLine(tradeOverlay.initialStop, '#dc2626', 'SL', handles.lineStyle.Dashed)
-    addLine(tradeOverlay.partialExitPrice, '#d97706', 'Partial', handles.lineStyle.Dotted)
+    addLine(tradeOverlay.entryPrice, '#2563eb', 'Entry', LINE_STYLE_DASHED)
+    addLine(tradeOverlay.initialStop, '#dc2626', 'SL', LINE_STYLE_DASHED)
+    addLine(tradeOverlay.partialExitPrice, '#d97706', 'Partial', LINE_STYLE_DOTTED)
     if (tradeOverlay.exitPrice !== null) {
       const won = tradeOverlay.exitPrice >= tradeOverlay.entryPrice
-      addLine(tradeOverlay.exitPrice, won ? '#15803d' : '#b91c1c', 'Exit', handles.lineStyle.Dashed)
+      addLine(tradeOverlay.exitPrice, won ? '#15803d' : '#b91c1c', 'Exit', LINE_STYLE_DASHED)
     }
   }, [handles, tradeOverlay])
 

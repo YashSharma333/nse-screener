@@ -385,22 +385,18 @@ export default function Backtest() {
       <TradesTable
         runId={data.run_id}
         seriesChoices={p.series ?? ALL_SERIES}
-        onOpenStock={(symbol, trade) => {
-          setOpenSymbol(symbol)
-          setOpenOverlay(
-            trade === undefined
-              ? null
-              : {
-                  entryPrice: trade.entry_price,
-                  entryDate: trade.entry_date,
-                  exitPrice: trade.exit_price,
-                  exitDate: trade.exit_date,
-                  exitReason: trade.exit_reason,
-                  initialStop: trade.initial_stop ?? null,
-                  partialExitPrice: trade.partial_exit_price ?? null,
-                  partialExitDate: trade.partial_exit_date ?? null,
-                },
-          )
+        onOpenStock={setOpenSymbol}
+        onOpenTrade={(trade) => {
+          setOpenOverlay({
+            entryPrice: trade.entry_price,
+            entryDate: trade.entry_date,
+            exitPrice: trade.exit_price,
+            exitDate: trade.exit_date,
+            exitReason: trade.exit_reason,
+            initialStop: trade.initial_stop ?? null,
+            partialExitPrice: trade.partial_exit_price ?? null,
+            partialExitDate: trade.partial_exit_date ?? null,
+          })
         }}
         onSymbols={rememberSymbols}
         activeSymbol={openSymbol}
