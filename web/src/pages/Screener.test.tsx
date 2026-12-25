@@ -79,6 +79,7 @@ const downloadText = vi.fn()
 
 vi.mock('@/api/hooks', () => ({
   useAuthMe: () => ({ data: api.authUser, isPending: false, isError: false }),
+  useMyScans: () => ({ data: [], isPending: false, isError: false, refetch: vi.fn() }),
   useScans: () => ({
     data: api.library,
     isPending: api.libraryState === 'pending',

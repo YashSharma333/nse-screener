@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { QueryClientContext } from '@tanstack/react-query'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { apiPatch, apiPost } from '@/api/client'
 import { ApiError } from '@/api/errors'
-import { useAuthMe, useCatalog, useMeta, useScans } from '@/api/hooks'
+import { useAuthMe, useCatalog, useMeta, useMyScans as useServerScans, useScans } from '@/api/hooks'
+import type { UserScanResponse } from '@/api/types'
 import { SignInDialog } from '@/components/layout/SignInDialog'
 import { useCheck } from '@/api/useCheck'
 import { useScan } from '@/api/useScan'
@@ -680,7 +683,10 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const messages = useMessages()
+  const queryClient = useContext(QueryClientContext)
   const library = useScans()
+  const auth = useAuthMe()
+  const serverScans = useServerScans(auth.data != null)
   const { scans: mine, add, update, problem, retrySave } = useMyScans()
   // Every edit is one history entry; undo and redo work across the first-edit copy of a library scan.
   const [history, setHistory] = useState<History<Node> | null>(null)
@@ -695,15 +701,18 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   const [saveDialogOpen, setSaveDialogOpen] = useState(false)
   const [signInOpen, setSignInOpen] = useState(false)
   const [saveName, setSaveName] = useState('')
-  const auth = useAuthMe()
   const tree = history?.present ?? null
   const setTree = (next: Node) => {
     setHistory((h) => (h ?? createHistory(next)).push(next))
   }
 
   const isMine = id.startsWith('my-')
+  const isDb = id.startsWith('db-')
+  const dbNumericId = isDb ? Number(id.slice(3)) : null
+  const dbScan = isDb ? serverScans.data?.find((s) => s.id === dbNumericId) : undefined
   const mineScan = isMine ? mine.find((s) => s.id === id) : undefined
-  const libScan = !isMine && id !== 'new' ? library.data?.find((s) => s.id === id) : undefined
+  const libScan =
+    !isMine && !isDb && id !== 'new' ? library.data?.find((s) => s.id === id) : undefined
 
   let meta: Meta | null = null
   let initial: Node | null = null
@@ -711,6 +720,11 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   if (id === 'new') {
     meta = { kind: 'new', name: 'Untitled scan', description: '' }
     initial = STARTER
+  } else if (dbScan) {
+    meta = { kind: 'mine', name: dbScan.name, description: dbScan.description }
+    const parsed = parseTree(dbScan.condition)
+    if (parsed.ok) initial = parsed.tree
+    else unreadable = true
   } else if (mineScan) {
     meta = { kind: 'mine', name: mineScan.name, description: mineScan.description }
     initial = mineScan.condition
@@ -769,8 +783,57 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
     setSaveDialogOpen(true)
   }
 
-  /** Stores a tree in the open My scan; false (and a message) when it could not be stored. */
+  /** Saves a new scan to the user's server account (falls back to localStorage only if offline/unconfigured). */
+  const saveNamedScan = (next: Node, customName?: string) => {
+    if (meta === null || meta.kind === 'mine') return
+    const fallbackName = meta.kind === 'library' ? clip(`Copy of ${meta.name}`, MAX_NAME) : meta.name
+    const chosen = customName?.trim() ?? ''
+    const name = clip(chosen !== '' ? chosen : fallbackName, MAX_NAME)
+    if (auth.data != null) {
+      void apiPost<UserScanResponse>('/api/scans', {
+        name,
+        description: meta.description,
+        condition: next,
+        series_default: 'EQ',
+      })
+        .then((res) => {
+          const nextId = `db-${String(res.id)}`
+          copiedId.current = nextId
+          setLastSaved(JSON.stringify(next))
+          onAdopt(nextId)
+          setTree(next)
+          if (queryClient) {
+            void queryClient.invalidateQueries({ queryKey: ['my-scans'] })
+          }
+          messages.push('success', `Saved "${res.name}" to your account.`)
+          void navigate(`/scan/${nextId}${location.search}`, { replace: true })
+        })
+        .catch(() => {
+          copyWith(next, customName)
+        })
+      return
+    }
+    copyWith(next, customName)
+  }
+
+  /** Stores a tree in the open My scan (server `PATCH` for `db-*` scans, localStorage for `my-*`). */
   const persist = (next: Node, target = id): boolean => {
+    if (target.startsWith('db-')) {
+      const numericId = Number(target.slice(3))
+      setLastSaved(JSON.stringify(next))
+      void apiPatch<UserScanResponse>(`/api/scans/${String(numericId)}`, { condition: next })
+        .then(() => {
+          setSaveFailed(false)
+          if (queryClient) {
+            void queryClient.invalidateQueries({ queryKey: ['my-scans'] })
+          }
+        })
+        .catch(() => {
+          setSaveFailed(true)
+          messages.push('error', 'Your change could not be saved to your account.')
+        })
+      return true
+    }
     const stored = mine.find((m) => m.id === target)?.condition
     if (stored !== undefined && JSON.stringify(stored) === JSON.stringify(next)) {
       setSaveFailed(false)
@@ -809,7 +872,12 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
   }
 
   if (isMine && !mineScan) return <NotFoundScan />
-  if (!isMine && id !== 'new') {
+  if (isDb) {
+    if (serverScans.isPending) return <Message title="Scan" text="Loading scan…" />
+    if (serverScans.isError) return <NotFoundScan />
+    if (!dbScan) return <NotFoundScan />
+  }
+  if (!isMine && !isDb && id !== 'new') {
     if (library.isPending) return <Message title="Scan" text="Loading scan…" />
     if (library.isError) {
       return (
@@ -876,7 +944,7 @@ function ScreenerBody({ id, onAdopt }: BodyProps) {
             onSubmit={(e) => {
               e.preventDefault()
               setSaveDialogOpen(false)
-              copyWith(tree, saveName)
+              saveNamedScan(tree, saveName)
             }}
           >
             <div className="grid gap-1 text-sm">
