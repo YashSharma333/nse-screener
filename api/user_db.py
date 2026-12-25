@@ -613,3 +613,51 @@ def cancel_backtest_job(*, user_id: int, job_id: int) -> BacktestJobRow | None:
             select(BACKTEST_JOBS_TABLE).where(BACKTEST_JOBS_TABLE.c.id == job_id)
         ).one()
         return _to_job(updated)
+
+
+def list_watchlist_symbols(user_id: int) -> list[str]:
+    """Return starred symbols for ``user_id`` ordered alphabetically."""
+    engine = get_web_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(USER_WATCHLISTS_TABLE.c.symbol)
+            .where(USER_WATCHLISTS_TABLE.c.user_id == user_id)
+            .order_by(USER_WATCHLISTS_TABLE.c.symbol.asc())
+        ).all()
+        return [str(r[0]) for r in rows]
+
+
+def add_watchlist_symbol(user_id: int, symbol: str) -> list[str]:
+    """Idempotently add ``symbol`` to ``user_id``'s watchlist and return the sorted list."""
+    clean = symbol.strip().upper()
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        exists = conn.execute(
+            select(USER_WATCHLISTS_TABLE.c.id).where(
+                USER_WATCHLISTS_TABLE.c.user_id == user_id,
+                USER_WATCHLISTS_TABLE.c.symbol == clean,
+            )
+        ).first()
+        if exists is None:
+            conn.execute(
+                insert(USER_WATCHLISTS_TABLE).values(
+                    user_id=user_id,
+                    symbol=clean,
+                    created_at=_utcnow(),
+                )
+            )
+    return list_watchlist_symbols(user_id)
+
+
+def remove_watchlist_symbol(user_id: int, symbol: str) -> list[str]:
+    """Idempotently remove ``symbol`` from ``user_id``'s watchlist and return the sorted list."""
+    clean = symbol.strip().upper()
+    engine = get_web_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            delete(USER_WATCHLISTS_TABLE).where(
+                USER_WATCHLISTS_TABLE.c.user_id == user_id,
+                USER_WATCHLISTS_TABLE.c.symbol == clean,
+            )
+        )
+    return list_watchlist_symbols(user_id)

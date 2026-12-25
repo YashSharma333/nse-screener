@@ -1,0 +1,15 @@
+[Unit]
+Description=NSE screener backtest queue worker
+After=network.target mysql.service
+
+[Service]
+Type=simple
+User=nse
+WorkingDirectory=/home/nse/nse-screener
+EnvironmentFile=/home/nse/nse-screener/.env
+ExecStart=/home/nse/nse-screener/.venv/bin/python -m src.backtest.worker
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
