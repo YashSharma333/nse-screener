@@ -171,5 +171,8 @@ describe('Backtests', () => {
     expect(screen.queryByRole('spinbutton', { name: 'Max holding days' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Limit max holding days' }))
     expect(screen.getByRole('spinbutton', { name: 'Max holding days' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run Backtest' })).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Trailing stop'), 'custom_rule')
+    expect(screen.getByText(/Trailing stop condition/i)).toBeInTheDocument()
   })
 })
