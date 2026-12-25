@@ -211,6 +211,9 @@ export default function Watchlist() {
         <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
           Watchlist
         </h1>
+        {watchlist.synced && (
+          <span className="text-xs text-muted-foreground">Synced to your account</span>
+        )}
         {count > 0 && !asking && (
           <Button
             ref={clearButton}

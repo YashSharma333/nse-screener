@@ -1,5 +1,10 @@
 import { act, renderHook } from '@testing-library/react'
-import { __resetForTests, useWatchlist } from './watchlist'
+import {
+  __resetForTests,
+  replaceWatchlist,
+  setWatchlistSync,
+  useWatchlist,
+} from './watchlist'
 
 beforeEach(() => {
   localStorage.clear()
@@ -165,5 +170,37 @@ describe('copy of unreadable data', () => {
       result.current.remove('NOPE')
     })
     expect(result.current.symbols).toEqual(['INFY'])
+  })
+
+  it('calls sync handlers on toggle, remove, and clear without echoing replaceWatchlist', () => {
+    const add = vi.fn()
+    const remove = vi.fn()
+    const clear = vi.fn()
+    const { result } = renderHook(() => useWatchlist())
+    expect(result.current.synced).toBe(false)
+
+    act(() => {
+      setWatchlistSync({ add, remove, clear })
+    })
+    expect(result.current.synced).toBe(true)
+
+    act(() => {
+      replaceWatchlist(['infy', 'TCS', 'infy'])
+    })
+    expect(result.current.symbols).toEqual(['INFY', 'TCS'])
+    expect(add).not.toHaveBeenCalled()
+
+    act(() => {
+      result.current.toggle('rel')
+      result.current.toggle('tcs')
+      result.current.remove('missing')
+      result.current.remove('infy')
+      result.current.clear()
+    })
+    expect(add).toHaveBeenCalledWith('REL')
+    expect(remove).toHaveBeenCalledWith('TCS')
+    expect(remove).toHaveBeenCalledWith('INFY')
+    expect(remove).toHaveBeenCalledTimes(2)
+    expect(clear).toHaveBeenCalledWith(['REL'])
   })
 })
