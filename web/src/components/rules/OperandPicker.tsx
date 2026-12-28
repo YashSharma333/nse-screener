@@ -29,18 +29,20 @@ function buildEntries(catalog: CatalogResponse): OperandEntry[] {
       make: () => ({ type: 'number', value: 0 }),
     },
   ]
-  const defaultField = (defaultSourceName(catalog) || catalog.fields[0] || 'close') as FieldName
-  entries.push({
-    id: 'operand-bracket',
-    section: 'Math',
-    label: 'Bracket ( … )',
-    make: () => ({
-      type: 'math',
-      op: '+',
-      left: { type: 'field', name: defaultField },
-      right: { type: 'number', value: 0 },
-    }),
-  })
+  const defaultField = defaultSourceName(catalog) || catalog.fields[0]
+  if (defaultField !== undefined) {
+    entries.push({
+      id: 'operand-bracket',
+      section: 'Math',
+      label: 'Bracket ( … )',
+      make: () => ({
+        type: 'math',
+        op: '+',
+        left: { type: 'field', name: defaultField as FieldName },
+        right: { type: 'number', value: 0 },
+      }),
+    })
+  }
   operandChoices(catalog).forEach((choice, i) => {
     if (choice.section === 'Build') return
     entries.push({
