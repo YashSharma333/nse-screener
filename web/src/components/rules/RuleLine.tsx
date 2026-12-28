@@ -32,14 +32,26 @@ interface OperandProps {
   catalog: CatalogResponse
   node: Node
   side: string
+  nested?: boolean
   onChange: (node: Node) => void
 }
 
 /** Exported editable numeric operand (price, index, indicator, window, math, number). */
-export function OperandBody({ catalog, node, side, onChange }: OperandProps) {
+export function OperandBody({ catalog, node, side, nested = false, onChange }: OperandProps) {
   const [switchOpen, setSwitchOpen] = useState(false)
-  const renderChild = (child: Node, childSide: string, onChangeChild: (next: Node) => void) => (
-    <OperandBody catalog={catalog} node={child} side={childSide} onChange={onChangeChild} />
+  const renderChild = (
+    child: Node,
+    childSide: string,
+    onChangeChild: (next: Node) => void,
+    isNested = false,
+  ) => (
+    <OperandBody
+      catalog={catalog}
+      node={child}
+      side={childSide}
+      nested={isNested}
+      onChange={onChangeChild}
+    />
   )
 
   switch (node.type) {
@@ -151,6 +163,7 @@ export function OperandBody({ catalog, node, side, onChange }: OperandProps) {
           catalog={catalog}
           node={node}
           side={side}
+          bracketed={nested}
           onChange={onChange}
           renderOperand={renderChild}
         />

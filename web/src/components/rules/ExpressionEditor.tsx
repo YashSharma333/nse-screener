@@ -146,21 +146,45 @@ export interface MathEditorProps {
   catalog: CatalogResponse
   node: MathNode
   side: string
+  /** Show explicit parentheses around nested expressions for unambiguous order of operations. */
+  bracketed?: boolean
   onChange: (next: Node) => void
   /** Renders either child operand recursively with full editing controls. */
-  renderOperand: (child: Node, side: string, onChangeChild: (next: Node) => void) => ReactNode
+  renderOperand: (
+    child: Node,
+    side: string,
+    onChangeChild: (next: Node) => void,
+    nested?: boolean,
+  ) => ReactNode
 }
 
 /** Clean inline math expression editor: `1 day ago Max(252, Daily High) * Number(0.85)`. */
-export function MathEditor({ catalog, node, side, onChange, renderOperand }: MathEditorProps) {
+export function MathEditor({
+  catalog,
+  node,
+  side,
+  bracketed = false,
+  onChange,
+  renderOperand,
+}: MathEditorProps) {
   return (
     <span
       data-testid="bracket-expr"
       className="inline-flex max-w-full flex-wrap items-center gap-x-0.5"
     >
-      {renderOperand(node.left, `${side} left`, (left) => {
-        onChange({ ...node, left })
-      })}
+      {bracketed && (
+        <span aria-hidden="true" className="font-medium text-muted-foreground">
+          (
+        </span>
+      )}
+      {renderOperand(
+        node.left,
+        `${side} left`,
+        (left) => {
+          onChange({ ...node, left })
+        },
+        true,
+      )}
       <WordMenu
         label={`${side} math operator`}
         value={node.op}
@@ -176,9 +200,19 @@ export function MathEditor({ catalog, node, side, onChange, renderOperand }: Mat
           },
         }}
       />
-      {renderOperand(node.right, `${side} right`, (right) => {
-        onChange({ ...node, right })
-      })}
+      {renderOperand(
+        node.right,
+        `${side} right`,
+        (right) => {
+          onChange({ ...node, right })
+        },
+        true,
+      )}
+      {bracketed && (
+        <span aria-hidden="true" className="font-medium text-muted-foreground">
+          )
+        </span>
+      )}
     </span>
   )
 }

@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { DayEditor } from './DayEditor'
 import { NumberEditor } from './NumberEditor'
+import { OperandPicker } from './OperandPicker'
 import { WordMenu } from './WordMenu'
 import type { CatalogResponse } from '@/api/types'
 import {
@@ -35,6 +36,7 @@ export function IndicatorParams({
   renderSource,
   onSwitchType,
 }: IndicatorParamsProps) {
+  const [sourceSwitchOpen, setSourceSwitchOpen] = useState(false)
   const label = indicatorLabel(node.name)
   const setParam = (name: string, value: number | string) => {
     onChange({ ...node, params: { ...node.params, [name]: value } })
@@ -67,16 +69,31 @@ export function IndicatorParams({
     inside.push({
       key: 'source',
       el: (
-        <WordMenu
-          label={`${side} ${label} source`}
-          value={source}
-          text={wordLabel(source)}
-          options={catalog.fields.map((f) => ({ value: f, label: wordLabel(f) }))}
-          onSelect={(name) => {
-            const keep = node.source?.type === 'field' ? node.source : { type: 'field' as const }
-            onChange({ ...node, source: { ...keep, name: name as FieldName } })
-          }}
-        />
+        <>
+          <WordMenu
+            label={`${side} ${label} source`}
+            value={source}
+            text={wordLabel(source)}
+            options={catalog.fields.map((f) => ({ value: f, label: wordLabel(f) }))}
+            onSelect={(name) => {
+              const keep = node.source?.type === 'field' ? node.source : { type: 'field' as const }
+              onChange({ ...node, source: { ...keep, name: name as FieldName } })
+            }}
+            onSwitchType={() => {
+              setSourceSwitchOpen(true)
+            }}
+          />
+          <OperandPicker
+            catalog={catalog}
+            side={`${side} ${label} source`}
+            hideTrigger
+            open={sourceSwitchOpen}
+            onOpenChange={setSourceSwitchOpen}
+            onPick={(next) => {
+              onChange({ ...node, source: next })
+            }}
+          />
+        </>
       ),
     })
   }

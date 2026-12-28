@@ -11,8 +11,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { operandChoices } from '@/model/catalog'
-import type { Node } from '@/model/tree'
+import { defaultSourceName, operandChoices } from '@/model/catalog'
+import type { FieldName, Node } from '@/model/tree'
 
 const SECTIONS = ['Number', 'Price', 'Index', 'Indicators', 'Math'] as const
 
@@ -29,6 +29,20 @@ function buildEntries(catalog: CatalogResponse): OperandEntry[] {
       make: () => ({ type: 'number', value: 0 }),
     },
   ]
+  const defaultField = defaultSourceName(catalog) || catalog.fields[0]
+  if (defaultField !== undefined) {
+    entries.push({
+      id: 'operand-bracket',
+      section: 'Math',
+      label: 'Bracket ( … )',
+      make: () => ({
+        type: 'math',
+        op: '+',
+        left: { type: 'field', name: defaultField as FieldName },
+        right: { type: 'number', value: 0 },
+      }),
+    })
+  }
   operandChoices(catalog).forEach((choice, i) => {
     if (choice.section === 'Build') return
     entries.push({
