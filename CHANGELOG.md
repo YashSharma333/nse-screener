@@ -7,6 +7,9 @@ changes are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
 
+### Fixed
+- web/rules: **Dynamic nested indicator sources & Bracket option** (`fix/dynamic-nested-operands`): enabled `Switch to another type…` inside indicator source menus (e.g. inside `WMA(Close, 21)`) so any operand — including nested indicators like `WMA(RSI(Close, 9), 21)` — can be selected; added `Bracket ( … )` to `OperandPicker` under `Math`; and rendered parentheses around nested `MathNode` expressions.
+
 ### Added
 - api/db: **Saved strategy presets per user** (`feat/saved-strategy-presets`): added migration `017` (`user_strategies` table), `nse_web` SQL grants, and login-gated `GET/POST /api/my-strategies`, `PATCH/DELETE /api/my-strategies/{id}`, and `POST /api/my-strategies/{id}/duplicate` with strict per-user isolation.
 - web/backtest: **Trade chart stop-loss & level overlays** (`feat/trade-chart-stop-overlay`): opening a trade from `/backtests/:id` draws horizontal Entry, Initial SL, Partial exit, and Exit price lines on the Lightweight Charts candlestick chart alongside a compact legend strip.
